@@ -1,0 +1,105 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-2: #f1f3f7;
+  --border: #e3e6ed;
+  --text: #121a2e;
+  --muted: #5d667b;
+  --accent: #3f4fd1;
+  --accent-hover: #3241b8;
+  --accent-soft: #eceefc;
+  --accent-text: #3241b8;
+  --sidebar: #101a36;
+  --sidebar-text: #b9c2dd;
+  --sidebar-active: #25315a;
+  --danger: #c4303b;
+  --danger-soft: #fdecee;
+  --success: #137a52;
+  --success-soft: #e6f5ee;
+  --warning: #9a5b00;
+  --warning-soft: #fff3dc;
+  --info: #1668b3;
+  --info-soft: #e5f1fc;
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  color-scheme: light;
+}
+.dark {
+  --bg: #0b1020;
+  --surface: #121931;
+  --surface-2: #19213d;
+  --border: #273153;
+  --text: #e7eaf5;
+  --muted: #99a3c2;
+  --accent: #6f7ff0;
+  --accent-hover: #8895f5;
+  --accent-soft: #232c58;
+  --accent-text: #aab4fa;
+  --sidebar: #090e1d;
+  --sidebar-text: #aab3d0;
+  --sidebar-active: #1c2547;
+  --danger: #f2737c;
+  --danger-soft: #3b1c27;
+  --success: #52cd98;
+  --success-soft: #12312a;
+  --warning: #f0b44c;
+  --warning-soft: #372a12;
+  --info: #6db4f4;
+  --info-soft: #122c47;
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-text: var(--sidebar-text);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+}
+
+@layer base {
+  body { background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+  button:not(:disabled), [role="button"], select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ::placeholder { color: var(--muted); opacity: 0.7; }
+}
+
+@layer components {
+  .control {
+    width: 100%; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--surface);
+    padding: 0.45rem 0.7rem; font-size: 0.875rem; color: var(--text);
+  }
+  .control:disabled { background: var(--surface-2); color: var(--muted); cursor: not-allowed; }
+  .card { border: 1px solid var(--border); background: var(--surface); border-radius: 0.75rem; box-shadow: 0 1px 2px rgb(16 24 40 / 0.04); }
+  .table { width: 100%; font-size: 0.875rem; border-collapse: collapse; }
+  /* Keeps absolutely positioned content (screen-reader labels) inside the table's scroll container. */
+  .table th, .table td { position: relative; }
+  .table th { text-align: left; font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .table td { padding: 0.65rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .table tbody tr:last-child td { border-bottom: 0; }
+  .table tbody tr:hover { background: var(--surface-2); }
+}

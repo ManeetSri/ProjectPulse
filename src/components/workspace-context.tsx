@@ -1,0 +1,53 @@
+"use client";
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { workflow } from "@/lib/constants";
+import type { WorkspaceContext } from "@/lib/data";
+import type { Member } from "@/lib/types";
+import { Button } from "./ui";
+
+const Ctx = createContext<WorkspaceContext | null>(null);
+
+export function WorkspaceProvider({ value, children }: { value: WorkspaceContext; children: ReactNode }) {
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useWorkspace() {
+  const value = useContext(Ctx);
+  if (!value) throw new Error("WorkspaceProvider is missing");
+  return value;
+}
+
+export function useLookups() {
+  const ws = useWorkspace();
+  return {
+    ws,
+    nameOf: (id: string | null | undefined) => (id ? ws.members.find((m) => m.user_id === id)?.name ?? "Former member" : null),
+    projectOf: (id: string | null | undefined) => ws.projects.find((p) => p.id === id),
+    flow: (projectId?: string | null) => workflow(ws.workspace.settings.workflow, ws.projects.find((p) => p.id === projectId)?.settings),
+  };
+}
+
+/** Members who can be assigned work on a project: admins and non-client project members. */
+export function teamOf(ws: WorkspaceContext, projectId: string | null | undefined): Member[] {
+  const project = ws.projects.find((p) => p.id === projectId);
+  if (!project) return [];
+  return ws.members.filter((m) => m.role !== "client" && (m.role === "admin" || project.member_ids.includes(m.user_id)));
+}
+
+export const choices = (members: Member[], none?: string) => [
+  ...(none === undefined ? [] : [{ value: "", label: none }]),
+  ...members.map((m) => ({ value: m.user_id, label: m.name })),
+];
+
+export function DialogButton({ label, variant, small, dialog, disabled, title }: {
+  label: ReactNode; variant?: "primary" | "secondary" | "ghost" | "danger"; small?: boolean; disabled?: boolean; title?: string;
+  dialog: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant={variant} small={small} disabled={disabled} title={title} onClick={() => setOpen(true)}>{label}</Button>
+      {open && dialog(() => setOpen(false))}
+    </>
+  );
+}

@@ -1,0 +1,101 @@
+"use client";
+import { Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { canCreateTask, canEdit, canManageProject, editableTaskFields } from "@/lib/permissions";
+import { nullable, numberOrNull, parseLabels, taskSchema } from "@/lib/schemas";
+import { supabase } from "@/lib/supabase/client";
+import type { Sprint, Task } from "@/lib/types";
+import { Modal } from "../feedback";
+import { Form, type Field } from "../form";
+import { must, mustAffect, useRun } from "../use-run";
+import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
+
+type Defaults = { project_id?: string; sprint_id?: string; status?: string };
+
+export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?: Defaults; onClose: () => void }) {
+  const { ws, flow } = useLookups();
+  const { run } = useRun();
+  const router = useRouter();
+  const creatable = ws.projects.filter((p) => canCreateTask(ws, p.id));
+  const [projectId, setProjectId] = useState(task?.project_id ?? defaults?.project_id ?? creatable[0]?.id ?? "");
+  const [sprints, setSprints] = useState<Pick<Sprint, "id" | "name" | "project_id" | "status">[] | null>(null);
+
+  useEffect(() => {
+    void supabase().from("sprints").select("id, name, project_id, status").eq("workspace_id", ws.workspace.id).order("start_date")
+      .then(({ data }) => setSprints(data ?? []));
+  }, [ws.workspace.id]);
+
+  const fields = task ? editableTaskFields(ws, task) : new Set<string>(["*"]);
+  const manages = canManageProject(ws, projectId);
+  const lock = (name: string) => !canEdit(fields, name);
+  const team = teamOf(ws, projectId);
+  const assignees = task || manages ? team : team.filter((m) => m.user_id === ws.userId);
+  const f = flow(projectId);
+
+  const form: Field[] = [
+    { name: "project_id", label: "Project", type: "select", disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
+    { name: "title", label: "Title", disabled: lock("title") },
+    { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
+    { name: "status", label: "Status", type: "select", half: true, options: f.taskStatuses, disabled: lock("status") },
+    { name: "priority", label: "Priority", type: "select", half: true, options: f.taskPriorities, disabled: lock("priority") },
+    { name: "assignee_id", label: "Assignee", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
+    {
+      name: "sprint_id", label: "Sprint", type: "select", half: true, disabled: lock("sprint_id"),
+      options: [{ value: "", label: "Backlog (no sprint)" }, ...(sprints ?? [])
+        .filter((s) => s.project_id === projectId && (s.status !== "completed" || s.id === task?.sprint_id))
+        .map((s) => ({ value: s.id, label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
+    },
+    { name: "start_date", label: "Start date", type: "date", half: true, disabled: lock("start_date") },
+    { name: "due_date", label: "Deadline", type: "date", half: true, disabled: lock("due_date") },
+    { name: "estimate_hours", label: "Estimated effort (hours)", type: "number", half: true, disabled: lock("estimate_hours") },
+    { name: "actual_hours", label: "Actual effort (hours)", type: "number", half: true, disabled: lock("actual_hours") },
+    { name: "labels", label: "Labels", placeholder: "comma, separated", disabled: lock("labels") },
+    { name: "client_visible", label: "Visible to clients on this project (title, status, priority and deadline only)", type: "checkbox", disabled: !manages },
+  ];
+
+  const initial = {
+    project_id: projectId, title: task?.title ?? "", description: task?.description ?? "",
+    sprint_id: task?.sprint_id ?? defaults?.sprint_id ?? "", assignee_id: task?.assignee_id ?? "",
+    priority: task?.priority ?? "medium", status: task?.status ?? defaults?.status ?? (defaults?.sprint_id ? "todo" : "backlog"),
+    start_date: task?.start_date ?? "", due_date: task?.due_date ?? "",
+    estimate_hours: task?.estimate_hours?.toString() ?? "", actual_hours: task?.actual_hours?.toString() ?? "",
+    labels: task?.labels.join(", ") ?? "", client_visible: task?.client_visible ?? false,
+  };
+
+  return (
+    <Modal title={task ? `Edit ${task.key}` : "New task"} onClose={onClose} wide>
+      {sprints === null ? <p className="text-sm text-muted">Loading…</p> : (
+        <Form fields={form} schema={taskSchema} defaults={initial} submitLabel={task ? "Save changes" : "Create task"} onCancel={onClose}
+          onValues={(v) => setProjectId(v.project_id)}
+          onSubmit={async (v) => {
+            const projectChoice: string = v.project_id;
+            const row = {
+              title: v.title, description: v.description, status: v.status, priority: v.priority,
+              assignee_id: nullable(v.assignee_id), sprint_id: nullable(v.sprint_id),
+              start_date: nullable(v.start_date), due_date: nullable(v.due_date),
+              estimate_hours: numberOrNull(v.estimate_hours), actual_hours: numberOrNull(v.actual_hours),
+              labels: parseLabels(v.labels), client_visible: v.client_visible,
+            };
+            const ok = await run(async (db) => {
+              if (!task) {
+                const created = await must<{ id: string }>(db.from("tasks").insert({ ...row, project_id: projectChoice }).select("id").single());
+                router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
+                return;
+              }
+              // Send only changed fields so field-level permissions are not tripped by untouched values.
+              const changes = Object.fromEntries(Object.entries(row).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify((task as unknown as Record<string, unknown>)[k])));
+              if (Object.keys(changes).length) await mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id"));
+            }, task ? "Task updated" : "Task created");
+            if (ok) onClose();
+          }} />
+      )}
+    </Modal>
+  );
+}
+
+export function NewTaskButton({ defaults, label = "New task", small }: { defaults?: Defaults; label?: string; small?: boolean }) {
+  const { ws } = useLookups();
+  if (!canCreateTask(ws, defaults?.project_id)) return null;
+  return <DialogButton variant="primary" small={small} label={<><Plus size={15} />{label}</>} dialog={(close) => <TaskDialog defaults={defaults} onClose={close} />} />;
+}
