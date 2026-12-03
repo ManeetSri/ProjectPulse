@@ -1,6 +1,6 @@
-# Setup: database upgrade, Netlify, Gmail, Supabase email, Firebase
+# Setup: database upgrade, Netlify, Gmail SMTP, Supabase email, Firebase
 
-Free plans only. Nothing here has been done for you: no account was created or connected, no Netlify site exists yet, and no real email was sent. Figures about Netlify, Google and Supabase were read from their documentation on 3 December 2026; check them again before relying on them.
+Free plans only. Nothing here has been done for you: no account was created or connected, no Netlify site exists yet, and no real email was sent. Figures about Netlify, Google and Supabase date from 3 December 2026; check them again before relying on them.
 
 ## 1. Upgrade the database (migration 15)
 
@@ -35,7 +35,7 @@ The database is in Tokyo (`ap-northeast-1`), so every database step from Ohio co
 2. Before the first deploy, add the variables: **Project configuration → Environment variables → Add a variable → Import from a .env file**. This copies the values you already have, without `DEMO_PASSWORD`:
 
 ```bash
-(grep -E '^(NEXT_PUBLIC_SUPABASE_|SUPABASE_SECRET_KEY=|NEXT_PUBLIC_FIREBASE_|FIREBASE_)' .env.local; printf '\nCRON_SECRET=%s\nEMAIL_ENABLED=false\n' "$(openssl rand -hex 32)") | pbcopy
+(grep -E '^(NEXT_PUBLIC_SUPABASE_|SUPABASE_SECRET_KEY=|NEXT_PUBLIC_FIREBASE_|FIREBASE_|SMTP_|EMAIL_ENABLED=)' .env.local; printf '\nCRON_SECRET=%s\n' "$(openssl rand -hex 32)") | pbcopy
 ```
 
 3. Deploy. Then add `APP_BASE_URL` and `NEXT_PUBLIC_SITE_URL` with the resulting `https://….netlify.app` address, and redeploy.
@@ -49,13 +49,13 @@ The database is in Tokyo (`ap-northeast-1`), so every database step from Ohio co
 | `SUPABASE_SECRET_KEY` | **secret** | email, push, invitations, file cleanup |
 | `APP_BASE_URL`, `NEXT_PUBLIC_SITE_URL` | public | links in email |
 | `CRON_SECRET` | **secret** | the daily run |
-| `EMAIL_ENABLED`, `EMAIL_PROVIDER=gmail`, `GMAIL_SENDER_EMAIL`, `EMAIL_FROM_NAME` | setting | email |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | **secret** | email |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_FROM`, `EMAIL_ENABLED` | setting | email |
+| `SMTP_USER`, `SMTP_PASS` | **secret** | email |
 | `SUPABASE_SEND_EMAIL_HOOK_SECRET` | **secret** | sign-up, reset and email-change messages |
 | `NEXT_PUBLIC_FIREBASE_*` (web app config and VAPID key) | public, built in | push |
 | `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | **secret** | sending push |
 
-Never give a secret a `NEXT_PUBLIC_` name. `DEMO_PASSWORD` and `GOOGLE_REDIRECT_URI` stay on your computer. Public values are built into the app, so redeploy after changing them.
+Add these in the Netlify interface so the server functions receive them; values in `netlify.toml` do not reach functions. Never give a secret a `NEXT_PUBLIC_` name. `DEMO_PASSWORD` stays on your computer. Public values are built into the app, so redeploy after changing them.
 
 ### After the first deploy
 
@@ -67,53 +67,71 @@ Then check, by typing each address and by refreshing: sign in and out, `/dashboa
 
 Vercel stays configured (`vercel.json`). It also deploys from `main`, so a push updates both; to go back, point Supabase's Site URL at the Vercel address again. Delete the Vercel project only after Netlify has been verified.
 
-## 3. Gmail
+## 3. Gmail SMTP
 
-### Google Cloud, once
+Mail is sent with Nodemailer through `smtp.gmail.com`, signed in with a Google **App Password**.
 
-1. <https://console.cloud.google.com> → create a project → **APIs & Services → Library** → enable **Gmail API**.
-2. **Google Auth Platform**: fill in branding; audience **External**. The app serves public pages at `/privacy` and `/terms` for the privacy policy and terms of service links; fill in `src/lib/legal.ts` first.
-3. Set the publishing status to **In production**. While it is **Testing**, Google expires the refresh token after 7 days and email stops.
-4. **Clients → Create client → Desktop app.** Put the ID and secret in `.env.local` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and set `GMAIL_SENDER_EMAIL` to the account that will send.
+### Create the App Password
 
-### Authorise and test
+1. Use the Google account that will send, and switch on **2-Step Verification** (Google Account → Security). Google requires it for app passwords.
+2. Open <https://myaccount.google.com/apppasswords>, create one named ProjectPulse, and copy the 16 letters.
 
-```bash
-npm run email:auth
-```
+Google's help page says app passwords "aren't recommended and are unnecessary in most cases". The option is missing if 2-Step Verification uses only security keys, for work or school accounts that disallow it, and with Advanced Protection. Changing the account password revokes every app password.
 
-Open the address it prints, sign in as the sender and allow sending. The refresh token is written to `.env.local` and never displayed. Google shows an "unverified app" warning: sensitive scopes such as `gmail.send` need verification for public use, and verification requires a domain you own. Google's help centre says personal use, or fewer than 100 users, does not require it; only your sender account authorises this app. If Google refuses your account, email stays blocked; do not work around it.
+### Settings
+
+Put these in `.env.local` (and later in Netlify):
+
+| Variable | Value |
+|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_SECURE` | `false` (the connection is upgraded with STARTTLS, and never used without it) |
+| `SMTP_USER` | the sending address |
+| `SMTP_PASS` | the App Password, never the account password |
+| `SMTP_FROM` | `ProjectPulse <the sending address>` |
+| `EMAIL_ENABLED` | `true` |
+
+`SUPABASE_SECRET_KEY` is also needed: every email is recorded before it is sent.
+
+### Check and test
+
+This connects and signs in without sending anything:
 
 ```bash
 npm run email:check
 ```
 
+This sends one real message with a calendar file. Use an address of your own:
+
 ```bash
 npm run email:send -- you@example.org
 ```
 
-Confirm the message and its calendar file arrive (check spam). Then copy the four Google values and `EMAIL_ENABLED=true` into Netlify.
-
 ### Limits and behaviour
 
-- A personal Gmail account sends to about 500 recipients a day; Google Workspace about 2,000 messages. The API allows roughly 60 messages a minute.
-- "Accepted" means Gmail took the message. Bounces arrive in the sender's inbox; the app does not read mail, so it cannot show delivery or bounces.
-- Gmail has no duplicate protection. If a send ends without an answer, the app records it as failed and does **not** repeat it by itself; check the Sent folder before pressing Retry.
-- The refresh token stops working if you revoke access, change the account's password, or leave it unused for six months. Run `npm run email:auth` again.
+- A personal Gmail account sends to about 500 recipients a day; Google Workspace allows more. Check Google's current limits.
+- "Accepted" means the mail server took the message. Bounces arrive in the sender's inbox; the app does not read mail, so it cannot show delivery or bounces.
+- Temporary refusals are retried. If the connection is lost after a message was handed over, it is recorded as failed and **not** repeated by itself; check the Sent folder before pressing Retry.
+- Invitations are limited to 30 per workspace per hour and 5 per address per day; repeated requests to the email endpoints are slowed.
+
+### If you set up the earlier Gmail API version
+
+Remove `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`, `GOOGLE_REDIRECT_URI`, `GMAIL_SENDER_EMAIL`, `EMAIL_PROVIDER` and `EMAIL_FROM_NAME` from `.env.local` and Netlify; nothing reads them. In Google Cloud you can delete the OAuth client.
 
 ## 4. Sign-up, password reset and email change
 
-Supabase Auth keeps owning these flows. Its **Send Email hook** hands each message to the app, which sends it through Gmail.
+Supabase Auth keeps owning these flows. Its **Send Email hook** hands each message to the app, which sends it over the same SMTP settings.
 
-1. Deploy with the Gmail variables first. The hook needs a public address, so it cannot reach `localhost`.
+1. Deploy with the SMTP variables first. The hook needs a public address, so it cannot reach `localhost`.
 2. Supabase → **Authentication → Hooks → Add hook → Send Email** → HTTPS → `https://YOUR-SITE.netlify.app/api/auth/email-hook` → generate a secret.
 3. Put that secret in Netlify as `SUPABASE_SEND_EMAIL_HOOK_SECRET`, redeploy, then enable the hook.
 4. Authentication → Emails → switch on the **Password changed** and **Email address changed** security notices. Keep **Confirm email** and **Secure email change** on, and **Secure password change** off.
 5. Create a test account with an address you can read.
 
-The hook applies to the whole Supabase project, including local development, and Supabase waits only five seconds. If the site is down or paused, sign-up and reset email fail; disabling the hook returns to Supabase's built-in sender, which delivers only to members of your Supabase organisation.
+The hook applies to the whole Supabase project, including local development, and Supabase waits only five seconds. If the site is down, paused or slow to start, sign-up and reset email fail.
 
-`supabase/templates/` holds the same designs for pasting into the dashboard, for use with custom SMTP instead of the hook.
+**Alternative without the hook:** under Authentication → Emails → SMTP Settings, enter the same host, port 587, user and App Password, and paste the templates from `supabase/templates/`. Supabase then sends these messages itself; the app's logs do not show them.
 
 ## 5. Firebase (web push)
 

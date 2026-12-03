@@ -1,12 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { dispatchInvites, notUpgraded } from "@/lib/email/dispatch";
 import { emailConfig } from "@/lib/email/service";
+import { createLimiter } from "@/lib/rate-limit";
 import { isUuid } from "@/lib/ids";
 import { sameOrigin } from "@/lib/same-origin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
+const perPerson = createLimiter(20, 60_000);
+const perMeeting = createLimiter(2, 60_000);
 
 type Status = { status: string; error: string | null };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -28,15 +31,18 @@ export async function POST(request: NextRequest) {
     return notUpgraded(allowed.error.message) ? NextResponse.json({ upgraded: false }) : NextResponse.json({ error: "Invitations could not be checked" }, { status: 500 });
   }
   if (!allowed.data) return NextResponse.json({ error: "You cannot send invitations for this meeting" }, { status: 403 });
+  // A person may ask a handful of times a minute, and re-queue one meeting's failures twice a minute.
+  if (!perPerson(auth.user.id) || (body?.retry === true && !perMeeting(meetingId))) {
+    return NextResponse.json({ error: "Too many requests. Wait a minute and try again." }, { status: 429, headers: { "retry-after": "60" } });
+  }
   if (body?.retry === true) {
     const queued = await db.rpc("retry_meeting_invites", { p_meeting: meetingId });
     if (queued.error) return NextResponse.json({ error: "Invitations could not be queued again" }, { status: 500 });
   }
 
-  const config = emailConfig();
   const admin = createAdminClient();
-  const configured = config.ready && Boolean(admin);
-  let problem = !config.ready ? config.problems[0] : !admin ? "SUPABASE_SECRET_KEY is not set." : undefined;
+  const configured = emailConfig().ready && Boolean(admin);
+  let problem: string | undefined;
   if (configured) {
     try {
       await dispatchInvites(admin!, meetingId);

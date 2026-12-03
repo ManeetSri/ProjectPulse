@@ -56,6 +56,10 @@ Routes under `src/app/api` act with the caller's session, so policies apply. Inv
 
 Two routes have no session and carry their own secret: `/api/auth/email-hook` (Supabase's Send Email hook; each request is checked against `SUPABASE_SEND_EMAIL_HOOK_SECRET` with a five-minute timestamp window, and each message is sent once) and `/api/cron/deliver` (`CRON_SECRET`). The push test route sends fixed text to the caller's own devices only. Provider keys are never given a `NEXT_PUBLIC_` name, and email logs hold no addresses, links or tokens.
 
+## Email
+
+SMTP settings are read only by server code. The sender comes from the environment; no request can set a sender, recipient or content. Invitation email requires the caller to be able to read that invitation and is limited per person, per workspace (30 an hour) and per address (5 a day), counted from the outbox. Meeting email requires permission to edit the meeting, and requests and retries are slowed. The per-person limits live in each server instance's memory. Failure messages are the application's own wording, and logs hold no password, address, subject, body or token. STARTTLS is required outside this computer.
+
 ## Sessions
 
 The proxy asks Supabase Auth to confirm the session on every request, which is what notices a revoked session. Server rendering then verifies the same token's signature locally instead of asking a second time. Data access is unchanged: every query still carries the user's token and is filtered by Row Level Security.

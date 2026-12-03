@@ -1,6 +1,6 @@
 # Real-mailbox test plan
 
-**Status: BLOCKED.** Not run. It needs the Gmail sender, the Supabase Send Email hook on a deployed address, and mailboxes that you provide. Do not replace any step with a mocked link.
+**Status: BLOCKED.** Not run. It needs the Gmail App Password, the Supabase Send Email hook on a deployed address, and mailboxes that you provide. Do not replace any step with a mocked link.
 
 ## Preparation
 
@@ -43,7 +43,7 @@ Record date, address used (masked), result and a screenshot for each step. Never
 |---|---|---|---|
 | 3.1 | In the QA workspace invite B as Developer with one project | Dialog says the email service accepted it | |
 | 3.2 | Open B's message | Workspace, inviter, role, project and expiry are correct | |
-| 3.3 | Invitation list | **Accepted** (Gmail took it; delivery is confirmed by reading B's mailbox) | |
+| 3.3 | Invitation list | **Accepted** (the mail server took it; delivery is confirmed by reading B's mailbox) | |
 | 3.4 | Before accepting, open the workspace address as B | Refused | |
 | 3.5 | Open the link, create B's account, confirm it, accept | B joins as Developer and sees only that project | |
 | 3.6 | Open the same link again | "Already been used" | |
@@ -87,4 +87,4 @@ If a confirmation opened on another device shows "invalid or opened in a differe
 | # | Step | Expected | Result |
 |---|---|---|---|
 | 6.1 | Invite a non-existent mailbox at a real provider | List shows **Accepted**; a bounce arrives in the sender's inbox | |
-| 6.2 | Revoke Gmail access in the Google account, then invite | List shows the failure and asks to authorise again | |
+| 6.2 | Delete the App Password in the Google account, then invite | List shows that the sign-in was refused | |

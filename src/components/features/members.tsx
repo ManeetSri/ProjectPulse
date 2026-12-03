@@ -53,8 +53,8 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
     setMail({ state: "sending" });
     try {
       const response = await fetch("/api/invitations/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
-      const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string; problem?: string };
-      setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off", detail: result.problem } : { state: "failed", detail: result.error });
+      const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string };
+      setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off" } : { state: "failed", detail: result.error });
       if (result.sent) { toast("Invitation sent successfully."); play("success"); }
     } catch {
       setMail({ state: "failed", detail: "The request was interrupted" });
@@ -68,7 +68,7 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
         <div className="space-y-3">
           {mail.state === "sending" && <Notice>Sending the invitation to <strong>{link.email}</strong>…</Notice>}
           {mail.state === "sent" && <Notice tone="success">The email service accepted the invitation for <strong>{link.email}</strong>. If it does not arrive, ask them to check spam, or share the link below.</Notice>}
-          {mail.state === "off" && <Notice tone="warning">{mail.detail ? `Email settings are incomplete (${mail.detail})` : "Email delivery is not configured"}, so nothing was sent. Share this link with <strong>{link.email}</strong> yourself.</Notice>}
+          {mail.state === "off" && <Notice tone="warning">Email delivery is not configured, so nothing was sent. Share this link with <strong>{link.email}</strong> yourself.</Notice>}
           {mail.state === "failed" && <Notice tone="danger">The email was not sent: {mail.detail}. Try again, or share the link yourself. <button type="button" className="font-medium underline" onClick={() => void deliver(link.token)}>Try again</button></Notice>}
           <p className="text-xs text-muted">The link is shown only once, works once, and expires in 7 days.</p>
           <input readOnly aria-label="Invitation link" className="control font-mono !text-xs" value={link.url} onFocus={(e) => e.target.select()} />

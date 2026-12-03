@@ -163,8 +163,10 @@ export function bugResolved(c: WorkItem & { headline: string; status?: string | 
   });
 }
 
-type Meeting = InWorkspace & { meeting: string; when?: string | null; duration?: string | null; project?: string | null; organiser?: string | null; location?: string | null; description?: string | null; agenda?: string | null };
-const meetingDetails = (c: Meeting): Detail[] => [{ label: "Meeting", value: c.meeting }, { label: "When", value: c.when }, { label: "Length", value: c.duration }, { label: "Project", value: c.project }, { label: "Organiser", value: c.organiser }, { label: "Join link", value: c.location }];
+type Meeting = InWorkspace & { meeting: string; when?: string | null; duration?: string | null; project?: string | null; organiser?: string | null; attendees?: string[]; location?: string | null; description?: string | null; agenda?: string | null };
+const SHOWN = 12;
+const attendeeList = (names?: string[]) => (names?.length ? `${names.slice(0, SHOWN).join(", ")}${names.length > SHOWN ? ` and ${names.length - SHOWN} more` : ""}` : null);
+const meetingDetails = (c: Meeting): Detail[] => [{ label: "Meeting", value: c.meeting }, { label: "When", value: c.when }, { label: "Length", value: c.duration }, { label: "Project", value: c.project }, { label: "Organiser", value: c.organiser }, { label: "Participants", value: attendeeList(c.attendees) }, { label: "Location or link", value: c.location }];
 /** The description and agenda as paragraphs, shortened so the message stays small. */
 const meetingText = (c: Meeting) => ([["About", c.description], ["Agenda", c.agenda]] as const)
   .filter(([, value]) => value?.trim())

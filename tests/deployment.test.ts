@@ -56,7 +56,9 @@ describe("deployment configuration", () => {
     const used = new Set(files("src").flatMap((f) => [...read(f).matchAll(/(?:process\.env\.|get\(")([A-Z][A-Z0-9_]{3,})/g)].map((m) => m[1])));
     const supplied = /^(NODE_ENV|NEXT_RUNTIME|VERCEL.*|NETLIFY|SITE_ID|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)$/;
     for (const name of used) if (!supplied.test(name)) assert.match(example, new RegExp(`^#?\\s*${name}=`, "m"), name);
-    for (const name of ["SUPABASE_SECRET_KEY", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET"]) {
+    for (const name of ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_FROM"]) assert.match(example, new RegExp(`^${name}=`, "m"), name);
+    assert.doesNotMatch(example, /GOOGLE_|GMAIL_|BREVO_|RESEND_/);
+    for (const name of ["SUPABASE_SECRET_KEY", "SMTP_USER", "SMTP_PASS", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET"]) {
       assert.match(example, new RegExp(`^${name}=$`, "m"), name);
     }
   });

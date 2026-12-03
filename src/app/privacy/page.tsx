@@ -37,13 +37,13 @@ export default function Privacy() {
             <ul>
               <li><strong>Supabase:</strong> database, sign-in and file storage. The database is located in Japan (Tokyo).</li>
               <li><strong>Netlify or Vercel:</strong> hosting of the website and its server functions, which run in the United States.</li>
-              <li><strong>Google:</strong> sending email through the Gmail API, and delivering browser push notifications through Firebase Cloud Messaging.</li>
+              <li><strong>Google:</strong> sending email through Gmail, and delivering browser push notifications through Firebase Cloud Messaging.</li>
             </ul>
             <p>Your information may therefore be processed in countries other than your own, under those providers&apos; terms and safeguards.</p>
           </>
         ) },
         { id: "google", title: "Google services", body: (
-          <p>Email is sent from one Gmail account that we control, using permission to send only. ProjectPulse does not ask you to connect your Google account and cannot read your mail or calendar. If you open a meeting&apos;s calendar file in a calendar service, that service handles it under its own terms.</p>
+          <p>Email is sent from one Gmail account that we control, over Gmail&apos;s outgoing mail server. ProjectPulse does not ask you to connect your Google account and does not access your mail or calendar. If you open a meeting&apos;s calendar file in a calendar service, that service handles it under its own terms.</p>
         ) },
         { id: "cookies", title: "Cookies and browser storage", body: (
           <p>We set the cookies needed to keep you signed in. Your browser also stores preferences on your device, such as theme, layout and sound settings. If you enable push notifications, your browser registers a background worker and a device token; signing out or turning push off removes the registration for that device.</p>

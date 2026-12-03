@@ -14,7 +14,7 @@ const failure = (status: number, message: string, retry?: boolean) =>
 
 /**
  * Delivers Supabase Auth's messages (confirmation, password reset, email change, security
- * notices) through Gmail. Only requests signed with the hook secret are accepted. Supabase allows
+ * notices) over SMTP. Only requests signed with the hook secret are accepted. Supabase allows
  * five seconds, so there is a single quick attempt.
  */
 export async function POST(request: NextRequest) {

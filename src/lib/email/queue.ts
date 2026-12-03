@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { appBaseUrl } from "../app-url";
 import { EMAIL_DEFAULTS } from "../constants";
-import type { SendResult } from "./gmail";
+import type { SendResult } from "./smtp";
 import { composeEmail, linkTarget, type EmailRecords, type QueuedEmail } from "./compose";
 import type { RenderedEmail } from "./layout";
 
@@ -43,7 +43,7 @@ async function records(db: SupabaseClient, row: QueuedEmail): Promise<EmailRecor
     out.bug = bug && { ...(bug as unknown as NonNullable<EmailRecords["bug"]>), project: bug.projects?.name ?? null };
   }
   if (target.area === "meetings") {
-    const meeting = await one<Record<string, unknown> & { project_id: string | null; organizer_id: string | null }>(scoped("meetings", "title, starts_at, ends_at, status, deleted_at, project_id, organizer_id"));
+    const meeting = await one<Record<string, unknown> & { project_id: string | null; organizer_id: string | null }>(scoped("meetings", "title, description, meeting_url, starts_at, ends_at, status, deleted_at, project_id, organizer_id"));
     if (meeting) {
       const [project, organiser] = await Promise.all([
         meeting.project_id ? one<{ name: string }>(db.from("projects").select("name").eq("id", meeting.project_id).maybeSingle()) : null,
