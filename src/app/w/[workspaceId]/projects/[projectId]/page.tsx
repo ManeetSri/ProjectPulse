@@ -7,6 +7,7 @@ import { NewTaskButton } from "@/components/dialogs/task-dialog";
 import { ActivityList } from "@/components/features/discussion";
 import { Files } from "@/components/features/files";
 import { Backlog, ClientTaskList, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
+import { ClientMilestones, Milestones } from "@/components/features/milestones";
 import { SprintList } from "@/components/features/sprints";
 import { FilteredBoard } from "@/components/features/tasks";
 import { BugLines, MeetingLines, SprintLines } from "@/components/lists";
@@ -18,13 +19,13 @@ import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageProject, canp, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Attachment, Bug, ClientTask, Meeting, ProgressRow, Sprint, Task } from "@/lib/types";
+import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, Sprint, Task } from "@/lib/types";
 
 export const metadata = { title: "Project" };
 
-export default async function ProjectPage({ params, searchParams }: { params: Promise<{ workspaceId: string; projectId: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function ProjectPage({ params, searchParams }: { params: Promise<{ workspaceId: string; projectId: string }>; searchParams: Promise<{ tab?: string; milestone?: string }> }) {
   const { workspaceId, projectId } = await params;
-  const { tab: requested = "overview" } = await searchParams;
+  const { tab: requested = "overview", milestone } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   const project = ctx.projects.find((p) => p.id === projectId);
   if (!project) notFound();
@@ -34,7 +35,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const here = `${base}/projects/${projectId}`;
   const tabs = client
     ? [["overview", "Overview"], ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
-    : [["overview", "Overview"], ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
+    : [["overview", "Overview"], ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
@@ -78,6 +79,12 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       : tab === "board" ? <FilteredBoard tasks={tasks} sprints={sprints} projectId={projectId} />
       : tab === "tasks" ? <ProjectTasks tasks={tasks} sprints={sprints} />
       : <SprintList project={project} sprints={sprints} tasks={tasks} />;
+  } else if (tab === "milestones") {
+    const [list, tasks] = await Promise.all([
+      db.from("milestones").select("*").eq("project_id", projectId).order("due_date"),
+      fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId)),
+    ]);
+    body = <Milestones project={project} milestones={list.error ? null : (list.data as Milestone[])} tasks={tasks} initial={milestone} />;
   } else if (tab === "bugs") {
     const bugs = await fetchAll<Bug>(() => db.from("bugs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }));
     body = <Card title={`Reports (${bugs.length})`} flush actions={<Link href={`${base}/bugs?project=${projectId}`} className={textLink}>Open in bug tracker</Link>}><BugLines bugs={bugs} base={base} names={client ? undefined : names} /></Card>;
@@ -152,6 +159,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <Card title="Progress"><Progress value={done} label="Project completion" />
               {!client && <div className="mt-4"><BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${here}?tab=board` }))} /></div>}
             </Card>
+            {client && <ClientMilestones rows={((await db.rpc("client_milestones", { p_project: projectId })).data ?? []) as ClientMilestone[]} />}
             {client && <Card title="Shared work items" flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>}
             <Card title="Latest open bugs" flush actions={<Link href={`${here}?tab=bugs`} className={textLink}>View all</Link>}><BugLines bugs={openBugs.slice(0, 5)} base={base} empty="No open bugs" names={client ? undefined : names} /></Card>
             {!client && <Card title="Recent activity" flush actions={<Link href={`${here}?tab=activity`} className={textLink}>Timeline</Link>}><ActivityList items={activity} /></Card>}

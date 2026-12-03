@@ -4,7 +4,7 @@ export type Role = "owner" | "admin" | "project_manager" | "developer" | "qa" | 
 
 export type Profile = {
   id: string; email: string; full_name: string; job_title: string; timezone: string;
-  theme: "light" | "dark" | "system"; default_workspace_id: string | null; last_workspace_id: string | null; is_demo: boolean;
+  theme: "light" | "dark" | "system"; default_workspace_id: string | null; last_workspace_id: string | null; is_demo: boolean; avatar_path?: string;
 };
 
 export type WorkspaceSettings = {
@@ -17,7 +17,11 @@ export type Workspace = {
   logo_path: string; status: "active" | "archived" | "deleted"; is_demo: boolean; archived_at: string | null; created_at: string;
 };
 
-export type Member = { user_id: string; role: Role; created_at: string; name: string; email: string; job_title: string };
+export type Member = {
+  user_id: string; role: Role; created_at: string; name: string; email: string; job_title: string; avatar_path?: string;
+  /** Present only for the viewer's own row, or for people who manage members. */
+  last_active_at?: string;
+};
 
 export type Project = {
   id: string; workspace_id: string; key: string; name: string; description: string; client_name: string; client_contact: string;
@@ -33,7 +37,9 @@ export type Sprint = {
 export type SprintReport = {
   committed_tasks: number; completed_tasks: number; committed_hours: number; completed_hours: number;
   unestimated_tasks: number; carried_tasks: number; carried_to: string | null;
-  tasks: { id: string; key: string; title: string; estimate_hours: number | null; status: string; completed_at: string | null }[];
+  /** Recorded for sprints completed after story points were introduced. */
+  committed_points?: number; completed_points?: number; unpointed_tasks?: number;
+  tasks: { id: string; key: string; title: string; estimate_hours: number | null; story_points?: number | null; status: string; completed_at: string | null }[];
 };
 
 export type Task = {
@@ -41,7 +47,14 @@ export type Task = {
   sprint_id: string | null; assignee_id: string | null; reporter_id: string | null; priority: string; status: string;
   start_date: string | null; due_date: string | null; estimate_hours: number | null; actual_hours: number | null;
   labels: string[]; client_visible: boolean; position: number; completed_at: string | null; created_at: string; updated_at: string;
+  type?: string; story_points?: number | null; parent_id?: string | null; milestone_id?: string | null;
 };
+
+export type Milestone = {
+  id: string; workspace_id: string; project_id: string; name: string; description: string; due_date: string | null;
+  status: "open" | "completed" | "archived"; client_visible: boolean; completed_at: string | null; created_at: string;
+};
+export type ClientMilestone = Pick<Milestone, "id" | "name" | "description" | "due_date" | "status"> & { total: number; done: number };
 
 export type ClientTask = Pick<Task, "id" | "key" | "title" | "status" | "priority" | "due_date" | "completed_at"> & { sprint_name: string | null };
 

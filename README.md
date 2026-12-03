@@ -51,6 +51,8 @@ Open http://localhost:3000. Without Supabase variables the app shows a setup pag
 | `FIREBASE_CLIENT_EMAIL` | push | **no** | Service account |
 | `FIREBASE_PRIVATE_KEY` | push | **no** | Service account (keep the `\n` escapes) |
 | `DEMO_PASSWORD` | no | no | Overrides the demo account password |
+| `RESEND_API_KEY` | no | no | Invitation email (server only) |
+| `EMAIL_FROM` | no | no | Verified sender address for invitation email |
 
 `NEXT_PUBLIC_*` values are built into the app, so rebuild after changing them. Never put a secret behind that prefix.
 
@@ -71,6 +73,14 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…09_audit.sql` | Append-only structured audit log |
 | `…10_soft_delete.sql` | Trash, restore, retention, guarded permanent deletion |
 | `…11_export.sql` | Export jobs and the private `exports` bucket |
+
+### Upgrading a database that already runs migrations 01–11
+
+```bash
+npm run db:bundle -- --from 20261204
+```
+
+Paste `supabase/upgrade.sql` into Supabase → SQL Editor and run it once. It adds task types, story points, subtasks, milestones, profile pictures, last-active tracking, saved views, dashboard preferences, task import and invitation email status. It only adds: no existing record is removed. Until it is run, the app shows a banner and the new features stay hidden or report that the update is needed. To roll back, restore a database backup taken beforehand; there is no down migration.
 
 ### Upgrading a database that already runs migrations 01–06
 
@@ -143,6 +153,7 @@ npm run seed:remove
 | Account | Internal Development | Client A |
 |---|---|---|
 | `owner@demo.projectpulse.test` | Workspace Owner | Workspace Owner |
+| `admin@demo.projectpulse.test` | Admin | Admin |
 | `pm@demo.projectpulse.test` | Project Manager | Project Manager |
 | `dev@demo.projectpulse.test` | Developer | Developer |
 | `dev2@demo.projectpulse.test` | Developer | — |
@@ -155,6 +166,10 @@ Password: the `DEMO_PASSWORD` variable if set, otherwise `DEFAULT_DEMO_PASSWORD`
 `seed:remove` deletes every workspace owned by a demo account, including ones you created while signed in as one.
 
 ## 7. Deploy to Netlify
+
+Also required in Supabase → Authentication → URL Configuration: set **Site URL** to the deployed address and add `https://<site>/auth/callback` to the redirect URLs (sign-up confirmation, password reset and email change use it). Set `NEXT_PUBLIC_SITE_URL` to the same address; invitation emails link to it.
+
+Optional invitation email: create a free Resend account, verify a sending domain, and set `RESEND_API_KEY` and `EMAIL_FROM` (server only). Sign-up and password emails are sent by Supabase itself; its built-in sender is rate limited, so configure custom SMTP before real use.
 
 1. Push the repository to GitHub, GitLab or Bitbucket.
 2. In Netlify: **Add new site → Import an existing project**. `netlify.toml` already sets the build command and Node version; the Next.js runtime is added automatically.
@@ -204,7 +219,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
 - **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.
 - **Roles** are the six built-in ones; their permissions are customisable, but you cannot create new roles.
-- **Export** runs inside one server request (about 60 seconds on Netlify), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker and **no import** yet.
+- **Export** runs inside one server request (about 60 seconds on Netlify), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker. Import covers **tasks from CSV only**; whole-workspace restore is not built.
 - **Audit history** starts when migration 09 is applied; earlier changes only appear in the activity timeline. It is append-only through the API, but a database administrator can still alter it.
 - **Files** are limited to 10 MB and a fixed list of types; contents are not virus-scanned and file type is not verified by inspecting bytes.
 - Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.

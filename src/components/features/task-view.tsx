@@ -1,14 +1,17 @@
 "use client";
 import { TimeAgo } from "../time-ago";
-import { Link2, MoreHorizontal } from "lucide-react";
+import { Link2, MoreHorizontal, Plus } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { fmtDate, fmtDateTime, todayIn } from "@/lib/format";
-import { canEdit, editableTaskFields } from "@/lib/permissions";
+import { TASK_TYPES } from "@/lib/constants";
+import { fmtDate, fmtDateTime, percent, todayIn } from "@/lib/format";
+import { canCreateTask, canEdit, editableTaskFields } from "@/lib/permissions";
 import type { Activity, Attachment, Comment, StatusEvent, Task } from "@/lib/types";
 import { NewBugButton } from "../dialogs/bug-dialog";
+import { TaskDialog } from "../dialogs/task-dialog";
 import { useFeedback } from "../feedback";
-import { Badge, buttonClass, Card, IconButton, Level, Person, Row, rowLink, Status } from "../ui";
+import { Badge, Button, buttonClass, Card, IconButton, Level, Person, Progress, Row, rowLink, Status, TypeTag } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { choices, teamOf, useLookups } from "../workspace-context";
 import { Files } from "./files";
@@ -17,17 +20,51 @@ import { isOverdue, TaskMenu, type SprintName } from "./tasks";
 
 export type TaskData = {
   task: Task; sprints: SprintName[]; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[];
+  subtasks: Task[]; parent: { id: string; key: string; title: string } | null; milestones: { id: string; name: string; status: string }[];
   activity: Activity[]; bugs: { id: string; key: string; title: string; status: string }[];
 };
 
 /** A value that saves when the field is left, so typing a date or number is not interrupted. */
-function LazyInput({ label, value, type, disabled, onSave }: { label: string; value: string; type: "date" | "number"; disabled: boolean; onSave: (v: string) => void }) {
-  return <input key={value} aria-label={label} type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "0.25" : undefined} defaultValue={value} disabled={disabled} className="control"
+function LazyInput({ label, value, type, step = "0.25", disabled, onSave }: { label: string; value: string; type: "date" | "number"; step?: string; disabled: boolean; onSave: (v: string) => void }) {
+  return <input key={value} aria-label={label} type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? step : undefined} defaultValue={value} disabled={disabled} className="control"
     onBlur={(e) => { if (e.target.validity.valid && e.target.value !== value) onSave(e.target.value); }}
     onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
 }
 
-export function TaskView({ task, sprints, comments, attachments, history, activity, bugs, inDrawer }: TaskData & { inDrawer?: boolean }) {
+/** One level of breakdown under a task, with progress derived from the subtasks themselves. */
+function Subtasks({ task, subtasks }: { task: Task; subtasks: Task[] }) {
+  const { ws, nameOf, flow } = useLookups();
+  const { run, busy } = useRun();
+  const [adding, setAdding] = useState(false);
+  const f = flow(task.project_id);
+  const done = subtasks.filter((s) => s.status === "done").length;
+  const creatable = canCreateTask(ws, task.project_id) && task.type !== undefined;
+  return (
+    <Card title={`Subtasks${subtasks.length ? ` (${done}/${subtasks.length} done)` : ""}`} flush actions={creatable && <Button small onClick={() => setAdding(true)}><Plus size={13} />Add subtask</Button>}>
+      {subtasks.length === 0 ? <p className="px-4 py-3 text-[13px] text-faint">No subtasks.</p> : (
+        <>
+          <div className="border-b border-line px-4 py-2"><Progress value={percent(done, subtasks.length)} label="Subtask progress" /></div>
+          <ul className="divide-y divide-line">
+            {subtasks.map((s) => (
+              <li key={s.id} className="flex flex-wrap items-center gap-2.5 px-4 py-2">
+                <input type="checkbox" className="check" aria-label={`Mark ${s.key} ${s.status === "done" ? "not done" : "done"}`} checked={s.status === "done"} disabled={busy || !canEdit(editableTaskFields(ws, s), "status")}
+                  onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ status: e.target.checked ? "done" : "todo" }).eq("id", s.id).select("id")), "Subtask updated")} />
+                <Link href={`/w/${ws.workspace.id}/tasks/${s.id}`} scroll={false} className={`min-w-0 flex-1 basis-40 truncate text-[13px] hover:text-accent-text ${s.status === "done" ? "text-muted line-through" : ""}`}><span className="mr-2 font-mono text-[11px] text-faint">{s.key}</span>{s.title}</Link>
+                <Status options={f.taskStatuses} value={s.status} />
+                <span className="text-xs"><Person name={nameOf(s.assignee_id)} /></span>
+                <TaskMenu task={s} />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {task.status === "done" && done < subtasks.length && <p className="border-t border-line px-4 py-2 text-xs text-warning">This task is done while {subtasks.length - done} subtask(s) are not.</p>}
+      {adding && <TaskDialog defaults={{ project_id: task.project_id, parent_id: task.id, sprint_id: task.sprint_id ?? undefined }} onClose={() => setAdding(false)} />}
+    </Card>
+  );
+}
+
+export function TaskView({ task, sprints, comments, attachments, history, activity, bugs, subtasks, parent, milestones, inDrawer }: TaskData & { inDrawer?: boolean }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
   const { run, busy } = useRun();
   const { toast } = useFeedback();
@@ -66,6 +103,7 @@ export function TaskView({ task, sprints, comments, attachments, history, activi
       <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
           <Card title="Description">{task.description ? <p className="text-[13px] leading-6 break-words whitespace-pre-wrap">{task.description}</p> : <p className="text-[13px] text-faint">No description.</p>}</Card>
+          {ws.upToDate && !task.parent_id && <Subtasks task={task} subtasks={subtasks} />}
           {bugs.length > 0 && (
             <Card title={`Related bugs (${bugs.length})`} flush>
               <ul className="divide-y divide-line">
@@ -86,6 +124,16 @@ export function TaskView({ task, sprints, comments, attachments, history, activi
                   </select>
                 ) : <Status options={f.taskStatuses} value={task.status} />}
               </Row>
+              {ws.upToDate && (
+                <>
+                  <Row label="Type">{canEdit(fields, "type") ? (
+                    <select aria-label="Type" className="control" disabled={busy} value={task.type} onChange={(e) => patch({ type: e.target.value }, "Type updated")}>
+                      {TASK_TYPES.filter((t) => t.value !== "epic" || !task.parent_id).map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                  ) : <TypeTag options={TASK_TYPES} value={task.type} />}</Row>
+                  {task.parent_id && <Row label="Parent">{parent ? <Link className={rowLink} href={`${base}/tasks/${parent.id}`} scroll={false}>{parent.key} {parent.title}</Link> : <span className="text-faint">Unavailable (deleted)</span>}</Row>}
+                </>
+              )}
               <Row label="Priority">
                 {canEdit(fields, "priority") ? (
                   <select aria-label="Priority" className="control" disabled={busy} value={task.priority} onChange={(e) => patch({ priority: e.target.value }, "Priority updated")}>
@@ -111,6 +159,18 @@ export function TaskView({ task, sprints, comments, attachments, history, activi
               {canEdit(fields, "sprint_id") && sprint && <Row label=""><Link className="text-xs font-medium text-accent-text hover:underline" href={`${base}/sprints/${sprint.id}`}>Open sprint</Link></Row>}
               <Row label="Start date">{date("start_date", "Start date")}</Row>
               <Row label="Due date">{date("due_date", "Due date")}</Row>
+              {ws.upToDate && (
+                <>
+                  <Row label="Milestone">{canEdit(fields, "milestone_id") ? (
+                    <select aria-label="Milestone" className="control" disabled={busy} value={task.milestone_id ?? ""} onChange={(e) => patch({ milestone_id: e.target.value || null }, "Milestone updated")}>
+                      <option value="">None</option>{milestones.filter((m) => m.status !== "archived" || m.id === task.milestone_id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                  ) : milestones.find((m) => m.id === task.milestone_id)?.name ?? <span className="text-faint">—</span>}</Row>
+                  <Row label="Story points">{canEdit(fields, "story_points")
+                    ? <LazyInput label="Story points" type="number" step="1" value={task.story_points?.toString() ?? ""} disabled={busy} onSave={(v) => patch({ story_points: v === "" ? null : Number(v) }, "Story points updated")} />
+                    : task.story_points ?? "—"}</Row>
+                </>
+              )}
               <Row label="Estimate (h)">{hours("estimate_hours", "Estimate")}</Row>
               <Row label="Actual (h)">{hours("actual_hours", "Actual effort")}</Row>
               <div className="my-1.5 border-t border-line" />

@@ -7,13 +7,14 @@ import { fmtDate } from "@/lib/format";
 import { can, isWritable } from "@/lib/permissions";
 import { enablePush, disablePush, pushConfigured, pushState } from "@/lib/push";
 import { passwordSchema, profileSchema, workspaceSchema, nullable } from "@/lib/schemas";
-import { supabase } from "@/lib/supabase/client";
+import { signOut } from "@/lib/sign-out";
 import type { Attachment, WorkspaceSettings } from "@/lib/types";
 import { putObject } from "@/lib/upload";
 import { useFeedback } from "../feedback";
 import { Form } from "../form";
 import { THEMES, useTheme } from "../shell/theme";
-import { Avatar, Button, Card, Notice } from "../ui";
+import { Button, Card, Notice } from "../ui";
+import { AvatarEditor, ChangeEmail } from "./account";
 import { WorkspaceLogo } from "../workspace-logo";
 import { Files } from "./files";
 import { friendlyError, must, mustAffect, useRun } from "../use-run";
@@ -28,11 +29,9 @@ export function ProfileSettings() {
   const { run } = useRun();
   const p = ws.profile;
   return (
+    <div className="space-y-4">
+    <AvatarEditor />
     <Card title="Profile" description="How you appear to people you work with.">
-      <div className="mb-4 flex items-center gap-3 border-b border-line pb-4">
-        <Avatar name={p.full_name || p.email} size={44} />
-        <div className="min-w-0"><p className="truncate font-medium">{p.full_name || "Unnamed"}</p><p className="truncate text-xs text-muted">{p.email}</p></div>
-      </div>
       <Form schema={profileSchema} defaults={{ full_name: p.full_name, job_title: p.job_title, timezone: p.timezone, default_workspace_id: p.default_workspace_id ?? "" }}
         fields={[
           { name: "full_name", label: "Full name", required: true, half: true },
@@ -41,8 +40,9 @@ export function ProfileSettings() {
           { name: "default_workspace_id", label: "Workspace to open after sign-in", type: "select", options: [{ value: "", label: "Automatic" }, ...ws.memberships.map((m) => ({ value: m.workspace.id, label: m.workspace.name }))] },
         ]}
         onSubmit={(v) => run((db) => mustAffect(db.from("profiles").update({ ...v, default_workspace_id: nullable(v.default_workspace_id) }).eq("id", p.id).select("id")), "Profile saved")} />
-      <p className="mt-3 text-xs text-muted">Your sign-in email is {p.email}. Changing it and uploading a profile picture are not supported yet.</p>
+      <p className="mt-3 text-xs text-muted">Your sign-in email is {p.email}. Change it under Password &amp; security.</p>
     </Card>
+    </div>
   );
 }
 
@@ -52,6 +52,7 @@ export function SecuritySettings() {
   const [version, setVersion] = useState(0);
   return (
     <div className="space-y-4">
+      <ChangeEmail />
       <Card title="Change password">
         <Form key={version} schema={passwordSchema} defaults={{ password: "", confirm: "" }} submitLabel="Update password"
           fields={[{ name: "password", label: "New password", type: "password", required: true, help: "At least 8 characters." }, { name: "confirm", label: "Repeat new password", type: "password", required: true }]}
@@ -66,7 +67,7 @@ export function SecuritySettings() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div><p className="text-[13px] font-medium">This device</p><p className="text-xs text-muted">Sign out of ProjectPulse here.</p></div>
-          <Button variant="danger" onClick={async () => { await supabase().auth.signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>
+          <Button variant="danger" onClick={async () => { await signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>
         </div>
       </Card>
     </div>

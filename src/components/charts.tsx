@@ -45,7 +45,13 @@ export function Chart({ title, note, data, xKey, xLabel, series, kind, empty }: 
           </table>
         </div>
       ) : (
-        <div style={{ height }}>
+        <>
+        {/* Screen readers get the figures; the drawing itself is decorative to them. */}
+        <table className="sr-only"><caption>{title}</caption>
+          <thead><tr><th scope="col">{xLabel}</th>{series.map((s) => <th scope="col" key={s.key}>{s.label}</th>)}</tr></thead>
+          <tbody>{data.map((d, i) => <tr key={i}><th scope="row">{d[xKey]}</th>{series.map((s) => <td key={s.key}>{d[s.key] ?? "no value"}</td>)}</tr>)}</tbody>
+        </table>
+        <div style={{ height }} aria-hidden>
           <ResponsiveContainer width="100%" height="100%">
             {kind === "lines" ? (
               <LineChart data={data} margin={{ top: 6, right: 12, left: -16, bottom: 0 }}>
@@ -76,6 +82,7 @@ export function Chart({ title, note, data, xKey, xLabel, series, kind, empty }: 
             )}
           </ResponsiveContainer>
         </div>
+        </>
       )}
       {note && <p className="mt-2 text-xs text-muted">{note}</p>}
     </Card>

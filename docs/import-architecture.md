@@ -1,6 +1,6 @@
 # Import and restore architecture (design, not yet implemented)
 
-ProjectPulse exports are designed so a workspace can be rebuilt in another ProjectPulse instance or moved to another system. **There is no import feature yet**; this describes how to add one safely.
+ProjectPulse exports are designed so a workspace can be rebuilt in another ProjectPulse instance or moved to another system. **Restoring or importing a whole workspace is not implemented**; this describes how to add it safely. (Tasks can be imported from CSV: see `import_tasks`, which runs under the caller's own permissions.)
 
 ## Input
 

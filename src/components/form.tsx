@@ -2,7 +2,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
 import { Loader2 } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
 import { Modal, useModalGuard } from "./feedback";
@@ -46,6 +46,10 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
   const values = watch();
   const guard = useModalGuard();
   useEffect(() => { guard?.setDirty(isDirty); }, [guard, isDirty]);
+  // A dialog may replace its form with a result; the form that is gone has nothing left to lose.
+  const lastGuard = useRef(guard);
+  lastGuard.current = guard;
+  useEffect(() => () => lastGuard.current?.setDirty(false), []);
   // Outside a dialog, leaving the page with unsaved edits asks first.
   useUnsavedWarning(isDirty && !guard);
   useEffect(() => {
@@ -54,8 +58,16 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
     return () => subscription.unsubscribe();
   }, [watch, onValues]);
   const visible = fields.filter((f) => !f.hidden);
+  // A dialog that loaded data first mounts its form late; move the focus in then.
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!guard || !form.current || form.current.contains(document.activeElement)) return;
+    form.current.querySelector<HTMLElement>("input:not([type=checkbox]):not(:disabled), textarea:not(:disabled), select:not(:disabled)")?.focus();
+    // Only when the form first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
-    <form noValidate onSubmit={handleSubmit(async (v) => {
+    <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
       // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
       if ((await onSubmit(v, () => reset(defaults))) === true) reset(watch(), { keepValues: true });
     })}>

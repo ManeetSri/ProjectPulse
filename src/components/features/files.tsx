@@ -6,7 +6,7 @@ import { FILE_VISIBILITY, optionOf } from "@/lib/constants";
 import { fmtBytes } from "@/lib/format";
 import { canManageFile, canShareFiles, canUpload, isClient } from "@/lib/permissions";
 import type { Attachment, AttachmentTarget } from "@/lib/types";
-import { uploadAttachment } from "@/lib/upload";
+import { UploadCancelled, uploadAttachment } from "@/lib/upload";
 import { Modal, useFeedback } from "../feedback";
 import { Badge, Button, Card, IconButton, iconButtonClass } from "../ui";
 import { friendlyError, must, useRun } from "../use-run";
@@ -114,6 +114,7 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
   const [progress, setProgress] = useState<{ name: string; percent: number } | null>(null);
   const [failed, setFailed] = useState<{ file: File; reason: string }[]>([]);
   const [over, setOver] = useState(false);
+  const cancel = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<Attachment | null>(null);
   const [access, setAccess] = useState<Attachment | null>(null);
   const client = isClient(ws);
@@ -125,9 +126,11 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
     for (const file of list) {
       setProgress({ name: file.name, percent: 0 });
       try {
-        await uploadAttachment(place, file, visibility || null, (percent) => setProgress({ name: file.name, percent }));
+        cancel.current = new AbortController();
+        await uploadAttachment(place, file, visibility || null, (percent) => setProgress({ name: file.name, percent }), cancel.current.signal);
         toast(`Uploaded ${file.name}`);
       } catch (e) {
+        if (e instanceof UploadCancelled) { toast(`Cancelled ${file.name}`); break; }
         const reason = friendlyError(e);
         toast(reason, "error");
         setFailed((f) => [...f, { file, reason }]);
@@ -163,7 +166,7 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
       {failed.length > 0 && (
         <ul className="mb-3 space-y-1.5">{failed.map((f, i) => (
           <li key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-danger-line bg-danger-soft px-2.5 py-1.5 text-xs text-danger" role="alert">
-            <span className="min-w-0 flex-1 truncate">{f.file.name}: {f.reason}</span>
+            <span className="min-w-0 flex-1 truncate">{f.reason.startsWith(f.file.name) ? f.reason : `${f.file.name}: ${f.reason}`}</span>
             <Button small disabled={!!progress} onClick={() => void send([f.file])}>Retry</Button>
             <Button small variant="ghost" onClick={() => setFailed(failed.filter((x) => x !== f))}>Dismiss</Button>
           </li>
@@ -171,7 +174,7 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
       )}
       {progress && (
         <div className="mb-3" role="status">
-          <p className="mb-1 truncate text-xs text-muted">Uploading {progress.name}… {progress.percent}%</p>
+          <div className="mb-1 flex items-center justify-between gap-2"><p className="truncate text-xs text-muted">Uploading {progress.name}… {progress.percent}%</p><Button small variant="ghost" onClick={() => cancel.current?.abort()}>Cancel</Button></div>
           <div className="h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-accent" style={{ width: `${progress.percent}%` }} /></div>
         </div>
       )}

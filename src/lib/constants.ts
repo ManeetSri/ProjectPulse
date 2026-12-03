@@ -26,7 +26,7 @@ export const TRASH_TYPES = list([
 ]);
 export const EXPORT_CATEGORIES: { value: string; label: string }[] = [
   ["workspace", "Workspace details and settings"], ["members", "Members and roles"], ["projects", "Projects"], ["project_members", "Project memberships"],
-  ["sprints", "Sprints"], ["tasks", "Tasks"], ["task_comments", "Task comments"], ["task_status_history", "Task status history"],
+  ["sprints", "Sprints"], ["milestones", "Milestones"], ["tasks", "Tasks"], ["task_comments", "Task comments"], ["task_status_history", "Task status history"],
   ["bugs", "Bugs"], ["bug_comments", "Bug comments"], ["bug_status_history", "Bug status history"], ["meetings", "Meetings"],
   ["meeting_participants", "Meeting participants"], ["meeting_notes", "Meeting notes"], ["action_items", "Action items"],
   ["activity_logs", "Activity logs"], ["audit_logs", "Audit logs"], ["attachments", "Attachment metadata"],
@@ -43,6 +43,9 @@ export const TASK_STATUSES = list([
   ["backlog", "Backlog", "neutral"], ["todo", "To Do", "neutral"], ["in_progress", "In Progress", "accent"],
   ["in_review", "In Review", "info"], ["qa_testing", "QA Testing", "warning"], ["done", "Done", "success"],
 ]);
+
+export const TASK_TYPES = list([["task", "Task", "neutral"], ["story", "Story", "success"], ["epic", "Epic", "accent"], ["chore", "Chore", "info"]]);
+export const MILESTONE_STATUSES = list([["open", "Open", "info"], ["completed", "Completed", "success"], ["archived", "Archived", "neutral"]]);
 
 export const TASK_PRIORITIES = list([["low", "Low", "neutral"], ["medium", "Medium", "info"], ["high", "High", "warning"], ["critical", "Critical", "danger"]]);
 

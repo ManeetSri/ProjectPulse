@@ -19,17 +19,20 @@ export async function dispatchPush() {
   // Claim rows first so concurrent calls do not send the same notification twice.
   const since = new Date(Date.now() - 15 * 60_000).toISOString();
   const { data: claimed, error } = await db.from("notifications").update({ push_sent_at: new Date().toISOString() })
-    .is("push_sent_at", null).gte("created_at", since).select("id, user_id, type, title, body, link");
+    .is("push_sent_at", null).gte("created_at", since).select("id, user_id, workspace_id, type, title, body, link");
   if (error) throw error;
   if (!claimed?.length) return;
   const users = [...new Set(claimed.map((n) => n.user_id))];
-  const [tokens, prefs] = await Promise.all([
+  const [tokens, prefs, memberships] = await Promise.all([
     db.from("push_tokens").select("user_id, token").in("user_id", users),
     db.from("notification_preferences").select("user_id, type").in("user_id", users).eq("push", false),
+    db.from("workspace_members").select("user_id, workspace_id").in("user_id", users).is("deactivated_at", null),
   ]);
+  // Someone removed since the notification was written receives nothing about that workspace.
+  const member = new Set((memberships.data ?? []).map((m) => `${m.user_id}:${m.workspace_id}`));
   const muted = new Set((prefs.data ?? []).map((p) => `${p.user_id}:${p.type}`));
   const messages = claimed
-    .filter((n) => !muted.has(`${n.user_id}:${n.type}`))
+    .filter((n) => member.has(`${n.user_id}:${n.workspace_id}`) && !muted.has(`${n.user_id}:${n.type}`))
     .flatMap((n) => (tokens.data ?? []).filter((t) => t.user_id === n.user_id)
       .map((t) => ({ token: t.token, data: { id: n.id, title: n.title, body: n.body, link: n.link } })));
   if (!messages.length) return;

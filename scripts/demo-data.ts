@@ -9,6 +9,7 @@ export const DEFAULT_DEMO_PASSWORD = "PulseDemo!2026";
 
 export const DEMO_USERS = [
   { key: "owner", name: "Olivia Owner (Demo)", job: "Workspace owner" },
+  { key: "admin", name: "Arun Admin (Demo)", job: "Operations admin" },
   { key: "pm", name: "Priya Manager (Demo)", job: "Project manager" },
   { key: "dev", name: "Dev Developer (Demo)", job: "Senior developer" },
   { key: "dev2", name: "Sam Developer (Demo)", job: "Mobile developer" },
@@ -46,9 +47,9 @@ export function buildDemo(u: Record<DemoUserKey, string>, now = new Date()): Dem
 
   const member = (workspace_id: string, key: DemoUserKey, role: string) => ({ workspace_id, user_id: u[key], role });
   const members = [
-    member(W1, "owner", "owner"), member(W1, "pm", "project_manager"), member(W1, "dev", "developer"),
+    member(W1, "owner", "owner"), member(W1, "admin", "admin"), member(W1, "pm", "project_manager"), member(W1, "dev", "developer"),
     member(W1, "dev2", "developer"), member(W1, "qa", "qa"), member(W1, "freelancer", "developer"),
-    member(W2, "owner", "owner"), member(W2, "pm", "project_manager"), member(W2, "dev", "developer"),
+    member(W2, "owner", "owner"), member(W2, "admin", "admin"), member(W2, "pm", "project_manager"), member(W2, "dev", "developer"),
     member(W2, "qa", "qa"), member(W2, "client", "client"), member(W2, "freelancer", "qa"),
   ];
 
@@ -81,6 +82,12 @@ export function buildDemo(u: Record<DemoUserKey, string>, now = new Date()): Dem
     { id: S3, workspace_id: W2, project_id: SHOP, name: "Sprint 1: Checkout", goal: "Guest checkout works on web.", start_date: day(-6), end_date: day(8), status: "active", activated_at: at(-6), created_by: u.pm },
   ];
 
+  const M1 = id(11, 1), M2 = id(11, 2);
+  const milestones: Row[] = [
+    { id: M1, workspace_id: W1, project_id: MOB, name: "Payments launch", description: "Everything needed to take the first live payment.", due_date: day(20), status: "open", client_visible: false, created_by: u.pm },
+    { id: M2, workspace_id: W2, project_id: SHOP, name: "Checkout go-live", description: "Guest checkout in production.", due_date: day(14), status: "open", client_visible: true, created_by: u.pm },
+  ];
+
   let t = 0;
   const task = (project_id: string, sprint_id: string | null, title: string, status: string, priority: string,
     assignee: DemoUserKey | null, due: number | null, estimate: number | null, extra: Row = {}) => {
@@ -97,18 +104,20 @@ export function buildDemo(u: Record<DemoUserKey, string>, now = new Date()): Dem
     task(MOB, S1, "Design the new onboarding flow", "done", "high", "dev", -22, 12, { completed_at: at(-24, 15), actual_hours: 14, labels: ["design"], created_at: at(-31) }),
     task(MOB, S1, "Build phone number verification", "done", "critical", "dev2", -18, 16, { completed_at: at(-20, 15), actual_hours: 18, labels: ["auth"], created_at: at(-31) }),
     task(MOB, S1, "Set up crash reporting", "done", "medium", "dev", -16, 6, { completed_at: at(-17, 15), actual_hours: 5, created_at: at(-31) }),
-    task(MOB, S2, "Payment form with validation", "done", "high", "dev", -2, 10, { completed_at: at(-3, 14), actual_hours: 9, labels: ["payments"], created_at: at(-9) }),
-    task(MOB, S2, "Integrate payment gateway sandbox", "in_progress", "critical", "dev2", 2, 20, { actual_hours: 8, labels: ["payments"], created_at: at(-9) }),
-    task(MOB, S2, "Transaction history screen", "qa_testing", "medium", "dev", -1, 8, { actual_hours: 9, created_at: at(-9) }),
-    task(MOB, S2, "Receipt sharing", "todo", "low", "dev2", 5, 4, { created_at: at(-9) }),
-    task(MOB, null, "Biometric login", "backlog", "medium", null, null, 14),
+    task(MOB, S2, "Payment form with validation", "done", "high", "dev", -2, 10, { type: "story", story_points: 5, milestone_id: M1, completed_at: at(-3, 14), actual_hours: 9, labels: ["payments"], created_at: at(-9) }),
+    task(MOB, S2, "Integrate payment gateway sandbox", "in_progress", "critical", "dev2", 2, 20, { type: "story", story_points: 8, milestone_id: M1, actual_hours: 8, labels: ["payments"], created_at: at(-9) }),
+    task(MOB, S2, "Transaction history screen", "qa_testing", "medium", "dev", -1, 8, { type: "story", story_points: 3, milestone_id: M1, actual_hours: 9, created_at: at(-9) }),
+    task(MOB, S2, "Receipt sharing", "todo", "low", "dev2", 5, 4, { story_points: 2, milestone_id: M1, created_at: at(-9) }),
+    task(MOB, null, "Biometric login", "backlog", "medium", null, null, 14, { type: "epic" }),
     task(TOOL, null, "Define access request workflow", "in_progress", "high", "freelancer", 4, 6),
     task(TOOL, null, "Wireframes for the portal home", "todo", "medium", "dev", -3, 5),
     task(TOOL, null, "Audit log export", "backlog", "low", null, null, null),
-    task(SHOP, S3, "Guest checkout page", "in_review", "high", "dev", 1, 16, { client_visible: true, created_at: at(-7) }),
-    task(SHOP, S3, "Order confirmation email", "todo", "medium", "dev", 6, 6, { client_visible: true, created_at: at(-7) }),
-    task(SHOP, S3, "Address autocomplete", "done", "medium", "dev", -1, 5, { client_visible: true, completed_at: at(-2, 16), actual_hours: 6, created_at: at(-7) }),
-    task(SHOP, null, "Refactor cart state management", "backlog", "low", null, null, 8),
+    task(SHOP, S3, "Guest checkout page", "in_review", "high", "dev", 1, 16, { type: "story", story_points: 8, milestone_id: M2, client_visible: true, created_at: at(-7) }),
+    task(SHOP, S3, "Order confirmation email", "todo", "medium", "dev", 6, 6, { story_points: 3, milestone_id: M2, client_visible: true, created_at: at(-7) }),
+    task(SHOP, S3, "Address autocomplete", "done", "medium", "dev", -1, 5, { story_points: 3, milestone_id: M2, client_visible: true, completed_at: at(-2, 16), actual_hours: 6, created_at: at(-7) }),
+    task(SHOP, null, "Refactor cart state management", "backlog", "low", null, null, 8, { type: "chore" }),
+    task(MOB, S2, "Retry failed gateway webhooks", "todo", "high", "dev2", 3, 4, { parent_id: id(4, 5), story_points: 2, created_at: at(-6, 9) }),
+    task(MOB, S2, "Map sandbox error codes", "done", "medium", "dev2", 1, 2, { parent_id: id(4, 5), story_points: 1, completed_at: at(-2, 12), created_at: at(-6, 9) }),
   ];
 
   const taskComments = [
@@ -194,6 +203,7 @@ export function buildDemo(u: Record<DemoUserKey, string>, now = new Date()): Dem
     { table: "projects", rows: projects },
     { table: "project_members", rows: projectMembers },
     { table: "sprints", rows: sprints },
+    { table: "milestones", rows: milestones },
     { table: "tasks", rows: tasks },
     { table: "task_comments", rows: taskComments },
     { table: "bugs", rows: bugs },

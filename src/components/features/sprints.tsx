@@ -238,12 +238,13 @@ export function SprintPlanner({ project, sprints, tasks }: { project: Project; s
   const backlog = tasks.filter((t) => !t.sprint_id && t.status !== "done");
   const planned = tasks.filter((t) => t.sprint_id === sprint.id);
   const hours = planned.reduce((n, t) => n + Number(t.estimate_hours ?? 0), 0);
+  const points = planned.reduce((n, t) => n + (t.story_points ?? 0), 0);
   const patch = (t: Task, changes: Partial<Task>, message: string) => run((db) => mustAffect(db.from("tasks").update(changes).eq("id", t.id).select("id")), message);
 
   const line = (t: Task, inSprint: boolean) => (
     <li key={t.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
       <Link href={`/w/${ws.workspace.id}/tasks/${t.id}`} scroll={false} className="min-w-40 flex-1 text-[13px] hover:text-accent-text"><span className="mr-2 font-mono text-[11px] text-faint">{t.key}</span>{t.title}</Link>
-      <span className="text-[11px] text-faint">{t.estimate_hours === null ? "no estimate" : `${t.estimate_hours} h`}</span>
+      <span className="text-[11px] text-faint">{t.estimate_hours === null ? "no estimate" : `${t.estimate_hours} h`}{t.story_points != null && ` · ${t.story_points} pt`}</span>
       {manages ? (
         <>
           <select aria-label={`Assignee of ${t.key}`} className="control !w-36" disabled={busy} value={t.assignee_id ?? ""} onChange={(e) => void patch(t, { assignee_id: e.target.value || null }, "Assignee updated")}>
@@ -260,7 +261,7 @@ export function SprintPlanner({ project, sprints, tasks }: { project: Project; s
       <Card title={`Backlog (${backlog.length})`} flush>
         {backlog.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{backlog.map((t) => line(t, false))}</ul> : <Empty title="Backlog is empty" />}
       </Card>
-      <Card flush title={`Planning · ${planned.length} tasks · ${hours} h`} actions={
+      <Card flush title={`Planning · ${planned.length} tasks · ${hours} h${ws.upToDate ? ` · ${points} pt` : ""}`} actions={
         <select aria-label="Sprint being planned" className="control !w-48" value={sprint.id} onChange={(e) => setChosen(e.target.value)}>
           {open.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>

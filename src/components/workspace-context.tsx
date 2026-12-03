@@ -1,14 +1,19 @@
 "use client";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { workflow } from "@/lib/constants";
 import type { WorkspaceContext } from "@/lib/data";
 import type { Member, Project } from "@/lib/types";
+import { AvatarImages, avatarUrl } from "./avatar";
 import { Button } from "./ui";
 
 const Ctx = createContext<WorkspaceContext | null>(null);
 
 export function WorkspaceProvider({ value, children }: { value: WorkspaceContext; children: ReactNode }) {
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  // Names shared by two people keep their initials, so a picture is never shown for the wrong person.
+  const images = useMemo(() => Object.fromEntries(value.members
+    .filter((m) => m.avatar_path && value.members.filter((x) => x.name === m.name).length === 1)
+    .map((m) => [m.name, avatarUrl(m.user_id, m.avatar_path!)])), [value.members]);
+  return <Ctx.Provider value={value}><AvatarImages.Provider value={images}>{children}</AvatarImages.Provider></Ctx.Provider>;
 }
 
 export function useWorkspace() {

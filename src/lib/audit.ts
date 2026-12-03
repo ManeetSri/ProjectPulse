@@ -3,7 +3,7 @@ import { isUuid } from "./ids";
 
 export type AuditFilters = { actor?: string; action?: string; type?: string; project?: string; from?: string; to?: string };
 
-export const AUDIT_ENTITIES = ["workspace", "member", "invitation", "project", "project_member", "sprint", "task", "bug", "meeting",
+export const AUDIT_ENTITIES = ["workspace", "member", "invitation", "project", "project_member", "sprint", "milestone", "task", "bug", "meeting",
   "participant", "meeting_note", "action_item", "comment", "attachment", "file_access", "role_permission", "retention", "export"];
 export const AUDIT_ACTIONS = [
   "workspace.created", "workspace.updated", "workspace.archived", "workspace.unarchived", "workspace.deleted", "workspace.restored", "workspace.purged", "workspace.owner_changed",
@@ -11,6 +11,7 @@ export const AUDIT_ACTIONS = [
   "invitation.created", "invitation.accepted", "invitation.revoked",
   "project.created", "project.updated", "project.archived", "project.status_changed", "project.access_changed", "project.member_added", "project.member_removed", "project.member_role_changed", "project.deleted", "project.restored", "project.purged",
   "sprint.created", "sprint.updated", "sprint.status_changed", "sprint.deleted", "sprint.restored", "sprint.purged",
+  "milestone.created", "milestone.updated",
   "task.created", "task.updated", "task.assigned", "task.priority_changed", "task.status_changed", "task.deadline_changed", "task.deleted", "task.restored", "task.purged",
   "bug.created", "bug.updated", "bug.severity_changed", "bug.priority_changed", "bug.assigned", "bug.status_changed", "bug.resolved", "bug.reopened", "bug.verified", "bug.deleted", "bug.restored", "bug.purged",
   "meeting.created", "meeting.updated", "meeting.cancelled", "meeting.status_changed", "meeting.participant_added", "meeting.participant_removed", "meeting.response_changed", "meeting.note_added", "meeting.notes_updated", "meeting.deleted", "meeting.restored",

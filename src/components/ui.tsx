@@ -1,10 +1,10 @@
 /** Presentational primitives. Safe in server and client components. */
 import clsx from "clsx";
-import { AlertOctagon, ArrowDown, ArrowUp, Equal, Inbox, type LucideIcon } from "lucide-react";
+import { AlertOctagon, ArrowDown, ArrowUp, BookOpen, CheckSquare, Equal, Inbox, Layers, Wrench, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { optionOf, type Option, type Tone } from "@/lib/constants";
-import { initials } from "@/lib/format";
+import { Avatar } from "./avatar";
 
 export type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -65,6 +65,15 @@ export function Level({ options, value, compact }: { options: Option[]; value: s
   );
 }
 
+const TYPE_ICON: Record<string, LucideIcon> = { task: CheckSquare, story: BookOpen, epic: Layers, chore: Wrench };
+
+/** Task type as an icon shape plus its word. */
+export function TypeTag({ options, value = "task", compact }: { options: Option[]; value?: string; compact?: boolean }) {
+  const o = optionOf(options, value);
+  const Icon = TYPE_ICON[value] ?? CheckSquare;
+  return <span className={clsx("inline-flex items-center gap-1 text-xs whitespace-nowrap", LEVEL_TEXT[o.tone])} title={o.label}><Icon size={13} aria-hidden /><span className={compact ? "sr-only" : undefined}>{o.label}</span></span>;
+}
+
 export function Card({ title, description, actions, children, className, flush }: { title?: ReactNode; description?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
   return (
     <section className={clsx("card min-w-0", className)}>
@@ -109,7 +118,7 @@ export type Metric = { label: string; value: ReactNode; hint?: ReactNode; href?:
 
 const COLUMNS: Record<number, string> = {
   1: "sm:grid-cols-1", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3", 4: "sm:grid-cols-4", 5: "sm:grid-cols-3 lg:grid-cols-5",
-  6: "sm:grid-cols-3 xl:grid-cols-6", 8: "sm:grid-cols-4", 10: "sm:grid-cols-3 lg:grid-cols-5",
+  6: "sm:grid-cols-3 xl:grid-cols-6", 7: "sm:grid-cols-4 xl:grid-cols-7", 8: "sm:grid-cols-4", 10: "sm:grid-cols-3 lg:grid-cols-5",
 };
 // Neighbouring shadows meet in the 1px gap, so dividers appear only between filled cells.
 const CELL = "min-w-0 bg-surface px-3.5 py-3 shadow-[0_0_0_1px_var(--border)]";
@@ -167,16 +176,7 @@ export function BarList({ items, empty = "No data yet", total: given }: { items:
   );
 }
 
-const AVATAR = ["bg-accent-soft text-accent-text", "bg-info-soft text-info", "bg-warning-soft text-warning", "bg-selected text-ink"];
-export function Avatar({ name, size = 24, className }: { name: string; size?: number; className?: string }) {
-  const hash = [...name].reduce((n, c) => n + c.charCodeAt(0), 0);
-  return (
-    <span className={clsx("inline-flex shrink-0 items-center justify-center rounded-full border border-line font-semibold", AVATAR[hash % AVATAR.length], className)}
-      style={{ width: size, height: size, fontSize: Math.max(9, size * 0.38) }} title={name} aria-hidden>
-      {initials(name)}
-    </span>
-  );
-}
+export { Avatar };
 
 export function AvatarGroup({ names, max = 4, size = 22, empty = "—" }: { names: string[]; max?: number; size?: number; empty?: string }) {
   if (!names.length) return <span className="text-xs text-faint">{empty}</span>;

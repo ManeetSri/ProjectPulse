@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, CircleDot, Clock, ListTodo, MoveRight } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDot, Clock, ListTodo, MoveRight, Target } from "lucide-react";
 import { notFound, redirect } from "next/navigation";
 import { Chart } from "@/components/charts";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
@@ -41,6 +41,9 @@ export default async function SprintPage({ params }: { params: Promise<{ workspa
   const hours = report ? report.committed_hours : tasks.reduce((n, t) => n + Number(t.estimate_hours ?? 0), 0);
   const doneHours = report ? report.completed_hours : tasks.filter((t) => t.status === "done").reduce((n, t) => n + Number(t.estimate_hours ?? 0), 0);
   const labels = workflow(ctx.workspace.settings.workflow, project.settings);
+  // Sprints completed before story points existed have no figure, which is not the same as zero.
+  const points = report ? (report.committed_points === undefined ? null : { total: report.committed_points, done: report.completed_points ?? 0, missing: report.unpointed_tasks ?? 0 })
+    : ctx.upToDate ? { total: tasks.reduce((n, t) => n + (t.story_points ?? 0), 0), done: tasks.filter((t) => t.status === "done").reduce((n, t) => n + (t.story_points ?? 0), 0), missing: tasks.filter((t) => t.story_points == null).length } : null;
   const history = velocity(siblings).slice(-8);
   const statusRows = report ? report.tasks : tasks;
 
@@ -58,6 +61,7 @@ export default async function SprintPage({ params }: { params: Promise<{ workspa
         { label: "Remaining", value: total - done, icon: ListTodo },
         report ? { label: "Unestimated", value: report.unestimated_tasks, icon: Clock } : { label: "Overdue", value: overdue, tone: overdue ? "danger" : undefined, icon: AlertTriangle },
         { label: "Estimated hours", value: `${doneHours} / ${hours}`, hint: "completed / committed", icon: Clock },
+        ...(points === null ? [] : [{ label: "Story points", value: `${points.done} / ${points.total}`, hint: points.missing ? `${points.missing} task(s) unpointed` : "completed / committed", icon: Target }]),
       ]} />
       <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">

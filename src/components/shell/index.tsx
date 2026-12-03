@@ -117,7 +117,8 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
   return (
     <CreateProvider>
       <CrumbProvider>
-        <a href="#content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-1.5 focus:text-accent-fg">Skip to content</a>
+        {/* Moves focus itself: a "#content" history entry would confuse the router when a drawer closes. */}
+        <a href="#content" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-1.5 focus:text-accent-fg">Skip to content</a>
         <div className="flex min-h-dvh">
           <aside className={clsx("sticky top-0 hidden h-dvh shrink-0 border-r border-line transition-[width] duration-150 md:block", collapsed ? "w-14" : "w-60")}><Sidebar compact={collapsed} onToggle={toggle} /></aside>
           {mobile && <Modal title="Menu" variant="nav" onClose={() => setMobile(false)}><div className="h-dvh"><Sidebar compact={false} onClose={() => setMobile(false)} /></div></Modal>}
@@ -133,8 +134,9 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
               <span className="hidden sm:inline-flex"><ThemeMenu /></span>
               <UserMenu triggerClass={clsx(iconButtonClass, "!size-8")} trigger={<Avatar name={ws.profile.full_name || ws.profile.email} size={26} />} />
             </header>
+            {!ws.upToDate && <div className="border-b border-warning-line bg-warning-soft px-4 py-2 text-[13px] text-warning" role="alert">The database is behind this version of the app. Run <code>supabase/upgrade.sql</code> in the Supabase SQL editor to enable the new features.</div>}
             {ws.workspace.archived_at && <div className="border-b border-warning-line bg-warning-soft px-4 py-2 text-[13px] text-warning" role="status">This workspace is archived. Everything is read-only.</div>}
-            <main id="content" className="mx-auto w-full max-w-[100rem] min-w-0 flex-1 p-3 sm:p-5 lg:px-7">{children}</main>
+            <main id="content" tabIndex={-1} className="outline-none mx-auto w-full max-w-[100rem] min-w-0 flex-1 p-3 sm:p-5 lg:px-7">{children}</main>
           </div>
         </div>
         {searching && <CommandMenu onClose={closeSearch} />}

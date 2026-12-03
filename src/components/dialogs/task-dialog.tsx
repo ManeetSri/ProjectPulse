@@ -2,6 +2,7 @@
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { TASK_TYPES } from "@/lib/constants";
 import { canCreateTask, canEdit, canp, editableTaskFields } from "@/lib/permissions";
 import { nullable, numberOrNull, parseLabels, taskSchema } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
@@ -11,7 +12,7 @@ import { Form, type Field } from "../form";
 import { must, mustAffect, useRun } from "../use-run";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
 
-type Defaults = { project_id?: string; sprint_id?: string; status?: string };
+type Defaults = { project_id?: string; sprint_id?: string; status?: string; parent_id?: string; milestone_id?: string };
 
 export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?: Defaults; onClose: () => void }) {
   const { ws, flow } = useLookups();
@@ -20,6 +21,17 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   const creatable = ws.projects.filter((p) => canCreateTask(ws, p.id));
   const [projectId, setProjectId] = useState(task?.project_id ?? defaults?.project_id ?? creatable[0]?.id ?? "");
   const [sprints, setSprints] = useState<Pick<Sprint, "id" | "name" | "project_id" | "status">[] | null>(null);
+
+  const [planning, setPlanning] = useState<{ parents: Pick<Task, "id" | "key" | "title" | "project_id">[]; milestones: { id: string; name: string; project_id: string; status: string }[]; hasSubtasks: boolean }>({ parents: [], milestones: [], hasSubtasks: false });
+  useEffect(() => {
+    if (!ws.upToDate) return;
+    const db = supabase();
+    void Promise.all([
+      db.from("tasks").select("id, key, title, project_id").eq("workspace_id", ws.workspace.id).is("parent_id", null).order("number", { ascending: false }).limit(500),
+      db.from("milestones").select("id, name, project_id, status").eq("workspace_id", ws.workspace.id).order("due_date"),
+      task ? db.from("tasks").select("id", { count: "exact", head: true }).eq("parent_id", task.id) : Promise.resolve({ count: 0 }),
+    ]).then(([p, m, c]) => setPlanning({ parents: p.data ?? [], milestones: m.data ?? [], hasSubtasks: !!c.count }));
+  }, [ws.workspace.id, ws.upToDate, task]);
 
   useEffect(() => {
     void supabase().from("sprints").select("id, name, project_id, status").eq("workspace_id", ws.workspace.id).order("start_date")
@@ -38,6 +50,11 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
     { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
     { name: "title", label: "Title", required: true, placeholder: "What needs to be done?", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
+    { name: "type", label: "Type", type: "select", half: true, options: TASK_TYPES, disabled: lock("type"), hidden: !ws.upToDate },
+    { name: "story_points", label: "Story points", type: "number", half: true, placeholder: "Not estimated", disabled: lock("story_points"), hidden: !ws.upToDate },
+    { name: "parent_id", label: "Parent task", type: "select", disabled: lock("parent_id") || planning.hasSubtasks, hidden: !ws.upToDate,
+      help: planning.hasSubtasks ? "This task has subtasks, so it cannot become one." : "Subtasks are one level deep.",
+      options: [{ value: "", label: "None" }, ...planning.parents.filter((p) => p.project_id === projectId && p.id !== task?.id).map((p) => ({ value: p.id, label: `${p.key} ${p.title}` }))] },
     { name: "status", label: "Status", section: "Workflow", type: "select", half: true, options: f.taskStatuses, disabled: lock("status") },
     { name: "priority", label: "Priority", type: "select", half: true, options: f.taskPriorities, disabled: lock("priority") },
     { name: "assignee_id", label: "Assignee", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
@@ -47,6 +64,8 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
         .filter((s) => s.project_id === projectId && (s.status !== "completed" || s.id === task?.sprint_id))
         .map((s) => ({ value: s.id, label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
     },
+    { name: "milestone_id", label: "Milestone", type: "select", disabled: !canp(ws, projectId, "sprint.manage"), hidden: !ws.upToDate,
+      options: [{ value: "", label: "None" }, ...planning.milestones.filter((m) => m.project_id === projectId && (m.status !== "archived" || m.id === task?.milestone_id)).map((m) => ({ value: m.id, label: m.name }))] },
     { name: "start_date", label: "Start date", section: "Schedule and effort", type: "date", half: true, disabled: lock("start_date") },
     { name: "due_date", label: "Due date", type: "date", half: true, disabled: lock("due_date") },
     { name: "estimate_hours", label: "Estimated effort (hours)", type: "number", half: true, disabled: lock("estimate_hours") },
@@ -62,6 +81,8 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
     start_date: task?.start_date ?? "", due_date: task?.due_date ?? "",
     estimate_hours: task?.estimate_hours?.toString() ?? "", actual_hours: task?.actual_hours?.toString() ?? "",
     labels: task?.labels.join(", ") ?? "", client_visible: task?.client_visible ?? false,
+    type: task?.type ?? "task", story_points: task?.story_points?.toString() ?? "",
+    parent_id: task?.parent_id ?? defaults?.parent_id ?? "", milestone_id: task?.milestone_id ?? defaults?.milestone_id ?? "",
   };
 
   return (
@@ -77,11 +98,13 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
               start_date: nullable(v.start_date), due_date: nullable(v.due_date),
               estimate_hours: numberOrNull(v.estimate_hours), actual_hours: numberOrNull(v.actual_hours),
               labels: parseLabels(v.labels), client_visible: v.client_visible,
+              ...(ws.upToDate ? { type: v.type, story_points: numberOrNull(v.story_points), parent_id: nullable(v.parent_id), milestone_id: nullable(v.milestone_id) } : {}),
             };
             const ok = await run(async (db) => {
               if (!task) {
                 const created = await must<{ id: string }>(db.from("tasks").insert({ ...row, project_id: projectChoice }).select("id").single());
-                router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
+                // A subtask is added from its parent, which should stay on screen.
+                if (!defaults?.parent_id) router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
                 return;
               }
               // Send only changed fields so field-level permissions are not tripped by untouched values.

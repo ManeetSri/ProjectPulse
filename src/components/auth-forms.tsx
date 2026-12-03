@@ -16,10 +16,12 @@ export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
-  const [error, setError] = useState(params.get("error") ?? "");
+  const [error, setError] = useState(params.get("error") ? "That link is invalid or has expired. Open it in the browser you requested it from, or request a new one." : "");
+  const updated = params.get("notice") === "password-updated";
   return (
     <>
       <h1 className="mb-4 text-lg font-semibold">Sign in</h1>
+      {updated && !error && <div className="mb-3"><Notice tone="success">Password updated. Sign in with the new one.</Notice></div>}
       {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
       <Form schema={loginSchema} defaults={{ email: "", password: "" }} submitLabel="Sign in"
         fields={[{ name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true }]}
@@ -47,8 +49,8 @@ export function SignupForm() {
     <>
       <h1 className="mb-4 text-lg font-semibold">Create your account</h1>
       {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
-      <Form schema={signupSchema} defaults={{ full_name: "", email: params.get("email") ?? "", password: "" }} submitLabel="Create account"
-        fields={[{ name: "full_name", label: "Full name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true, help: "At least 8 characters." }]}
+      <Form schema={signupSchema} defaults={{ full_name: "", email: params.get("email") ?? "", password: "", confirm: "" }} submitLabel="Create account"
+        fields={[{ name: "full_name", label: "Full name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true, help: "At least 8 characters." }, { name: "confirm", label: "Repeat password", type: "password", required: true }]}
         onSubmit={async (v) => {
           setError("");
           const { data, error: e } = await supabase().auth.signUp({
@@ -89,13 +91,15 @@ export function ResetForm() {
   return (
     <>
       <h1 className="mb-4 text-lg font-semibold">Choose a new password</h1>
-      {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
+      {error && <div className="mb-3"><Notice tone="danger">{error} <Link className={link} href="/forgot-password">Send a new link</Link></Notice></div>}
       <Form schema={passwordSchema} defaults={{ password: "", confirm: "" }} submitLabel="Update password"
         fields={[{ name: "password", label: "New password", type: "password" }, { name: "confirm", label: "Repeat password", type: "password" }]}
         onSubmit={async (v) => {
           const { error: e } = await supabase().auth.updateUser({ password: v.password });
-          if (e) { setError(e.message); return false; }
-          router.push("/");
+          if (e) { setError(/session/i.test(e.message) ? "This reset link has expired. Request a new one." : e.message); return false; }
+          // The recovery link signed the browser in; end that so the new password is proven at sign-in.
+          await supabase().auth.signOut();
+          router.push("/login?notice=password-updated");
           router.refresh();
         }} />
     </>

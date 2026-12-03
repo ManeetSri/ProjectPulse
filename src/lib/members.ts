@@ -9,12 +9,13 @@ export async function loadMembership(ctx: WorkspaceContext) {
   if (!can(ctx, "workspace.manage_members")) return { invitations: [] as Invitation[], removed: [] as RemovedMember[] };
   const db = await createClient();
   const [invitations, removed] = await Promise.all([
-    db.from("workspace_invitations").select("id, email, role, project_ids, invited_by, expires_at, accepted_at, revoked_at, created_at").eq("workspace_id", ctx.workspace.id).order("created_at", { ascending: false }),
+    db.from("workspace_invitations").select("*").eq("workspace_id", ctx.workspace.id).order("created_at", { ascending: false }),
     db.from("workspace_members").select("user_id, role, deactivated_at, profiles!workspace_members_user_id_fkey(full_name, email)").eq("workspace_id", ctx.workspace.id).not("deactivated_at", "is", null),
   ]);
   type Row = { user_id: string; role: string; deactivated_at: string; profiles: { full_name: string; email: string } | null };
   return {
-    invitations: unwrap<Invitation[]>(invitations),
+    // The token hash stays on the server; the browser only needs the listed fields.
+    invitations: unwrap<(Invitation & { token_hash?: string })[]>(invitations).map(({ token_hash: _, ...i }) => i),
     removed: unwrap<Row[]>(removed).map((r) => ({ user_id: r.user_id, role: r.role, deactivated_at: r.deactivated_at, name: r.profiles?.full_name || "Former member", email: r.profiles?.email ?? "" })),
   };
 }

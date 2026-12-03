@@ -15,12 +15,14 @@ const box = "check";
 export function ExportView({ jobs }: { jobs: ExportJob[] }) {
   const { ws, nameOf } = useLookups();
   const { run, busy } = useRun();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const router = useRouter();
   const [format, setFormat] = useState<"zip" | "json" | "csv">("zip");
   const [scope, setScope] = useState<"all" | "some">("all");
   const [projects, setProjects] = useState<string[]>([]);
-  const [categories, setCategories] = useState<string[]>(EXPORT_CATEGORIES.map((c) => c.value));
+  // Before the newest migration the database does not know the milestone category.
+  const available = EXPORT_CATEGORIES.filter((c) => ws.upToDate || c.value !== "milestones");
+  const [categories, setCategories] = useState<string[]>(available.map((c) => c.value));
   const [flags, setFlags] = useState({ include_attachments: false, include_archived: true, include_deleted: false });
   const pending = jobs.some((j) => j.status === "queued" || j.status === "running");
 
@@ -33,10 +35,10 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
   const toggle = (list: string[], value: string, on: boolean) => (on ? [...list, value] : list.filter((x) => x !== value));
   const invalid = !categories.length || (scope === "some" && !projects.length);
 
-  const generate = async () => {
+  const start = async (kind: "zip" | "json" | "csv", options: ExportJob["options"]) => {
     let id = "";
     const created = await run(async (db) => {
-      id = await must<string>(db.rpc("create_export", { p_workspace: ws.workspace.id, p_format: format, p_options: { project_ids: scope === "some" ? projects : [], categories, ...flags } }));
+      id = await must<string>(db.rpc("create_export", { p_workspace: ws.workspace.id, p_format: kind, p_options: options }));
     }, "Export started");
     if (!created) return;
     // The job runs in its own request; its status is shown below while it works.
@@ -46,6 +48,12 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
       router.refresh();
     }).catch(() => { toast("The export request was interrupted", "error"); router.refresh(); });
     router.refresh();
+  };
+  const generate = async () => {
+    const scoped = scope === "some" ? projects : [];
+    const names = ws.projects.filter((p) => scoped.includes(p.id)).map((p) => p.name).join(", ");
+    if (!(await confirm({ title: "Generate this export?", body: `${format.toUpperCase()} of ${names || `the whole workspace “${ws.workspace.name}”`}, ${categories.length} data ${categories.length === 1 ? "category" : "categories"}${format === "zip" && flags.include_attachments ? ", including attachment files" : ""}. The request is recorded in the audit log.`, confirmLabel: "Generate" }))) return;
+    await start(format, { project_ids: scoped, categories, ...flags });
   };
 
   return (
@@ -73,10 +81,10 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
         </fieldset>
         <fieldset className="mb-4">
           <legend className="mb-1.5 flex w-full items-center justify-between text-xs font-medium text-muted">Data
-            <button type="button" className="text-accent-text hover:underline" onClick={() => setCategories(categories.length === EXPORT_CATEGORIES.length ? [] : EXPORT_CATEGORIES.map((c) => c.value))}>{categories.length === EXPORT_CATEGORIES.length ? "Clear all" : "Select all"}</button>
+            <button type="button" className="text-accent-text hover:underline" onClick={() => setCategories(categories.length === available.length ? [] : available.map((c) => c.value))}>{categories.length === available.length ? "Clear all" : "Select all"}</button>
           </legend>
           <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            {EXPORT_CATEGORIES.map((c) => <label key={c.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} checked={categories.includes(c.value)} onChange={(e) => setCategories(toggle(categories, c.value, e.target.checked))} />{c.label}</label>)}
+            {available.map((c) => <label key={c.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} checked={categories.includes(c.value)} onChange={(e) => setCategories(toggle(categories, c.value, e.target.checked))} />{c.label}</label>)}
           </div>
         </fieldset>
         <div className="space-y-1.5 border-t border-line pt-3">
@@ -100,6 +108,7 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
                 <Badge dot tone={j.status === "ready" ? "success" : j.status === "failed" ? "danger" : j.status === "expired" ? "neutral" : "info"}><span className="capitalize">{j.status}</span></Badge>
                 {(j.status === "queued" || j.status === "running") && <Loader2 size={15} className="animate-spin text-muted" aria-label="Working" />}
                 {j.status === "ready" && <a className={buttonClass("primary", true)} href={`/api/exports/${j.id}/download`}><Download size={13} />Download</a>}
+                {(j.status === "failed" || j.status === "expired") && <Button small disabled={busy || pending} onClick={() => void start(j.format, j.options)}>{j.status === "failed" ? "Retry" : "Run again"}</Button>}
               </li>
             ))}
           </ul>

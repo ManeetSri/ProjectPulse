@@ -43,8 +43,9 @@ export function editableTaskFields(v: Viewer, t: Task): Set<string> {
   if (t.assignee_id === v.userId && canp(v, t.project_id, "task.update")) fields.push("status", "actual_hours");
   if (canp(v, t.project_id, "task.test") && (["in_review", "qa_testing"].includes(t.status) || t.assignee_id === v.userId)) fields.push("status");
   if (t.reporter_id === v.userId && canp(v, t.project_id, "task.create"))
-    fields.push("title", "description", "priority", "labels", "estimate_hours", "start_date", "due_date");
+    fields.push("title", "description", "priority", "labels", "estimate_hours", "start_date", "due_date", "type", "story_points", "parent_id");
   if (canp(v, t.project_id, "task.assign")) fields.push("assignee_id");
+  if (canp(v, t.project_id, "sprint.manage")) fields.push("milestone_id");
   return new Set(fields);
 }
 export const canEdit = (fields: Set<string>, field: string) => fields.has("*") || fields.has(field);

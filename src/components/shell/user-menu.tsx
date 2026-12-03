@@ -2,7 +2,7 @@
 import { Keyboard, KeyRound, LayoutGrid, LogOut, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { supabase } from "@/lib/supabase/client";
+import { signOut } from "@/lib/sign-out";
 import { Modal } from "../feedback";
 import { MenuList, Popover } from "../menu";
 import { useWorkspace } from "../workspace-context";
@@ -15,7 +15,7 @@ export function UserMenu({ trigger, triggerClass, align = "end", onNavigate }: {
   const router = useRouter();
   const [help, setHelp] = useState(false);
   const base = `/w/${ws.workspace.id}`;
-  const signOut = async () => { await supabase().auth.signOut(); router.push("/login"); router.refresh(); };
+  const leave = async () => { await signOut(); router.push("/login"); router.refresh(); };
   return (
     <>
       <Popover label="Account menu" align={align} width={248} trigger={trigger} triggerClass={triggerClass}>
@@ -32,7 +32,7 @@ export function UserMenu({ trigger, triggerClass, align = "end", onNavigate }: {
               { label: "Keyboard shortcuts", icon: Keyboard, onSelect: () => setHelp(true) },
             ]} />
             <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2"><span className="text-xs text-muted">Theme</span><ThemeSegmented /></div>
-            <div className="border-t border-line"><MenuList close={close} items={[{ label: "Sign out", icon: LogOut, onSelect: () => void signOut() }]} /></div>
+            <div className="border-t border-line"><MenuList close={close} items={[{ label: "Sign out", icon: LogOut, onSelect: () => void leave() }]} /></div>
           </>
         )}
       </Popover>

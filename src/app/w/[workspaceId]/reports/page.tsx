@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Chart } from "@/components/charts";
 import { BarList, Button, buttonClass, Card, Empty, Metrics, Notice, PageHeader, Person, Progress, Status, Tabs, textLink } from "@/components/ui";
-import { BUG_DONE, MEETING_TYPES, PROJECT_STATUSES, workflow } from "@/lib/constants";
+import { BUG_DONE, MEETING_TYPES, PROJECT_STATUSES, TASK_TYPES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
@@ -15,7 +15,9 @@ export const metadata = { title: "Reports" };
 
 const valid = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null);
 const TABS = [["overview", "Overview"], ["projects", "Projects"], ["sprints", "Sprints"], ["tasks", "Tasks"], ["bugs", "Bugs"], ["team", "Team"], ["meetings", "Meetings"]];
-type Query = { tab?: string; project?: string; sprint?: string; member?: string; from?: string; to?: string };
+type Query = { tab?: string; project?: string; sprint?: string; member?: string; from?: string; to?: string; tstatus?: string | string[]; bstatus?: string | string[] };
+const TASK_TABS = ["overview", "projects", "tasks", "team"];
+const BUG_TABS = ["overview", "projects", "bugs", "team"];
 
 export default async function Reports({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<Query> }) {
   const { workspaceId } = await params;
@@ -40,12 +42,15 @@ export default async function Reports({ params, searchParams }: { params: Promis
     scoped<Task>("tasks"), scoped<Bug>("bugs"), scoped<Sprint>("sprints"), scoped<Meeting>("meetings"), scoped<ActionItem>("action_items"),
   ]);
   const sprint = isUuid(query.sprint) ? allSprints.find((s) => s.id === query.sprint) : undefined;
-  const tasks = allTasks.filter((t) => (!sprint || t.sprint_id === sprint.id) && (!member || t.assignee_id === member.user_id));
-  const bugs = allBugs.filter((b) => !member || b.assignee_id === member.user_id);
+  const flow = workflow(ctx.workspace.settings.workflow, project?.settings);
+  const picked = (value: string | string[] | undefined, options: { value: string }[]) => [value ?? []].flat().filter((v) => options.some((o) => o.value === v));
+  const taskStatus = picked(query.tstatus, flow.taskStatuses), bugStatus = picked(query.bstatus, flow.bugStatuses);
+  // The status choice narrows the records themselves, so every figure, chart and table below agrees.
+  const tasks = allTasks.filter((t) => (!sprint || t.sprint_id === sprint.id) && (!member || t.assignee_id === member.user_id) && (!taskStatus.length || taskStatus.includes(t.status)));
+  const bugs = allBugs.filter((b) => (!member || b.assignee_id === member.user_id) && (!bugStatus.length || bugStatus.includes(b.status)));
   const sprints = sprint ? [sprint] : allSprints;
   const inRange = (value: string | null) => !!value && dateKey(value, zone) >= from && dateKey(value, zone) <= to;
 
-  const flow = workflow(ctx.workspace.settings.workflow, project?.settings);
   const done = velocity(sprints.filter((s) => inRange(s.completed_at))).slice(-10);
   const pending = tasks.filter((t) => t.status !== "done");
   const overdue = pending.filter((t) => t.due_date && t.due_date < today);
@@ -63,6 +68,20 @@ export default async function Reports({ params, searchParams }: { params: Promis
 
   const base = `/w/${workspaceId}/reports`;
   const keep = new URLSearchParams(Object.entries({ project: project?.id, sprint: sprint?.id, member: member?.user_id, from, to }).filter((e): e is [string, string] => !!e[1]));
+  for (const s of taskStatus) keep.append("tstatus", s);
+  for (const s of bugStatus) keep.append("bstatus", s);
+  const statuses = (name: string, label: string, options: { value: string; label: string }[], chosen: string[]) => (
+    <details className="relative">
+      <summary className={`${buttonClass()} list-none [&::-webkit-details-marker]:hidden ${chosen.length ? "!border-accent" : ""}`}>{label}: {chosen.length ? `${chosen.length} selected` : "all"}</summary>
+      <fieldset className="absolute z-20 mt-1 w-52 space-y-1 rounded-lg border border-line-strong bg-elevated p-2.5 shadow-pop">
+        <legend className="sr-only">{label}</legend>
+        {options.map((o) => <label key={o.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="check" name={name} value={o.value} defaultChecked={chosen.includes(o.value)} />{o.label}</label>)}
+        <p className="border-t border-line pt-1.5 text-[11px] text-muted">Press Apply to update.</p>
+      </fieldset>
+    </details>
+  );
+  // A filter chosen on another tab stays in force even where its control is not shown.
+  const carried = (name: string, values: string[]) => values.map((v) => <input key={name + v} type="hidden" name={name} value={v} />);
   const preset = (days: number) => {
     const q = new URLSearchParams(keep);
     q.set("tab", tab); q.set("from", addDays(today, -(days - 1))); q.set("to", today);
@@ -118,6 +137,8 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <Chart title="Sprint velocity (estimated hours)" kind="columns" xKey="name" xLabel="Sprint" series={[{ key: "committed", label: "Committed" }, { key: "completed", label: "Completed" }]}
           data={done.filter((s) => s.unestimated_tasks === 0).map((s) => ({ name: s.name, committed: s.committed_hours, completed: s.completed_hours }))} empty="No fully estimated sprint completed"
           note={done.some((s) => s.unestimated_tasks > 0) ? `${done.filter((s) => s.unestimated_tasks > 0).length} sprint(s) left out because some tasks had no estimate.` : "Only completed sprints are counted."} />
+        <div className="min-w-0 lg:col-span-2"><Chart title="Sprint velocity (story points)" kind="columns" xKey="name" xLabel="Sprint" series={[{ key: "committed", label: "Committed" }, { key: "completed", label: "Completed" }]}
+          data={done.filter((s) => (s.committed_points ?? 0) > 0).map((s) => ({ name: s.name, committed: s.committed_points!, completed: s.completed_points ?? 0 }))} empty="No completed sprint with story points in this period" note="Sprints completed before story points existed are not shown." /></div>
         <Card title="Planned vs completed, with carryover" flush className="lg:col-span-2">
           {done.length === 0 ? <Empty compact title="No completed sprints in this period" /> : (
             <div className="overflow-x-auto"><table className="table"><thead><tr><th>Sprint</th><th>Planned</th><th>Completed</th><th>Carried over</th><th className="w-40">Completion</th></tr></thead><tbody>
@@ -133,6 +154,9 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <Metrics className="mb-4" items={[{ label: "Total tasks", value: tasks.length }, { label: "Open", value: pending.length }, { label: "Overdue", value: overdue.length, tone: overdue.length ? "danger" : undefined }, { label: "Completed in period", value: completed.length }]} />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card title="Tasks by status (now)"><BarList empty="No tasks" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length }))} /></Card>
+          {ctx.upToDate && <Card title="Tasks by type"><BarList empty="No tasks" items={TASK_TYPES.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => (t.type ?? "task") === s.value).length }))} /></Card>}
+          {ctx.upToDate && <Chart title="Story points by project" kind="bars" xKey="name" xLabel="Project" series={[{ key: "done", label: "Done" }, { key: "open", label: "Open" }]}
+            data={projects.map((p) => ({ name: p.name, done: tasks.filter((t) => t.project_id === p.id && t.status === "done").reduce((n, t) => n + (t.story_points ?? 0), 0), open: pending.filter((t) => t.project_id === p.id).reduce((n, t) => n + (t.story_points ?? 0), 0) })).filter((d) => d.done + d.open > 0)} empty="No story points recorded" />}
           <Card title="Open tasks by priority"><BarList empty="No open tasks" items={flow.taskPriorities.map((s) => ({ label: s.label, tone: s.tone, count: pending.filter((t) => t.priority === s.value).length }))} /></Card>
           {completionTrend}
           <Chart title="Overdue tasks by project" kind="bars" xKey="name" xLabel="Project" series={[{ key: "count", label: "Overdue" }]} data={countBy(overdue, projects.map((p) => ({ value: p.id, label: p.name })), (t) => t.project_id).filter((d) => d.count > 0)} empty="Nothing is overdue" />
@@ -214,11 +238,17 @@ export default async function Reports({ params, searchParams }: { params: Promis
         {select("project", "Project", project?.id, ctx.projects.map((p) => ({ value: p.id, label: p.name })), "All projects")}
         {["overview", "sprints", "tasks"].includes(tab) && select("sprint", "Sprint", sprint?.id, allSprints.map((s) => ({ value: s.id, label: s.name })), "All sprints")}
         {managers && ["tasks", "bugs", "team"].includes(tab) && select("member", "Team member", member?.user_id, ctx.members.filter((m) => m.role !== "client").map((m) => ({ value: m.user_id, label: m.name })), "Everyone")}
+        {TASK_TABS.includes(tab) ? statuses("tstatus", "Task status", flow.taskStatuses, taskStatus) : carried("tstatus", taskStatus)}
+        {BUG_TABS.includes(tab) ? statuses("bstatus", "Bug status", flow.bugStatuses, bugStatus) : carried("bstatus", bugStatus)}
         <label className="flex flex-col gap-1 text-xs text-muted">From<input type="date" name="from" defaultValue={from} max={today} className="control" /></label>
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={to} className="control" /></label>
         <Button type="submit" variant="primary">Apply</Button>
+        <Link href={`${base}?tab=${tab}`} className={buttonClass("ghost")}>Reset filters</Link>
         <span className="ml-auto flex items-center gap-3 text-xs text-muted">{[7, 30, 90].map((d) => <Link key={d} className={textLink} href={preset(d)}>{d} days</Link>)}<span>{fmtDate(from)} – {fmtDate(to)}</span></span>
       </form>
+      {(taskStatus.length > 0 || bugStatus.length > 0) && (
+        <div className="mb-3"><Notice>Showing only {[taskStatus.length && `tasks in ${taskStatus.map((v) => flow.taskStatuses.find((s) => s.value === v)!.label).join(", ")}`, bugStatus.length && `bugs in ${bugStatus.map((v) => flow.bugStatuses.find((s) => s.value === v)!.label).join(", ")}`].filter(Boolean).join(" and ")}. Sprint velocity uses saved snapshots, which status filters do not change.</Notice></div>
+      )}
       {body}
     </>
   );

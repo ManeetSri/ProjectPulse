@@ -2,19 +2,20 @@
 import { TimeAgo } from "../time-ago";
 import { closestCorners, DndContext, DragOverlay, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import clsx from "clsx";
-import { CalendarDays, CheckSquare, ListTodo, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, SquareKanban, Table2, Trash2, UserCheck } from "lucide-react";
+import { CalendarDays, CheckSquare, CornerDownRight, ListTodo, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, SquareKanban, Table2, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { TASK_PRIORITIES, TASK_SCOPES, type Option } from "@/lib/constants";
+import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES, type Option } from "@/lib/constants";
 import { addDays, fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
 import type { Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
+import { SavedViews } from "../saved-views";
 import { TaskDialog } from "../dialogs/task-dialog";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Segmented, Toolbar, type FilterDef } from "../toolbar";
-import { Avatar, Badge, Empty, iconButtonClass, Level, Person, rowLink, Status, Tabs } from "../ui";
+import { Avatar, Badge, Empty, iconButtonClass, Level, Person, rowLink, Status, Tabs, TypeTag } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
 import { choices, useLookups } from "../workspace-context";
@@ -71,8 +72,10 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
   const sprintName = (id: string | null) => (id ? sprints?.find((s) => s.id === id)?.name ?? "—" : "Backlog");
   const columns: Column<Task>[] = [
     { key: "key", header: "ID", from: "md", sort: (t) => t.key, cell: (t) => <span className="font-mono text-xs whitespace-nowrap text-muted">{t.key}</span> },
+    ...(ws.upToDate && !compact ? [{ key: "type", header: "Type", from: "xl" as const, sort: (t: Task) => t.type ?? "task", cell: (t: Task) => <TypeTag options={TASK_TYPES} value={t.type} /> }] : []),
     { key: "title", header: "Title", sort: (t) => t.title.toLowerCase(), className: "w-full min-w-52", cell: (t) => (
       <div className="max-w-xl min-w-0">
+        {t.parent_id && <CornerDownRight size={12} className="mr-1 inline text-faint" aria-label="Subtask" role="img" />}
         <Link href={href(t)} scroll={false} className={clsx(rowLink, "break-words")}>{t.title}</Link>
         {!compact && t.description && <p className="line-clamp-1 text-xs text-faint">{t.description}</p>}
       </div>
@@ -83,6 +86,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
     { key: "priority", header: "Priority", from: "md", sort: (t) => priorityRank(t.priority), cell: (t) => <Level options={flow(t.project_id).taskPriorities} value={t.priority} /> },
     { key: "assignee", header: "Assignee", from: compact ? "2xl" : "lg", sort: (t) => nameOf(t.assignee_id) ?? "~", cell: (t) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(t.assignee_id)} /></span> },
     ...(compact ? [] : [{ key: "reporter", header: "Reporter", from: "2xl" as const, sort: (t: Task) => nameOf(t.reporter_id) ?? "~", cell: (t: Task) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(t.reporter_id)} empty="—" /></span> }]),
+    ...(ws.upToDate && !compact ? [{ key: "points", header: "Points", from: "2xl" as const, sort: (t: Task) => t.story_points ?? -1, cell: (t: Task) => <span className="tabular-nums">{t.story_points ?? "—"}</span> }] : []),
     { key: "due", header: "Due", from: "md", sort: (t) => t.due_date ?? "9999", cell: (t) => <DueDate task={t} today={today} /> },
     ...(compact ? [] : [{ key: "created", header: "Created", from: "2xl" as const, sort: (t: Task) => t.created_at, cell: (t: Task) => <span className="whitespace-nowrap text-muted">{fmtDate(t.created_at, ws.profile.timezone)}</span> }]),
     ...(compact ? [] : [{ key: "updated", header: "Updated", from: "xl" as const, sort: (t: Task) => t.updated_at, cell: (t: Task) => <span className="whitespace-nowrap text-muted"><TimeAgo value={t.updated_at} /></span> }]),
@@ -104,8 +108,8 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
   );
 }
 
-export type TaskValues = Record<"project" | "sprint" | "status" | "priority" | "assignee" | "reporter" | "due" | "label", string>;
-const NONE: TaskValues = { project: "", sprint: "", status: "", priority: "", assignee: "", reporter: "", due: "", label: "" };
+export type TaskValues = Record<"project" | "sprint" | "type" | "status" | "priority" | "assignee" | "reporter" | "due" | "label", string>;
+const NONE: TaskValues = { project: "", sprint: "", type: "", status: "", priority: "", assignee: "", reporter: "", due: "", label: "" };
 
 export function useTaskFilters(tasks: Task[], { sprints, hide = [], initial }: { sprints?: SprintName[]; hide?: (keyof TaskValues)[]; initial?: Partial<TaskValues> } = {}) {
   const { ws, flow } = useLookups();
@@ -117,6 +121,7 @@ export function useTaskFilters(tasks: Task[], { sprints, hide = [], initial }: {
   const defs = ([
     { key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) },
     ...(sprints ? [{ key: "sprint", label: "Sprint", options: [{ value: "none", label: "No sprint (backlog)" }, ...sprints.filter((s) => !values.project || s.project_id === values.project).map((s) => ({ value: s.id, label: s.name }))] }] : []),
+    ...(ws.upToDate ? [{ key: "type", label: "Type", options: TASK_TYPES }] : []),
     { key: "status", label: "Status", options: f.taskStatuses },
     { key: "priority", label: "Priority", options: f.taskPriorities },
     { key: "assignee", label: "Assignee", options: [{ value: "none", label: "Unassigned" }, ...people] },
@@ -130,6 +135,7 @@ export function useTaskFilters(tasks: Task[], { sprints, hide = [], initial }: {
       (!q || `${t.key} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(q)) &&
       (!values.project || t.project_id === values.project) &&
       (!values.sprint || (values.sprint === "none" ? !t.sprint_id : t.sprint_id === values.sprint)) &&
+      (!values.type || (t.type ?? "task") === values.type) &&
       (!values.status || t.status === values.status) &&
       (!values.priority || t.priority === values.priority) &&
       (!values.assignee || (values.assignee === "none" ? !t.assignee_id : t.assignee_id === values.assignee)) &&
@@ -144,7 +150,9 @@ export function useTaskFilters(tasks: Task[], { sprints, hide = [], initial }: {
       <ActiveFilters defs={defs} values={values} onChange={change} />
     </>
   );
-  return { filtered, values, change, bar, defs };
+  const snapshot = { q: term, values: values as Record<string, string> };
+  const restore = (config: { q: string; values: Record<string, string> }) => { setTerm(config.q ?? ""); setValues({ ...NONE, ...config.values }); };
+  return { filtered, values, change, bar, defs, snapshot, restore };
 }
 
 function CardBody({ task, today, movable }: { task: Task; today: string; movable?: boolean }) {
@@ -159,7 +167,10 @@ function CardBody({ task, today, movable }: { task: Task; today: string; movable
       <Link href={`/w/${ws.workspace.id}/tasks/${task.id}`} scroll={false} className="mt-1 block text-[13px] leading-snug font-medium break-words hover:text-accent-text" draggable={false}>{task.title}</Link>
       {task.labels.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.labels.slice(0, 4).map((l) => <Badge key={l}>{l}</Badge>)}</div>}
       <div className="mt-2 flex items-center gap-2 text-[11px]">
+        {task.type && task.type !== "task" && <TypeTag compact options={TASK_TYPES} value={task.type} />}
+        {task.parent_id && <CornerDownRight size={12} className="text-faint" aria-label="Subtask" role="img" />}
         <Level options={flow(task.project_id).taskPriorities} value={task.priority} />
+        {task.story_points != null && <span className="rounded border border-line px-1 text-faint tabular-nums" title="Story points">{task.story_points} pt</span>}
         {task.due_date && (isOverdue(task, today) ? <DueDate task={task} today={today} /> : <span className="text-faint">{fmtDate(task.due_date).replace(/ \d{4}$/, "")}</span>)}
         <span className="ml-auto">{assignee ? <Avatar name={assignee} size={20} /> : <span className="text-faint">Unassigned</span>}</span>
       </div>
@@ -277,13 +288,13 @@ export function TaskExplorer({ tasks, sprints, scope, path }: { tasks: Task[]; s
   useEffect(() => setView(localStorage.getItem("pp-task-view") === "board" ? "board" : "list"), []);
   const choose = (v: "list" | "board") => { setView(v); localStorage.setItem("pp-task-view", v); };
   const scoped = useMemo(() => tasks.filter((t) => inScope(t, scope, ws.userId, today)), [tasks, scope, ws.userId, today]);
-  const { filtered, values, bar } = useTaskFilters(scoped, { sprints });
+  const { filtered, values, bar, snapshot, restore } = useTaskFilters(scoped, { sprints });
   const base = `/w/${ws.workspace.id}`;
   return (
     <>
       <Tabs label="Task scope" active={scope} items={TASK_SCOPES.map(([key, label]) => ({ key, label, href: `${base}/${path}${key === "all" || path === "backlog" ? "" : `?scope=${key}`}`, count: tasks.filter((t) => inScope(t, key, ws.userId, today)).length }))
         .map((t) => (path === "backlog" ? { ...t, href: t.key === "backlog" ? `${base}/backlog` : `${base}/tasks?scope=${t.key}` } : t))} />
-      {bar(<Segmented label="Layout" value={view} onChange={choose} options={[{ value: "list", label: "List", icon: Table2 }, { value: "board", label: "Board", icon: SquareKanban }]} />)}
+      {bar(<Segmented label="Layout" value={view} onChange={choose} options={[{ value: "list", label: "List", icon: Table2 }, { value: "board", label: "Board", icon: SquareKanban }]} />, <SavedViews page="tasks" current={snapshot} apply={restore} />)}
       {view === "board" ? <Board tasks={filtered} projectId={values.project} /> : (
         <TaskTable tasks={filtered} sprints={sprints} empty={scoped.length === 0 ? <Empty icon={CheckSquare} title="No tasks here" hint={SCOPE_EMPTY[scope]} /> : undefined} />
       )}

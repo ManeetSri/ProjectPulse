@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
+import { ImportTasksButton } from "@/components/features/import";
 import { TaskExplorer } from "@/components/features/tasks";
 import { PageHeader } from "@/components/ui";
 import { TASK_SCOPES } from "@/lib/constants";
@@ -17,7 +18,7 @@ export default async function Tasks({ params, searchParams }: { params: Promise<
   const { tasks, sprints } = await loadTasks(workspaceId);
   return (
     <>
-      <PageHeader title="Tasks" description={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} across the projects you can access.`} actions={<NewTaskButton />} />
+      <PageHeader title="Tasks" description={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} across the projects you can access.`} actions={<><ImportTasksButton /><NewTaskButton /></>} />
       <TaskExplorer key={scope} tasks={tasks} sprints={sprints} scope={scope} path="tasks" />
     </>
   );

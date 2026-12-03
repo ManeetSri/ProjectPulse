@@ -14,7 +14,9 @@ const ordered = (from: string, to: string, message: string): [(v: Dates) => bool
   [(v) => !v[from] || !v[to] || String(v[to]) >= String(v[from]), { path: [to], message }];
 
 export const loginSchema = z.object({ email, password: z.string().min(1, "Password is required") });
-export const signupSchema = z.object({ full_name: text(2, 120, "Name"), email, password });
+export const signupSchema = z.object({ full_name: text(2, 120, "Name"), email, password, confirm: z.string().min(1, "Repeat the password") })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
+export const changeEmailSchema = z.object({ email });
 export const emailSchema = z.object({ email });
 export const passwordSchema = z.object({ password, confirm: z.string() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
@@ -46,6 +48,7 @@ export const taskSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), title: text(2, 200, "Title"), description: optional(20000),
   sprint_id: z.string(), assignee_id: z.string(), priority: z.string(), status: z.string(),
   start_date: date, due_date: date, estimate_hours: hours, actual_hours: hours, labels: optional(300), client_visible: z.boolean(),
+  type: z.string(), story_points: z.string().regex(/^(100|[1-9]?\d)?$/, "A whole number from 0 to 100"), parent_id: z.string(), milestone_id: z.string(),
 }).refine(...ordered("start_date", "due_date", "Deadline is before the start date"));
 
 export const bugSchema = z.object({
@@ -62,6 +65,7 @@ export const meetingSchema = z.object({
 }).refine((v) => v.end_time > v.start_time, { path: ["end_time"], message: "End time must be after the start time" });
 
 export const noteSchema = z.object({ kind: z.string(), body: text(1, 20000, "Text"), shared_with_client: z.boolean() });
+export const milestoneSchema = z.object({ name: text(2, 120, "Name"), description: optional(5000), due_date: date, status: z.string(), client_visible: z.boolean() });
 export const actionSchema = z.object({ title: text(2, 300, "Title"), assignee_id: z.string(), due_date: date, shared_with_client: z.boolean() });
 
 /** Empty form strings become NULL in the database. */

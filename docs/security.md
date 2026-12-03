@@ -30,11 +30,15 @@ Escalation guards: only owners grant or revoke ownership; nobody changes someone
 | retention_settings | team | `set_retention` |
 | export_jobs | `workspace.export` | export functions only |
 | notifications, preferences, push tokens | the owner of the row | the owner of the row |
+| milestones | team on the project; clients only through `client_milestones` (counts, shared ones) | `sprint.manage`; no delete |
+| member_activity | your own row, or `workspace.manage_members` | `touch_workspace` only |
+| saved_views, dashboard_preferences | the author, while a member | the author |
 
 The anonymous role has no table privileges and can execute only `get_invitation`.
 
 ## Files
 
+- Profile pictures live in the private `avatars` bucket: written only into your own folder, readable by people you share a workspace with.
 - All buckets are private: `workspace-assets`, `project-attachments`, `task-attachments`, `bug-attachments`, `meeting-attachments`, `exports`, and `attachments` (files uploaded before this version).
 - Uploads: `begin_upload` validates permission, type, extension, size and visibility and reserves a unique path; storage accepts only that path from that user; `finalize_upload` confirms it. No update policy exists, so nothing can be overwritten.
 - Downloads: the app route asks for a 60-second signed URL; storage issues it only if the caller passes the attachment's parent and visibility checks.
@@ -47,4 +51,4 @@ API users have no `DELETE` privilege on important records. `soft_delete` / `rest
 
 ## Server routes
 
-Routes under `src/app/api` act with the caller's session, so policies apply. The secret key is used in two places only: push delivery and removal of queued files. State-changing routes reject cross-origin requests.
+Routes under `src/app/api` act with the caller's session, so policies apply. Invitation email takes only the link token; recipient and content come from rows the caller may read, and the link uses the configured site address. The secret key is used in two places only: push delivery and removal of queued files. State-changing routes reject cross-origin requests.

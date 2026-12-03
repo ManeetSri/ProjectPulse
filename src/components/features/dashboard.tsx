@@ -1,44 +1,80 @@
 "use client";
-import { FolderKanban, RefreshCw } from "lucide-react";
+import clsx from "clsx";
+import { CalendarRange, FolderKanban, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { PROJECT_STATUSES } from "@/lib/constants";
-import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
+import { saveDashboard, type DashboardLayout } from "@/lib/dashboard-prefs";
+import { rangeError, type Range, type SavedRange } from "@/lib/date-range";
+import { dateKey, fmtDate, percent, todayIn } from "@/lib/format";
+import { supabase } from "@/lib/supabase/client";
 import { canManageProject, isClient } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
 import type { Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { NewProjectButton } from "../dialogs/project-dialog";
-import { Menu } from "../menu";
+import { useFeedback } from "../feedback";
+import { Menu, Popover } from "../menu";
 import { useCreate } from "../shell/create";
 import { SearchInput, Segmented, Select } from "../toolbar";
-import { AvatarGroup, Badge, Button, Empty, IconButton, Progress, rowLink, Status, textLink } from "../ui";
+import { AvatarGroup, Badge, Button, buttonClass, Empty, IconButton, Progress, rowLink, Status, textLink } from "../ui";
+import { friendlyError } from "../use-run";
 import { useLookups } from "../workspace-context";
 import { inScope, TaskTable } from "./tasks";
 
-export function DashboardControls({ period, project }: { period: number; project: string }) {
+export function DashboardControls({ range, project, layout }: { range: Pick<Range, "since" | "until" | "period">; project: string; layout: DashboardLayout }) {
   const { ws } = useLookups();
   const { items, create } = useCreate();
+  const { toast } = useFeedback();
   const router = useRouter();
   const [pending, start] = useTransition();
-  const go = (next: { period?: number; project?: string }) => {
+  const today = todayIn(ws.profile.timezone);
+  const go = (choice: SavedRange, id = project) => {
     const q = new URLSearchParams();
-    const p = next.period ?? period, id = next.project ?? project;
-    if (p !== 30) q.set("period", String(p));
+    if (choice.from) { q.set("from", choice.from); q.set("to", choice.to!); } else q.set("period", String(choice.period ?? 30));
     if (id) q.set("project", id);
-    router.replace(`/w/${ws.workspace.id}/overview${q.size ? `?${q}` : ""}`, { scroll: false });
+    router.replace(`/w/${ws.workspace.id}/overview?${q}`, { scroll: false });
   };
+  // The chosen period is remembered with the rest of the dashboard preferences.
+  const pick = (choice: SavedRange) => {
+    go(choice);
+    if (ws.upToDate) void saveDashboard(supabase(), ws.workspace.id, { ...layout, range: choice }).catch((e) => toast(friendlyError(e), "error"));
+  };
+  const current: SavedRange = range.period ? { period: range.period } : { from: range.since, to: range.until };
   const quick = items.filter((i) => ["task", "bug", "meeting"].includes(i.kind));
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <Select label="Project" value={project} onChange={(v) => go({ project: v })} all="All projects" options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />
-      <Segmented label="Reporting period" value={String(period)} onChange={(v) => go({ period: Number(v) })} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} />
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <Select label="Project" value={project} onChange={(v) => go(current, v)} all="All projects" options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />
+      <Segmented label="Reporting period" value={String(range.period ?? "custom")} onChange={(v) => pick({ period: Number(v) })} options={[{ value: "7", label: "7 days" }, { value: "30", label: "30 days" }, { value: "90", label: "90 days" }]} />
+      <Popover label="Custom date range" align="start" width={280} triggerClass={clsx(buttonClass(), !range.period && "!border-accent")}
+        trigger={<><CalendarRange size={14} aria-hidden />{range.period ? "Custom" : `${fmtDate(range.since).replace(/ \d{4}$/, "")} – ${fmtDate(range.until)}`}</>}>
+        {(close) => <RangeForm since={range.since} until={range.until} today={today} onCancel={close} onApply={(from, to) => { close(); pick({ from, to }); }} onReset={() => { close(); pick({ period: 30 }); }} />}
+      </Popover>
       <IconButton label="Refresh data" className="!size-8" disabled={pending} onClick={() => start(() => router.refresh())}><RefreshCw size={15} className={pending ? "animate-spin" : undefined} /></IconButton>
       <div className="ml-auto flex flex-wrap gap-2">
         {quick.map((i, n) => <Button key={i.kind} variant={n === 0 ? "primary" : "secondary"} onClick={() => create(i.kind)}><i.icon size={14} aria-hidden />{i.label}</Button>)}
       </div>
     </div>
+  );
+}
+
+function RangeForm({ since, until, today, onApply, onCancel, onReset }: { since: string; until: string; today: string; onApply: (from: string, to: string) => void; onCancel: () => void; onReset: () => void }) {
+  const [from, setFrom] = useState(since);
+  const [to, setTo] = useState(until);
+  const [tried, setTried] = useState(false);
+  const error = rangeError(from, to, today);
+  return (
+    <form className="space-y-2.5 p-3" noValidate onSubmit={(e) => { e.preventDefault(); setTried(true); if (!error) onApply(from, to); }}>
+      <label className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 text-xs">Start<input data-autofocus type="date" className="control" value={from} max={today} aria-invalid={tried && !!error} onChange={(e) => setFrom(e.target.value)} /></label>
+      <label className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-2 text-xs">End<input type="date" className="control" value={to} aria-invalid={tried && !!error} onChange={(e) => setTo(e.target.value)} /></label>
+      {tried && error && <p className="text-xs text-danger" role="alert">{error}</p>}
+      <div className="flex justify-end gap-2 border-t border-line pt-2.5">
+        <Button small variant="ghost" className="mr-auto" onClick={onReset}>Reset</Button>
+        <Button small onClick={onCancel}>Cancel</Button>
+        <Button small variant="primary" type="submit">Apply</Button>
+      </div>
+    </form>
   );
 }
 
@@ -85,15 +121,15 @@ export function ProjectOverview({ rows }: { rows: ProjectRow[] }) {
 
 const TABS = [["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"]] as const;
 
-export function TaskOverview({ tasks, days, title = "Tasks" }: { tasks: Task[]; days: number; title?: string }) {
+export function TaskOverview({ tasks, since, until, title = "Tasks" }: { tasks: Task[]; since: string; until: string; title?: string }) {
   const { ws } = useLookups();
   const zone = ws.profile.timezone;
   const today = todayIn(zone);
   const [scope, setScope] = useState<(typeof TABS)[number][0]>("mine");
   const lists = useMemo(() => {
-    const since = addDays(today, -(days - 1));
-    return Object.fromEntries(TABS.map(([key]) => [key, tasks.filter((t) => inScope(t, key, ws.userId, today) && (key !== "done" || (!!t.completed_at && dateKey(t.completed_at, zone) >= since)))]));
-  }, [tasks, days, today, ws.userId, zone]);
+    const within = (at: string | null) => !!at && dateKey(at, zone) >= since && dateKey(at, zone) <= until;
+    return Object.fromEntries(TABS.map(([key]) => [key, tasks.filter((t) => inScope(t, key, ws.userId, today) && (key !== "done" || within(t.completed_at)))]));
+  }, [tasks, since, until, today, ws.userId, zone]);
   return (
     <section aria-labelledby="dash-tasks">
       <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -101,7 +137,7 @@ export function TaskOverview({ tasks, days, title = "Tasks" }: { tasks: Task[]; 
         <Link href={`/w/${ws.workspace.id}/tasks?scope=${scope}`} className={textLink}>Open full list</Link>
         <div className="ml-auto max-w-full"><Segmented label="Task filter" value={scope} onChange={setScope} options={TABS.map(([value, label]) => ({ value, label, count: lists[value].length }))} /></div>
       </div>
-      <TaskTable key={scope} compact tasks={lists[scope]} pageSize={6} empty={<Empty compact title={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? `Nothing completed in the last ${days} days` : "No tasks here"} />} />
+      <TaskTable key={scope} compact tasks={lists[scope]} pageSize={6} empty={<Empty compact title={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? "Nothing was completed in this period" : "No tasks here"} />} />
     </section>
   );
 }

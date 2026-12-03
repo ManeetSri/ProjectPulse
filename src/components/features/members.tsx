@@ -2,13 +2,15 @@
 import { Copy, KeyRound, LogOut, MailPlus, RefreshCw, UserMinus, UserPlus, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PROJECT_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import { supabase } from "@/lib/supabase/client";
 import { can, isClient, isWritable } from "@/lib/permissions";
 import { inviteSchema } from "@/lib/schemas";
 import type { Member } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
+import { TimeAgo } from "../time-ago";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { Menu, type MenuItem } from "../menu";
@@ -17,7 +19,7 @@ import { Avatar, Badge, Button, Card, Empty, Notice, Person, Row, rowLink, Statu
 import { must, mustAffect, useRun } from "../use-run";
 import { canOpen, choices, useLookups } from "../workspace-context";
 
-export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string };
+export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null };
 export type RemovedMember = { user_id: string; role: string; deactivated_at: string; name: string; email: string };
 export type Workload = Record<string, { tasks: number; bugs: number }>;
 
@@ -31,13 +33,30 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
   const { ws } = useLookups();
   const { run } = useRun();
   const { toast } = useFeedback();
-  const [link, setLink] = useState<{ url: string; email: string } | null>(null);
+  const [link, setLink] = useState<{ url: string; email: string; token: string } | null>(null);
+  const [mail, setMail] = useState<{ state: "sending" | "sent" | "off" | "failed"; detail?: string }>({ state: "sending" });
+  const router = useRouter();
+  const deliver = async (token: string) => {
+    setMail({ state: "sending" });
+    try {
+      const response = await fetch("/api/invitations/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+      const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string };
+      setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off" } : { state: "failed", detail: result.error });
+    } catch {
+      setMail({ state: "failed", detail: "The request was interrupted" });
+    }
+    router.refresh();
+  };
   const roles = ROLES.filter((r) => r.value !== "owner" && ROLE_RANK[r.value] <= ROLE_RANK[ws.role]);
   return (
     <Modal title={link ? "Share this invitation link" : initial ? "New link for this invitation" : "Invite to workspace"} onClose={onClose}>
       {link ? (
         <div className="space-y-3">
-          <Notice tone="warning">ProjectPulse does not email invitations. Send this link to <strong>{link.email}</strong> yourself. It is shown only once, works once, and expires in 7 days.</Notice>
+          {mail.state === "sending" && <Notice>Sending the invitation to <strong>{link.email}</strong>…</Notice>}
+          {mail.state === "sent" && <Notice tone="success">The invitation was emailed to <strong>{link.email}</strong>.</Notice>}
+          {mail.state === "off" && <Notice tone="warning">Email delivery is not configured, so nothing was sent. Share this link with <strong>{link.email}</strong> yourself.</Notice>}
+          {mail.state === "failed" && <Notice tone="danger">The email was not sent: {mail.detail}. Try again, or share the link yourself. <button type="button" className="font-medium underline" onClick={() => void deliver(link.token)}>Try again</button></Notice>}
+          <p className="text-xs text-muted">The link is shown only once, works once, and expires in 7 days.</p>
           <input readOnly aria-label="Invitation link" className="control font-mono !text-xs" value={link.url} onFocus={(e) => e.target.select()} />
           <div className="flex justify-end gap-2">
             <Button onClick={async () => { try { await navigator.clipboard.writeText(link.url); toast("Link copied"); } catch { toast("Copy failed. Select the link and copy it.", "error"); } }}><Copy size={14} />Copy link</Button>
@@ -54,7 +73,8 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
           onSubmit={async (v) => {
             await run(async (db) => {
               const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: v.project_ids }));
-              setLink({ url: `${window.location.origin}/invite/${res.token}`, email: v.email ?? initial?.email ?? "" });
+              setLink({ url: `${window.location.origin}/invite/${res.token}`, email: v.email ?? initial?.email ?? "", token: res.token });
+              void deliver(res.token);
             });
           }} />
       )}
@@ -126,19 +146,11 @@ function useMemberRules() {
       options: ROLES.filter((r) => ROLE_RANK[r.value] <= myRank && (r.value !== "owner" || ownership)),
     };
   };
-  const changeRole = async (m: Member, role: string) => {
-    const self = m.user_id === ws.userId;
-    const sensitive = self || [role, m.role].some((r) => ["owner", "admin", "client"].includes(r));
-    if (sensitive && !(await confirm({
-      title: `Change ${self ? "your own role" : `${m.name}'s role`} to ${optionOf(ROLES, role).label}?`,
-      body: role === "client" ? "They lose access to internal work, and their open items become unassigned." : self ? "You may lose access you cannot restore yourself." : ROLE_HELP[role],
-      confirmLabel: "Change role", danger: true,
-    }))) return;
-    await run((db) => mustAffect(db.from("workspace_members").update({ role }).eq("workspace_id", ws.workspace.id).eq("user_id", m.user_id).select("user_id")), "Role updated");
-  };
+  const changeRole = (m: Member, role: string) =>
+    run((db) => mustAffect(db.from("workspace_members").update({ role }).eq("workspace_id", ws.workspace.id).eq("user_id", m.user_id).select("user_id")), "Role updated");
   const remove = async (m: Member) => {
     const self = m.user_id === ws.userId;
-    if (!(await confirm({ title: self ? `Leave ${ws.workspace.name}?` : `Remove ${m.name}?`, body: "Access is revoked immediately and open work becomes unassigned. History is kept and the membership can be restored.", confirmLabel: self ? "Leave" : "Remove", danger: true }))) return false;
+    if (!(await confirm({ title: self ? `Leave ${ws.workspace.name}?` : `Remove ${m.name}?`, body: `${m.name} <${m.email}>, ${optionOf(ROLES, m.role).label}. Access to this workspace and its projects ends immediately and open work becomes unassigned. Their account, history and other workspaces are not affected, and the membership can be restored.`, confirmLabel: self ? "Leave" : "Remove", danger: true }))) return false;
     const ok = await run((db) => must(db.rpc("remove_member", { p_workspace: ws.workspace.id, p_user: m.user_id })), self ? "You left the workspace" : "Member removed");
     if (ok && self) router.push("/workspaces");
     return ok;
@@ -146,14 +158,62 @@ function useMemberRules() {
   return { rules, changeRole, remove, busy, manageMembers, ownership, myRank };
 }
 
-function RoleControl({ member }: { member: Member }) {
+type Grants = { permissions: { key: string; description: string; min_rank: number }[]; defaults: { role: string; permission: string }[]; overrides: { role: string; permission: string; allowed: boolean }[] };
+
+/** Shows who is changing, from what to what, and which permissions that adds or removes. */
+function ChangeRoleDialog({ member, initial, onClose }: { member: Member; initial: string; onClose: () => void }) {
+  const { ws } = useLookups();
   const { rules, changeRole, busy } = useMemberRules();
+  const [role, setRole] = useState(initial);
+  const [grants, setGrants] = useState<Grants | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const db = supabase();
+    void Promise.all([
+      db.from("permissions").select("key, description, min_rank").order("sort"),
+      db.from("role_permissions").select("role, permission"),
+      db.from("workspace_role_permissions").select("role, permission, allowed").eq("workspace_id", ws.workspace.id),
+    ]).then(([p, d, o]) => { if (p.error || d.error || o.error) setFailed(true); else setGrants({ permissions: p.data, defaults: d.data, overrides: o.data }); });
+  }, [ws.workspace.id]);
+  const holds = (r: string, p: Grants["permissions"][number]) => r === "owner" || (ROLE_RANK[r] >= p.min_rank && (grants!.overrides.find((o) => o.role === r && o.permission === p.key)?.allowed ?? grants!.defaults.some((d) => d.role === r && d.permission === p.key)));
+  const gained = grants?.permissions.filter((p) => holds(role, p) && !holds(member.role, p)) ?? [];
+  const lost = grants?.permissions.filter((p) => holds(member.role, p) && !holds(role, p)) ?? [];
+  const self = member.user_id === ws.userId;
+  const list = (title: string, items: Grants["permissions"], tone: "success" | "danger") => items.length > 0 && (
+    <div><p className="mb-1 text-xs font-semibold"><Badge tone={tone}>{title} {items.length}</Badge></p><ul className="list-disc space-y-0.5 pl-5 text-xs text-muted">{items.map((p) => <li key={p.key}>{p.description}</li>)}</ul></div>
+  );
+  return (
+    <Modal title="Change role" onClose={onClose}>
+      <div className="mb-3 flex items-center gap-2.5"><Avatar name={member.name} size={32} /><div className="min-w-0"><p className="truncate text-[13px] font-medium">{member.name}</p><p className="truncate text-xs text-muted">{member.email}</p></div></div>
+      <dl className="mb-3">
+        <Row label="Current role"><Status options={ROLES} value={member.role} /></Row>
+        <Row label="New role"><select aria-label="New role" className="control" value={role} onChange={(e) => setRole(e.target.value)}>{rules(member).options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Row>
+      </dl>
+      <p className="mb-3 text-xs text-muted">{ROLE_HELP[role]}</p>
+      <div className="max-h-52 space-y-3 overflow-y-auto rounded-md border border-line p-3" aria-live="polite">
+        {failed ? <p className="text-xs text-danger">The permission summary could not be loaded.</p> : !grants ? <div className="skeleton h-16" /> : role === member.role ? <p className="text-xs text-muted">Choose a different role to compare permissions.</p> : <>{list("Gains", gained, "success")}{list("Loses", lost, "danger")}{!gained.length && !lost.length && <p className="text-xs text-muted">The two roles hold the same permissions here.</p>}</>}
+      </div>
+      {role !== member.role && (role === "client" || self) && <div className="mt-3"><Notice tone="warning">{role === "client" ? "They lose access to internal work, and their open items become unassigned." : "This changes your own access, and you may not be able to restore it yourself."}</Notice></div>}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant={role === "client" || self ? "danger" : "primary"} disabled={busy || role === member.role} onClick={async () => { if (await changeRole(member, role)) onClose(); }}>Change role</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function RoleControl({ member }: { member: Member }) {
+  const { rules, busy } = useMemberRules();
+  const [next, setNext] = useState<string | null>(null);
   const r = rules(member);
   if (!r.editable) return <span title={r.lastOwner ? "The last owner cannot be changed" : ROLE_HELP[member.role]}><Status options={ROLES} value={member.role} /></span>;
   return (
-    <select aria-label={`Role of ${member.name}`} title={ROLE_HELP[member.role]} className="control !w-40" disabled={busy} value={member.role} onChange={(e) => void changeRole(member, e.target.value)}>
-      {r.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-    </select>
+    <>
+      <select aria-label={`Role of ${member.name}`} title={ROLE_HELP[member.role]} className="control !w-40" disabled={busy} value={member.role} onChange={(e) => setNext(e.target.value)}>
+        {r.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      {next && <ChangeRoleDialog member={member} initial={next} onClose={() => setNext(null)} />}
+    </>
   );
 }
 
@@ -177,6 +237,7 @@ function MemberDetails({ member, workload, onClose }: { member: Member; workload
           <Row label="Role allows"><span className="text-xs text-muted">{ROLE_HELP[member.role]}</span></Row>
           <Row label="Status"><Badge dot tone="success">Active</Badge></Row>
           <Row label="Joined">{fmtDate(member.created_at, ws.profile.timezone)}</Row>
+          {(r.self || can(ws, "workspace.manage_members")) && <Row label="Last active">{member.last_active_at ? <TimeAgo value={member.last_active_at} title={fmtDateTime(member.last_active_at, ws.profile.timezone)} /> : <span className="text-faint">Not recorded</span>}</Row>}
         </dl></Card>
         {load && member.role !== "client" && (
           <Card title="Assigned work"><dl>
@@ -233,6 +294,7 @@ export function Members({ removed = [], workload, initialMember }: { removed?: R
       { key: "tasks", header: "Open tasks", from: "xl" as const, sort: (m: Member) => workload[m.user_id]?.tasks ?? 0, cell: (m: Member) => (m.role === "client" ? "—" : workload[m.user_id]?.tasks ?? 0) },
       { key: "bugs", header: "Open bugs", from: "xl" as const, sort: (m: Member) => workload[m.user_id]?.bugs ?? 0, cell: (m: Member) => (m.role === "client" ? "—" : workload[m.user_id]?.bugs ?? 0) },
     ] : []),
+    ...(manageMembers ? [{ key: "active", header: "Last active", from: "xl" as const, sort: (m: Member) => m.last_active_at ?? "", cell: (m: Member) => (m.last_active_at ? <span className="whitespace-nowrap text-muted"><TimeAgo value={m.last_active_at} title={fmtDateTime(m.last_active_at, ws.profile.timezone)} /></span> : <span className="text-faint" title="No visit recorded since activity tracking began">Not recorded</span>) }] : []),
     { key: "status", header: "Status", from: "2xl", cell: () => <Badge dot tone="success">Active</Badge> },
     { key: "joined", header: "Joined", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: menu },
@@ -294,6 +356,7 @@ export function Invitations({ invitations }: { invitations: Invitation[] }) {
     { key: "role", header: "Role", from: "md", sort: (i) => i.role, cell: (i) => <Status options={ROLES} value={i.role} /> },
     { key: "projects", header: "Projects", from: "lg", cell: (i) => <span className="text-xs text-muted">{projects(i)}</span> },
     { key: "status", header: "Status", sort: stateOf, cell: (i) => <Badge dot tone={STATE_TONE[stateOf(i)]}><span className="capitalize">{stateOf(i)}</span></Badge> },
+    { key: "mail", header: "Email", from: "xl", cell: (i) => i.email_sent_at ? <span className="whitespace-nowrap text-muted">Sent {fmtDate(i.email_sent_at, ws.profile.timezone)}</span> : i.email_error ? <Badge tone="danger" title={i.email_error}>Failed</Badge> : <span className="text-faint">Not sent</span> },
     { key: "by", header: "Invited by", from: "2xl", cell: (i) => <span className="whitespace-nowrap text-muted">{nameOf(i.invited_by) ?? "—"}</span> },
     { key: "sent", header: "Invited", from: "lg", sort: (i) => i.created_at, cell: (i) => <span className="whitespace-nowrap">{fmtDate(i.created_at, ws.profile.timezone)}</span> },
     { key: "expires", header: "Expires", from: "xl", sort: (i) => i.expires_at, cell: (i) => <span className="whitespace-nowrap text-muted">{fmtDate(i.expires_at, ws.profile.timezone)}</span> },
@@ -306,7 +369,7 @@ export function Invitations({ invitations }: { invitations: Invitation[] }) {
       </Toolbar>
       <DataTable label="Invitations" rows={shown} columns={columns} rowKey={(i) => i.id} initialSort={{ key: "sent", desc: true }}
         empty={<Empty icon={MailPlus} title={invitations.length ? `No ${state || "matching"} invitations` : "No invitations yet"} action={manage ? <InviteButton /> : undefined} />} />
-      <p className="mt-2 max-w-2xl text-xs text-muted">ProjectPulse does not send email: copy the link when it is created. Links are shown once, so create a new one if it was lost; the old link then stops working.</p>
+      <p className="mt-2 max-w-2xl text-xs text-muted">Invitations are emailed when email delivery is configured; otherwise copy the link when it is created. Creating a new link (resending) stops the old one from working.</p>
       {renew && <InviteDialog initial={{ email: renew.email, role: renew.role, project_ids: renew.project_ids }} onClose={() => setRenew(null)} />}
     </>
   );

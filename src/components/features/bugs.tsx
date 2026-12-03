@@ -13,6 +13,7 @@ import { canEdit, canp, canTransitionBug, canTriage, editableBugFields, isClient
 import { supabase } from "@/lib/supabase/client";
 import type { Activity, Attachment, Bug, Comment, StatusEvent } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
+import { SavedViews } from "../saved-views";
 import { BugDialog, NewBugButton } from "../dialogs/bug-dialog";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
@@ -152,7 +153,9 @@ function BugColumn({ status, bugs, allowed }: { status: Option; bugs: Bug[]; all
   );
 }
 
-export function BugTracker({ bugs, view, scope, initialProject }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string }) {
+export type RelatedTask = { id: string; key: string; title: string };
+
+export function BugTracker({ bugs, view, scope, initialProject, related = [] }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string; related?: RelatedTask[] }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
   const { toast } = useFeedback();
   const client = isClient(ws);
@@ -194,13 +197,15 @@ export function BugTracker({ bugs, view, scope, initialProject }: { bugs: Bug[];
 
   const bar = (
     <>
-      <Toolbar><SearchInput value={term} onChange={setTerm} placeholder="Search bugs" /><Filters defs={defs} values={values} onChange={change} /></Toolbar>
+      <Toolbar><SearchInput value={term} onChange={setTerm} placeholder="Search bugs" /><Filters defs={defs} values={values} onChange={change} />
+        <SavedViews page="bugs" current={{ q: term, values }} apply={(config) => { setTerm(config.q ?? ""); setValues({ ...NONE, project: initialProject ?? "", ...config.values }); }} /></Toolbar>
       <ActiveFilters defs={defs} values={values} onChange={change} />
     </>
   );
 
   if (view === "list") {
     const severityRank = (b: Bug) => f.severities.findIndex((s) => s.value === b.severity);
+    const taskOf = (b: Bug) => related.find((t) => t.id === b.related_task_id);
     const columns: Column<Bug>[] = [
       { key: "key", header: "ID", from: "md", sort: (b) => b.key, cell: (b) => <span className="font-mono text-xs whitespace-nowrap text-muted">{b.key}</span> },
       { key: "title", header: "Title", sort: (b) => b.title.toLowerCase(), className: "w-full min-w-48", cell: (b) => <div className="max-w-lg"><Link href={`${base}/bugs/${b.id}`} className={clsx(rowLink, "break-words")}>{b.title}</Link>{b.kind === "feedback" && <span className="ml-2"><Badge tone="info">Feedback</Badge></span>}</div> },
@@ -211,6 +216,12 @@ export function BugTracker({ bugs, view, scope, initialProject }: { bugs: Bug[];
       { key: "status", header: "Status", sort: (b) => f.bugStatuses.findIndex((s) => s.value === b.status), cell: (b) => <Status options={flow(b.project_id).bugStatuses} value={b.status} /> },
       ...(client ? [] : [{ key: "assignee", header: "Assignee", from: "lg" as const, sort: (b: Bug) => nameOf(b.assignee_id) ?? "~", cell: (b: Bug) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(b.assignee_id)} /></span> }]),
       ...(client ? [] : [{ key: "reporter", header: "Reporter", from: "2xl" as const, sort: (b: Bug) => nameOf(b.reporter_id) ?? "~", cell: (b: Bug) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(b.reporter_id)} empty="—" /></span> }]),
+      // Only tasks the viewer can read arrive here, so a restricted or deleted task shows no detail.
+      ...(client ? [] : [{ key: "task", header: "Related task", from: "xl" as const, sort: (b: Bug) => taskOf(b)?.key ?? "~", cell: (b: Bug) => {
+        const t = taskOf(b);
+        if (!b.related_task_id) return <span className="text-faint">—</span>;
+        return t ? <Link href={`${base}/tasks/${t.id}`} scroll={false} className="block max-w-44 truncate text-xs hover:text-accent-text" title={t.title}><span className="font-mono">{t.key}</span> {t.title}</Link> : <span className="text-xs text-faint">Unavailable</span>;
+      } }]),
       { key: "created", header: "Reported", from: "xl", sort: (b) => b.created_at, cell: (b) => <span className="whitespace-nowrap text-muted">{fmtDate(b.created_at, zone)}</span> },
       { key: "updated", header: "Updated", from: "2xl", sort: (b) => b.updated_at, cell: (b) => <span className="whitespace-nowrap text-muted"><TimeAgo value={b.updated_at} /></span> },
       { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (b) => <BugMenu bug={b} /> },

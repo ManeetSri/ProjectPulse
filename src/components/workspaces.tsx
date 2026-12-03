@@ -7,7 +7,7 @@ import { optionOf, ROLES } from "@/lib/constants";
 import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate } from "@/lib/format";
 import { workspaceSchema } from "@/lib/schemas";
-import { supabase } from "@/lib/supabase/client";
+import { signOut } from "@/lib/sign-out";
 import { DataTable, type Column } from "./data-table";
 import { Modal, useFeedback } from "./feedback";
 import { Form, type Field } from "./form";
@@ -52,7 +52,7 @@ export function NewWorkspaceButton() {
 
 export function SignOutButton() {
   const router = useRouter();
-  return <Button onClick={async () => { await supabase().auth.signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>;
+  return <Button onClick={async () => { await signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>;
 }
 
 type Target = { id: string; name: string; archived: boolean };

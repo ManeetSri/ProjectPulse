@@ -46,6 +46,8 @@ async function remove() {
     console.log(`Removed workspace ${w.name}`);
   }
   for (const u of users) {
+    const pictures = (await db.storage.from("avatars").list(u.id)).data ?? [];
+    if (pictures.length) await db.storage.from("avatars").remove(pictures.map((p) => `${u.id}/${p.name}`));
     const { error } = await db.auth.admin.deleteUser(u.id);
     if (error) throw new Error(`delete ${u.email}: ${error.message}`);
   }

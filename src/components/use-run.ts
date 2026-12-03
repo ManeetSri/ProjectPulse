@@ -15,6 +15,7 @@ export function friendlyError(e: unknown) {
   if (err?.code === "23505" && /projects_workspace_id_key_key/.test(message)) return "That project key is already used in this workspace.";
   if (err?.code === "23505" && /duplicate key/.test(message)) return "That already exists.";
   if (/violates check constraint/i.test(message)) return "Some values are not valid. Check dates, lengths and links.";
+  if (/schema cache|column .* does not exist|relation .* does not exist/i.test(message)) return "This needs the latest database update (supabase/upgrade.sql).";
   if (/Failed to fetch/i.test(message)) return "Could not reach the server. Check your connection.";
   return message;
 }
