@@ -120,8 +120,8 @@ Vercel's terms limit the free **Hobby** plan to personal or non-commercial use. 
 
 ### Steps
 
-1. Push the repository to GitHub (not done yet).
-2. <https://vercel.com/new> → import the repository. Framework **Next.js** is detected. Keep the root directory, build command and output settings at their defaults. Node 22 comes from `package.json`.
+1. The repository is on GitHub, and the app is merged into `main`.
+2. <https://vercel.com/new> → import the repository. Keep the root directory at its default and leave the build command and output directory without overrides. `vercel.json` selects the **Next.js** framework, so a project first imported with the **Other** preset (for example while `main` was still empty) builds correctly too. Node 22 comes from `package.json`.
 3. Add the variables below **before** the first deployment, then deploy.
 4. Put the resulting `https://….vercel.app` address into `APP_BASE_URL` and `NEXT_PUBLIC_SITE_URL` (Production), into Supabase's URL configuration, and redeploy.
 5. Choose a function region near your Supabase project (Project → Settings → Functions).
@@ -154,6 +154,10 @@ Never copy development secrets into production without deciding to. "Secret" val
 | `DEMO_PASSWORD` | **yes** | for seeding | never | never |
 
 With a Preview environment pointing at the same Supabase project as production, preview users act on real data. Use a second Supabase project for previews if that matters.
+
+### If pages return 404 but icons load
+
+Vercel is serving `public/` as a static site instead of building Next.js. Check that the deployed commit contains `"framework": "nextjs"` in `vercel.json`, and that Settings → Build and Deployment has no **Output Directory** override. Then redeploy.
 
 ### After deploying, check
 
