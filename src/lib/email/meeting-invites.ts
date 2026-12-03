@@ -4,10 +4,9 @@ import { appBaseUrl } from "../app-url";
 import { EMAIL_DEFAULTS } from "../constants";
 import { safeZone } from "../format";
 import { meetingLength, meetingWhen } from "./compose";
-import type { SendResult } from "./gmail";
-import { calendarInvite, meetingUid } from "./ics";
+import { calendarInvite, meetingUid, type Calendar } from "./ics";
 import type { RenderedEmail } from "./layout";
-import type { Calendar } from "./mime";
+import type { SendResult } from "./smtp";
 import { meetingInvitation, type MeetingMessage } from "./templates";
 
 export type InviteRow = { meeting_id: string; workspace_id: string; user_id: string; method: "REQUEST" | "CANCEL"; revision: number; sequence: number; attempts: number; ever_sent: boolean };
@@ -21,6 +20,8 @@ export type InviteRecords = {
   participant: boolean;
   wanted: boolean;
   suppressed: boolean;
+  /** Names of everyone on the participant list. Their addresses are not shared. */
+  attendees: string[];
   meeting: { title: string; description: string; agenda: string; meeting_url: string; starts_at: string; ends_at: string; status: string; deleted_at: string | null; project: string | null; organiser: { name: string; email: string } | null } | null;
 };
 
@@ -48,7 +49,8 @@ export function composeInvite(row: InviteRow, r: InviteRecords, now = new Date()
   const mail = meetingInvitation({
     change, recipientName: name || null, workspace: r.workspace.name, appUrl: base, settingsUrl: `${base}/w/${row.workspace_id}/settings?tab=notifications`,
     url: gone ? base : url, meeting: meeting.title, when: meetingWhen(meeting.starts_at, zone), duration: meetingLength(meeting.starts_at, meeting.ends_at),
-    project: meeting.project, organiser: meeting.organiser?.name, location: meeting.meeting_url || null, description: meeting.description, agenda: meeting.agenda,
+    project: meeting.project, organiser: meeting.organiser && (meeting.organiser.name === meeting.organiser.email ? meeting.organiser.email : `${meeting.organiser.name} (${meeting.organiser.email})`),
+    attendees: r.attendees, location: meeting.meeting_url || null, description: meeting.description, agenda: meeting.agenda,
   });
   const organizer = meeting.organiser ?? { name: r.workspace.name, email: r.sender };
   const calendar = calendarInvite({
@@ -67,22 +69,25 @@ const one = async <T>(query: PromiseLike<One>) => {
 };
 
 async function records(db: SupabaseClient, row: InviteRow, sender: string): Promise<InviteRecords> {
-  const [recipient, workspace, membership, participant, preference, meeting] = await Promise.all([
+  const [recipient, workspace, membership, participants, preference, meeting] = await Promise.all([
     one<InviteRecords["recipient"]>(db.from("profiles").select("email, full_name, timezone").eq("id", row.user_id).maybeSingle()),
     one<InviteRecords["workspace"]>(db.from("workspaces").select("name, deleted_at").eq("id", row.workspace_id).maybeSingle()),
     one(db.from("workspace_members").select("user_id").eq("workspace_id", row.workspace_id).eq("user_id", row.user_id).is("deactivated_at", null).maybeSingle()),
-    one(db.from("meeting_participants").select("user_id").eq("meeting_id", row.meeting_id).eq("user_id", row.user_id).maybeSingle()),
+    one<{ user_id: string }[]>(db.from("meeting_participants").select("user_id").eq("meeting_id", row.meeting_id)),
     one<{ email: boolean | null }>(db.from("notification_preferences").select("email").eq("user_id", row.user_id).eq("type", "meeting_invite").maybeSingle()),
     one<Record<string, unknown> & { project_id: string | null; organizer_id: string | null }>(db.from("meetings")
       .select("title, description, agenda, meeting_url, starts_at, ends_at, status, deleted_at, project_id, organizer_id").eq("id", row.meeting_id).eq("workspace_id", row.workspace_id).maybeSingle()),
   ]);
-  const [project, organiser, suppressed] = await Promise.all([
+  const ids = (participants ?? []).map((p) => p.user_id);
+  const [project, organiser, suppressed, people] = await Promise.all([
     meeting?.project_id ? one<{ name: string }>(db.from("projects").select("name").eq("id", meeting.project_id).eq("workspace_id", row.workspace_id).maybeSingle()) : null,
     meeting?.organizer_id ? one<{ full_name: string; email: string }>(db.from("profiles").select("full_name, email").eq("id", meeting.organizer_id).maybeSingle()) : null,
     recipient ? one(db.from("email_suppressions").select("email").eq("email", recipient.email.toLowerCase()).maybeSingle()) : null,
+    ids.length ? one<{ full_name: string }[]>(db.from("profiles").select("full_name").in("id", ids)) : null,
   ]);
   return {
-    baseUrl: appBaseUrl(process.env), sender, recipient, workspace, member: Boolean(membership), participant: Boolean(participant),
+    baseUrl: appBaseUrl(process.env), sender, recipient, workspace, member: Boolean(membership), participant: ids.includes(row.user_id),
+    attendees: (people ?? []).map((p) => p.full_name).filter(Boolean).sort((a, b) => a.localeCompare(b)),
     wanted: preference?.email ?? EMAIL_DEFAULTS.meeting_invite ?? true, suppressed: Boolean(suppressed),
     meeting: meeting && { ...(meeting as unknown as NonNullable<InviteRecords["meeting"]>), project: project?.name ?? null, organiser: organiser ? { name: organiser.full_name || organiser.email, email: organiser.email } : null },
   };

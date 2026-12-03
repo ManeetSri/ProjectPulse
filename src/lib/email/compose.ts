@@ -20,7 +20,7 @@ export type EmailRecords = {
   suppressed: boolean;
   task?: { key: string; title: string; priority: string; status: string; due_date: string | null; project: string | null; deleted_at: string | null } | null;
   bug?: { key: string; title: string; severity: string; priority: string; status: string; project: string | null; deleted_at: string | null } | null;
-  meeting?: { title: string; starts_at: string; ends_at: string; status: string; project: string | null; organiser: string | null; deleted_at: string | null } | null;
+  meeting?: { title: string; description?: string; meeting_url?: string; starts_at: string; ends_at: string; status: string; project: string | null; organiser: string | null; deleted_at: string | null } | null;
   project?: { name: string; key: string; deleted_at: string | null } | null;
 };
 
@@ -86,7 +86,7 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   const meeting = r.meeting;
   if (!meeting || meeting.deleted_at) return { skip: "The meeting is no longer available" };
   if (meeting.status === "completed") return { skip: "The meeting has already taken place" };
-  const details = { ...shared, meeting: meeting.title, when: meetingWhen(meeting.starts_at, zone), duration: meetingLength(meeting.starts_at, meeting.ends_at), project: meeting.project, organiser: meeting.organiser };
+  const details = { ...shared, meeting: meeting.title, when: meetingWhen(meeting.starts_at, zone), duration: meetingLength(meeting.starts_at, meeting.ends_at), project: meeting.project, organiser: meeting.organiser, location: meeting.meeting_url || null, description: meeting.description };
   if (row.kind === "meeting_reminder") {
     if (meeting.status !== "scheduled" || Date.parse(meeting.starts_at) < Date.parse(row.created_at)) return { skip: "The reminder is out of date" };
     return done(t.meetingReminder(details));

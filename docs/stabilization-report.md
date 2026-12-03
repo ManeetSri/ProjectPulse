@@ -1,5 +1,7 @@
 # Stabilization, Gmail and Netlify report
 
+> Email has since moved from the Gmail API to Gmail SMTP: see the [SMTP report](smtp-email-report.md). Section 3 below records the earlier state.
+
 Date: 3 December 2026. Branch `projectpulse-initial-build`. Nothing in this pass was committed, pushed or deployed; the live database was only read; no record was deleted; no real email or push message was sent.
 
 ## Status

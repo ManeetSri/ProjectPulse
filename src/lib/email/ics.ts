@@ -1,5 +1,5 @@
 /** A calendar invitation (RFC 5545, sent per RFC 5546 and RFC 6047). Times are written in UTC. Pure. */
-import type { Calendar } from "./mime";
+export type Calendar = { method: "REQUEST" | "CANCEL"; content: string };
 
 export type Invite = {
   method: Calendar["method"];

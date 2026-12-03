@@ -8,7 +8,7 @@ Multi-workspace Agile project management: projects, sprints, tasks, bugs, meetin
 |---|---|
 | Database, authentication, file storage | Supabase (Postgres + Row Level Security) |
 | Hosting (Next.js) | Netlify (Vercel kept as a fallback) |
-| Transactional and sign-in email (optional) | Gmail API |
+| Transactional and sign-in email (optional) | Gmail SMTP (Nodemailer) |
 | Browser push notifications (optional) | Firebase Cloud Messaging |
 
 Firebase Cloud Storage is deliberately not used: it requires the paid Blaze plan. Files live in Supabase Storage.
@@ -131,7 +131,7 @@ Optional scheduled jobs: `supabase/optional/reminders_cron.sql` (reminders) and 
 
 ## 5. Email and push (optional)
 
-The Gmail API sends invitations, meeting invitations with calendar files, notification email and (through Supabase's Send Email hook) sign-up, reset and email-change messages. Firebase Cloud Messaging provides web push. Setup is in the [setup guide](docs/netlify-and-gmail-setup.md). Without them, invitations are shared as links and notifications appear in the app.
+Gmail SMTP, with an App Password, sends invitations, meeting invitations with calendar files, notification email and (through Supabase's Send Email hook) sign-up, reset and email-change messages. Firebase Cloud Messaging provides web push. Setup is in the [setup guide](docs/netlify-and-gmail-setup.md). Without them, invitations are shared as links and notifications appear in the app.
 
 ```bash
 npm run email:preview
@@ -214,7 +214,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 
 ## 11. Known limitations and pending integrations
 
-- **Email** needs the Gmail setup. Gmail reports bounces to the sender's inbox, so the app shows "accepted", not "delivered".
+- **Email** needs the Gmail SMTP setup. Bounces arrive in the sender's inbox, so the app shows "accepted", not "delivered".
 - **No Google Meet, Zoom or Teams integration**: paste a meeting link.
 - **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
 - **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.

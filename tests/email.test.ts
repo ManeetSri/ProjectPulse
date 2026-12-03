@@ -1,38 +1,45 @@
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { beforeEach, describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 import { appBaseUrl } from "../src/lib/app-url";
 import { authMessages, verifyHook } from "../src/lib/email/auth";
 import { composeEmail, type EmailRecords, type QueuedEmail } from "../src/lib/email/compose";
-import { readEmailConfig } from "../src/lib/email/config";
-import { addressProblem, forgetToken, sendWithGmail } from "../src/lib/email/gmail";
+import { readEmailConfig, type Env } from "../src/lib/email/config";
 import { calendarInvite, fold } from "../src/lib/email/ics";
 import { renderEmail, safeUrl, withLogo } from "../src/lib/email/layout";
 import { composeInvite, type InviteRecords, type InviteRow } from "../src/lib/email/meeting-invites";
-import { buildMessage, encodeWords } from "../src/lib/email/mime";
 import { runQueue } from "../src/lib/email/queue";
+import { addressProblem, closeConnection, explain, sendWithSmtp, verifySmtp } from "../src/lib/email/smtp";
 import * as templates from "../src/lib/email/templates";
+import { createLimiter } from "../src/lib/rate-limit";
 import { configurationProblems } from "../src/lib/startup-check";
+import { parts, startSmtp, type Behaviour } from "./helpers/smtp";
 
-const env = { GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "client-secret-value", GOOGLE_REFRESH_TOKEN: "refresh-token-value", GMAIL_SENDER_EMAIL: "team.pulse@gmail.com" };
-const config = readEmailConfig(env);
+const env = { SMTP_USER: "team.pulse@gmail.com", SMTP_PASS: "abcd efgh ijkl mnop", SMTP_FROM: "ProjectPulse <team.pulse@gmail.com>" };
 const mail = renderEmail({ subject: "S", preheader: "P", eyebrow: "E", title: "T", greeting: "Hi", paragraphs: [["Body"]], reason: "R" });
 
 describe("email configuration", () => {
-  test("is ready with OAuth settings and a sender, and says what a personal account means", () => {
-    assert.equal(config.state, "ready");
+  test("defaults to Gmail on port 587 with STARTTLS and accepts a grouped app password", () => {
+    const config = readEmailConfig(env);
+    assert.deepEqual([config.state, config.host, config.port, config.secure], ["ready", "smtp.gmail.com", 587, false]);
+    assert.equal(config.pass, "abcdefghijklmnop");
     assert.deepEqual(config.sender, { name: "ProjectPulse", email: "team.pulse@gmail.com" });
-    assert.match(config.warnings[0], /500 recipients/);
+    assert.match(config.warnings.join(" "), /500 recipients/);
+    assert.equal(readEmailConfig({ ...env, SMTP_FROM: "" }).sender.email, "team.pulse@gmail.com");
+    assert.equal(readEmailConfig({ ...env, SMTP_PORT: "465", SMTP_SECURE: "" }).secure, true);
   });
-  test("distinguishes switched off, missing and invalid, without printing secrets", () => {
-    assert.equal(readEmailConfig({ ...env, EMAIL_ENABLED: "false" }).state, "off");
+  test("reports missing and unusable settings without repeating any secret", () => {
     assert.equal(readEmailConfig({}).state, "missing");
+    assert.equal(readEmailConfig({ ...env, EMAIL_ENABLED: "false" }).state, "off");
     const empty = readEmailConfig({ EMAIL_ENABLED: "true" });
     assert.deepEqual([empty.state, empty.ready], ["invalid", false]);
-    assert.match(empty.problems.join(" "), /GOOGLE_CLIENT_ID.*GOOGLE_REFRESH_TOKEN.*GMAIL_SENDER_EMAIL/);
-    const wrong = readEmailConfig({ ...env, EMAIL_PROVIDER: "brevo", GMAIL_SENDER_EMAIL: "x@my-app.netlify.app" });
-    assert.equal(wrong.problems.length, 2);
-    assert.ok(!wrong.problems.join(" ").includes(env.GOOGLE_CLIENT_SECRET));
+    assert.match(empty.problems.join(" "), /SMTP_USER.*SMTP_PASS.*SMTP_FROM/);
+    const wrong = readEmailConfig({ ...env, SMTP_PASS: "My-Real-Password1!", SMTP_PORT: "587", SMTP_SECURE: "true", SMTP_FROM: "x@my-app.netlify.app" });
+    assert.match(wrong.problems.join(" "), /STARTTLS/);
+    assert.match(wrong.problems.join(" "), /App Password/);
+    assert.match(wrong.problems.join(" "), /SMTP_FROM/);
+    assert.ok(!wrong.problems.join(" ").includes("My-Real"));
+    assert.match(readEmailConfig({ ...env, SMTP_FROM: "boss@company.com" }).warnings.join(" "), /Gmail replaces it/);
   });
   test("startup report names missing variables only", () => {
     assert.deepEqual(configurationProblems({}), []);
@@ -40,7 +47,7 @@ describe("email configuration", () => {
     assert.match(report, /SUPABASE_SECRET_KEY/);
     assert.match(report, /APP_BASE_URL/);
     assert.match(report, /CRON_SECRET/);
-    assert.ok(!report.includes("token-value") && !report.includes("secret-value"));
+    assert.ok(!report.includes("abcd"));
   });
   test("links use configured addresses before the request", () => {
     assert.equal(appBaseUrl({ APP_BASE_URL: "https://pp.netlify.app/" }, "https://evil.test"), "https://pp.netlify.app");
@@ -51,100 +58,101 @@ describe("email configuration", () => {
   });
 });
 
-const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const token = () => reply(200, { access_token: "at-1", expires_in: 3600 });
-const recorder = (...replies: (Response | Error)[]) => {
-  const calls: { url: string; init: RequestInit }[] = [];
-  const fetchImpl = (async (url: string, init: RequestInit) => {
-    calls.push({ url, init });
-    const next = replies[Math.min(calls.length, replies.length) - 1];
-    if (next instanceof Error) throw next;
-    return next.clone();
-  }) as unknown as typeof fetch;
-  return { calls, options: { key: "k/1", fetchImpl, sleep: async () => {} } };
+const noWait = { sleep: async () => {} };
+let running: Awaited<ReturnType<typeof startSmtp>> | null = null;
+const server = async (behaviour: Behaviour = {}, change: Env = {}) => {
+  running = await startSmtp(behaviour);
+  return { smtp: running, config: readEmailConfig({ ...running.env, ...change }) };
 };
-const sentMessage = (init: RequestInit) => Buffer.from(JSON.parse(init.body as string).raw, "base64url").toString();
 
-describe("Gmail sender", () => {
-  beforeEach(forgetToken);
-  test("refreshes a token, sends the message and reuses the token", async () => {
-    const r = recorder(token(), reply(200, { id: "m-1" }), reply(200, { id: "m-2" }));
-    assert.deepEqual(await sendWithGmail(config, "dana@gmail.com", mail, { ...r.options, toName: "Dana\r\nBcc: x@y.z" }), { ok: true, id: "m-1", attempts: 1 });
-    await sendWithGmail(config, "dana@gmail.com", mail, r.options);
-    assert.deepEqual(r.calls.map((c) => c.url), ["https://oauth2.googleapis.com/token", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"]);
-    assert.match(r.calls[0].init.body as string, /grant_type=refresh_token/);
-    assert.equal((r.calls[1].init.headers as Record<string, string>).authorization, "Bearer at-1");
-    const raw = sentMessage(r.calls[1].init);
-    assert.match(raw, /^From: "ProjectPulse" <team\.pulse@gmail\.com>\r\n/);
-    assert.ok(!/\r\nBcc:/i.test(raw), "a name must not start a new header");
+describe("sending over SMTP", () => {
+  afterEach(async () => { closeConnection(); await running?.close(); running = null; });
+
+  test("verifies the connection and sign-in without sending", async () => {
+    const { smtp, config } = await server();
+    assert.deepEqual(await verifySmtp(config), { ok: true });
+    assert.equal(smtp.messages.length, 0);
   });
-  test("a revoked grant asks for authorisation again and sends nothing", async () => {
-    const r = recorder(reply(400, { error: "invalid_grant" }));
-    const result = await sendWithGmail(config, "dana@gmail.com", mail, r.options);
-    assert.ok(!result.ok && !result.retryable);
-    assert.match(result.error, /email:auth/);
-    assert.equal(r.calls.length, 1);
+  test("sends text and HTML from the configured sender only, over one reused connection", async () => {
+    const { smtp, config } = await server();
+    const first = await sendWithSmtp(config, "dana@gmail.com", { ...mail, subject: "Réunion\r\nBcc: x@y.z" }, { key: "invitation/1", toName: "Dana\r\nBcc: x@y.z" });
+    assert.ok(first.ok);
+    await sendWithSmtp(config, "sam@gmail.com", mail, { key: "invitation/2" });
+    assert.deepEqual(smtp.messages.map((m) => [m.from, m.to]), [["sender@gmail.com", ["dana@gmail.com"]], ["sender@gmail.com", ["sam@gmail.com"]]]);
+    assert.equal(smtp.connections(), 1);
+    const [top, ...rest] = parts(smtp.messages[0].raw);
+    assert.match(top.head, /^From: ProjectPulse <sender@gmail\.com>/m);
+    assert.match(top.head, /^Message-ID: <invitation\.1@gmail\.com>/m);
+    assert.match(top.head, /^Subject: =\?UTF-8\?/m);
+    assert.ok(!/^Bcc:/im.test(top.head), "a name or subject must not start a new header");
+    assert.ok(rest.some((p) => /text\/plain/.test(p.head) && p.body.includes("Body")));
+    assert.ok(rest.some((p) => /text\/html/.test(p.head) && p.body.includes("ProjectPulse")));
   });
-  test("an expired access token is renewed once", async () => {
-    const r = recorder(token(), reply(401, {}), token(), reply(200, { id: "m-3" }));
-    assert.equal((await sendWithGmail(config, "dana@gmail.com", mail, r.options)).ok, true);
-    assert.equal(r.calls.length, 4);
+  test("a calendar invitation travels as a calendar part and an invite.ics file", async () => {
+    const { smtp, config } = await server();
+    const calendar = calendarInvite(invite);
+    assert.ok((await sendWithSmtp(config, "dana@gmail.com", mail, { key: "m", calendar })).ok);
+    const all = parts(smtp.messages[0].raw);
+    const inline = all.find((p) => /Content-Type: text\/calendar/i.test(p.head) && /method=REQUEST/i.test(p.head))!;
+    const file = all.find((p) => /filename="?invite\.ics/i.test(p.head))!;
+    for (const part of [inline, file]) assert.equal(part.body.replace(/\r\n/g, "\n").trim(), calendar.content.replace(/\r\n/g, "\n").trim());
   });
-  test("rate limits and server faults are retried; the daily limit waits", async () => {
-    const busy = recorder(token(), reply(429, {}), reply(503, {}), reply(200, { id: "m" }));
-    assert.equal((await sendWithGmail(config, "dana@gmail.com", mail, busy.options)).ok, true);
-    forgetToken();
-    const daily = recorder(token(), reply(403, { error: { errors: [{ reason: "dailyLimitExceeded" }] } }));
-    const result = await sendWithGmail(config, "dana@gmail.com", mail, daily.options);
-    assert.ok(!result.ok && result.retryable && result.code === "daily_limit");
-    assert.equal(daily.calls.length, 2);
+  test("a refused sign-in is reported once, without the server's words", async () => {
+    const { smtp, config } = await server({ password: "something-else" });
+    const result = await sendWithSmtp(config, "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.ok(!result.ok && result.code === "auth" && !result.retryable && result.attempts === 1);
+    assert.ok(!/secret\.account|535|abcdabcd/.test(result.error));
+    const checked = await verifySmtp(config);
+    assert.ok(!checked.ok && checked.code === "auth");
+    assert.equal(smtp.messages.length, 0);
   });
-  test("never repeats a send that may have gone out, and hides addresses in refusals", async () => {
-    const lost = recorder(token(), new Error("socket hang up"));
-    const unknown = await sendWithGmail(config, "dana@gmail.com", mail, lost.options);
-    assert.ok(!unknown.ok && unknown.unconfirmed && !unknown.retryable);
-    assert.equal(lost.calls.length, 2);
-    forgetToken();
-    const offline = recorder(token(), Object.assign(new Error("fetch failed"), { cause: { code: "ENOTFOUND" } }), reply(200, { id: "m" }));
-    assert.equal((await sendWithGmail(config, "dana@gmail.com", mail, offline.options)).ok, true);
-    forgetToken();
-    const refused = await sendWithGmail(config, "dana@gmail.com", mail, recorder(token(), reply(400, { error: { message: "bad john@secret.com", errors: [{ reason: "invalidArgument" }] } })).options);
-    assert.ok(!refused.ok && !refused.error.includes("john@secret.com"));
+  test("temporary refusals are retried; the daily limit and bad recipients are not", async () => {
+    const busy = await server({ data: ["451 4.3.0 try again"] });
+    const ok = await sendWithSmtp(busy.config, "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.deepEqual([ok.ok, ok.attempts, busy.smtp.messages.length], [true, 2, 2]);
+    closeConnection(); await busy.smtp.close();
+    const spent = await server({ data: ["550 5.4.5 Daily user sending limit exceeded."] });
+    const limit = await sendWithSmtp(spent.config, "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.ok(!limit.ok && limit.code === "daily_limit" && limit.retryable && limit.attempts === 1);
+    closeConnection(); await spent.smtp.close();
+    const nobody = await server({ rcpt: ["550 5.1.1 no such user here"] });
+    const refused = await sendWithSmtp(nobody.config, "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.ok(!refused.ok && refused.code === "recipient" && !refused.retryable);
   });
-  test("keeps unusable addresses and unconfigured sends away from Google", async () => {
-    for (const address of ["nope", "a@demo.projectpulse.test", "a@example.com", "a b@x.com"]) {
+  test("a message that may have gone out is never repeated, by the app or the library", async () => {
+    const { smtp, config } = await server({ dropAfterData: true });
+    const result = await sendWithSmtp(config, "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.ok(!result.ok && result.unconfirmed && !result.retryable);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal(smtp.messages.length, 1);
+  });
+  test("an unreachable server is safe to try again", async () => {
+    const gone = await startSmtp();
+    await gone.close();
+    const result = await sendWithSmtp(readEmailConfig(gone.env), "dana@gmail.com", mail, { key: "k", ...noWait });
+    assert.ok(!result.ok && result.code === "network" && result.retryable && result.attempts === 3);
+    assert.equal(explain(Object.assign(new Error("x"), { code: "ETIMEDOUT", timeoutType: "SOCKET_TIMEOUT" })).unconfirmed, true);
+    assert.equal(explain(Object.assign(new Error("x"), { code: "ETIMEDOUT", timeoutType: "GREETING_TIMEOUT" })).retryable, true);
+  });
+  test("missing settings and unusable addresses never open a connection", async () => {
+    const { smtp, config } = await server();
+    for (const address of ["nope", "a@demo.projectpulse.test", "a@example.com", "a b@x.com", "a@x.com,b@y.com"]) {
       assert.ok(addressProblem(address), address);
-      const r = recorder(token());
-      assert.equal((await sendWithGmail(config, address, mail, r.options)).ok, false);
-      assert.equal(r.calls.length, 0);
+      assert.equal((await sendWithSmtp(config, address, mail, { key: "k" })).ok, false);
     }
-    const r = recorder(token());
-    const off = await sendWithGmail(readEmailConfig({}), "dana@gmail.com", mail, r.options);
-    assert.ok(!off.ok && off.code === "not_configured" && r.calls.length === 0);
+    const off = await sendWithSmtp(readEmailConfig({ SMTP_HOST: "127.0.0.1" }), "dana@gmail.com", mail, { key: "k" });
+    assert.ok(!off.ok && off.code === "not_configured");
+    assert.equal(smtp.connections(), 0);
+  });
+  test("repeated requests are slowed", () => {
+    const allow = createLimiter(2, 1000);
+    assert.deepEqual([allow("a", 0), allow("a", 10), allow("a", 20), allow("b", 20), allow("a", 1001)], [true, true, false, true, true]);
   });
 });
 
-const decoded = (message: string) => message.split(/\r\n--/).map((part) => {
-  const at = part.indexOf("\r\n\r\n");
-  return /base64/.test(part.slice(0, at)) ? { head: part.slice(0, at), body: Buffer.from(part.slice(at + 4).replace(/\r\n/g, ""), "base64").toString() } : { head: part, body: "" };
-});
 const invite = { method: "REQUEST" as const, uid: "meeting-1@projectpulse", sequence: 2, start: "2031-01-02T10:00:00Z", end: "2031-01-02T10:45:00Z", title: "Review; plan, build", description: "Line one\nLine two " + "é".repeat(80), location: "https://meet.example.com/x", organizer: { name: 'Olivia "O"', email: "olivia@gmail.com" }, sentBy: "team.pulse@gmail.com", attendee: { name: "Dana", email: "dana@gmail.com" }, now: new Date("2031-01-01T00:00:00Z") };
 
-describe("messages and calendar files", () => {
-  test("a message carries plain text, HTML, the calendar and an attachment", () => {
-    const calendar = calendarInvite(invite);
-    const message = buildMessage({ from: config.sender, to: { email: "dana@gmail.com", name: "Dánä" }, mail: { ...mail, subject: "Réunion " + "ü".repeat(60) }, calendar, id: "meeting.1", boundary: "b", date: new Date("2031-01-01T00:00:00Z") });
-    assert.ok(message.split("\r\n").every((line) => line.length <= 200));
-    assert.match(message, /Subject: =\?UTF-8\?B\?/);
-    assert.match(message, /Message-ID: <meeting\.1@gmail\.com>/);
-    const parts = decoded(message);
-    assert.ok(parts.some((p) => /text\/plain/.test(p.head) && p.body.includes("Body")));
-    assert.ok(parts.some((p) => /text\/calendar; charset="UTF-8"; method=REQUEST/.test(p.head) && p.body === calendar.content));
-    assert.ok(parts.some((p) => /filename="invite\.ics"/.test(p.head)));
-    assert.equal(encodeWords("plain"), "plain");
-    const words = encodeWords("ü".repeat(100)).split("\r\n ");
-    assert.equal(words.map((w) => Buffer.from(w.slice(10, -2), "base64").toString()).join(""), "ü".repeat(100));
-  });
+describe("calendar files", () => {
   test("the invitation follows the calendar rules", () => {
     const { content } = calendarInvite(invite);
     const unfolded = content.replace(/\r\n /g, "");
@@ -162,7 +170,7 @@ describe("messages and calendar files", () => {
 const inviteRow: InviteRow = { meeting_id: "m1", workspace_id: "w1", user_id: "u1", method: "REQUEST", revision: 0, sequence: 0, attempts: 1, ever_sent: false };
 const inviteRecords: InviteRecords = {
   baseUrl: "https://pp.netlify.app", sender: "team.pulse@gmail.com", recipient: { email: "dana@gmail.com", full_name: "Dana", timezone: "Asia/Kolkata" },
-  workspace: { name: "Acme", deleted_at: null }, member: true, participant: true, wanted: true, suppressed: false,
+  workspace: { name: "Acme", deleted_at: null }, attendees: ["Dana", "Sam Developer"], member: true, participant: true, wanted: true, suppressed: false,
   meeting: { title: "Sync", description: "Weekly", agenda: "Roadmap", meeting_url: "https://meet.google.com/abc", starts_at: "2031-01-02T10:00:00Z", ends_at: "2031-01-02T10:45:00Z", status: "scheduled", deleted_at: null, project: "Web", organiser: { name: "Olivia", email: "olivia@gmail.com" } },
 };
 
@@ -171,7 +179,7 @@ describe("meeting invitations", () => {
   test("an invitation has the details, the reader's time zone and a matching calendar file", () => {
     const out = compose({});
     assert.ok("mail" in out);
-    for (const wanted of [/Sync/, /15:30 \(Asia\/Kolkata\)/, /45 minutes/, /Web/, /Olivia/, /Weekly/, /Roadmap/, /meet\.google\.com\/abc/, /\/w\/w1\/meetings\/m1/]) assert.match(out.mail.text, wanted);
+    for (const wanted of [/Sync/, /15:30 \(Asia\/Kolkata\)/, /45 minutes/, /Web/, /Olivia \(olivia@gmail\.com\)/, /Participants: Dana, Sam Developer/, /Weekly/, /Roadmap/, /meet\.google\.com\/abc/, /\/w\/w1\/meetings\/m1/]) assert.match(out.mail.text, wanted);
     assert.equal(out.change, "invited");
     assert.equal(out.calendar.method, "REQUEST");
   });
@@ -335,6 +343,12 @@ describe("deciding what to send", () => {
     assert.match(skip({ ...row("meeting_reminder", "meetings"), created_at: "2031-03-01T00:00:00Z" }, {}), /out of date/);
     assert.match(skip({ ...row("member_removed"), data: { workspace: "Acme" } }, {}), /restored/);
   });
+  test("being added to a project names the project", () => {
+    const out = composeEmail(row("project_assigned", "projects"), { ...records, project: { name: "Storefront", key: "SHOP", deleted_at: null } });
+    assert.ok("mail" in out);
+    assert.match(out.mail.text, /added to the project Storefront/);
+    assert.match(out.mail.text, new RegExp(`/projects/${recordId}`));
+  });
   test("meeting invitations are not also sent as notification email", () => {
     assert.match(skip(row("meeting_invite", "meetings"), {}), /invitation list/);
   });
@@ -379,7 +393,7 @@ describe("the delivery queue", () => {
     assert.deepEqual([summary.accepted, update.status, update.provider_id, sent], [1, "accepted", "m-1", ["outbox/r1"]]);
   });
   test("temporary failures go back in the queue and stop after five attempts", async () => {
-    const temporary = { ok: false as const, code: "network", error: "Google could not be reached", retryable: true, attempts: 3 };
+    const temporary = { ok: false as const, code: "network", error: "The mail server could not be reached", retryable: true, attempts: 3 };
     const early = await run(1, temporary);
     assert.deepEqual([early.summary.retried, early.update.status], [1, "queued"]);
     assert.ok(Date.parse(early.update.next_attempt_at as string) > Date.now());
