@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.vercel/
+.email-preview/
+.env
+.env.*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+supabase/.temp/
+supabase/.branches/
+supabase/all.sql
+supabase/upgrade.sql
+*.log
