@@ -4,7 +4,7 @@ import { isConfigured, SUPABASE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 import { serverRealtime } from "@/lib/supabase/node-realtime";
 
 // The sign-in email hook and the scheduled route carry their own secrets instead of a session.
-const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup", "/api/auth", "/api/cron"];
+const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup", "/privacy", "/terms", "/api/auth", "/api/cron"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to the login page. */
 export async function proxy(request: NextRequest) {

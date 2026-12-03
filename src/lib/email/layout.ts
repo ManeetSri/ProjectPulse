@@ -76,6 +76,21 @@ const MOBILE_RULES = `
 const badge = (label: string, tone: Tone) =>
   `<span class="pp-tone-${tone}" style="display:inline-block;padding:3px 9px;border-radius:999px;background:${TONES[tone].light[0]};color:${TONES[tone].light[1]};font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:1.5">${e(label)}</span>`;
 
+/** Shown where no public address for the logo is known, such as on a developer's own computer. */
+const LETTER_MARK = `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="pp-accent" align="center" valign="middle" width="30" height="30" bgcolor="${LIGHT.accent}" style="width:30px;height:30px;border-radius:7px;background:${LIGHT.accent};color:${LIGHT.accentFg};font-size:16px;font-weight:700;line-height:30px">P</td></tr></table>`;
+
+/**
+ * Puts the logo in a message's header. Mail clients fetch images over the internet, so this only
+ * happens for a public https address (or Supabase's own site variable). The name stays as text,
+ * so the message reads correctly when images are blocked.
+ */
+export function withLogo(mail: RenderedEmail, baseUrl: string): RenderedEmail {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  if (base !== "{{ .SiteURL }}" && (!/^https:\/\/[^\s"'<>]+$/.test(base) || /^https:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(base))) return mail;
+  const image = `<img src="${escapeHtml(base)}/icons/logo.png" width="30" height="30" alt="" style="display:block;width:30px;height:30px;border:0">`;
+  return { ...mail, html: mail.html.replace(LETTER_MARK, () => image) };
+}
+
 function detailRows(details: Detail[]) {
   return details.map((d, i) => {
     const border = i === details.length - 1 ? "" : `border-bottom:1px solid ${LIGHT.line};`;
@@ -120,7 +135,7 @@ table{border-collapse:separate;border-spacing:0}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;margin:0 auto;table-layout:fixed">
 <tr><td style="padding:0 2px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="30" valign="middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="pp-accent" align="center" valign="middle" width="30" height="30" bgcolor="${LIGHT.accent}" style="width:30px;height:30px;border-radius:7px;background:${LIGHT.accent};color:${LIGHT.accentFg};font-size:16px;font-weight:700;line-height:30px">P</td></tr></table></td>
+<td width="30" valign="middle">${LETTER_MARK}</td>
 <td class="pp-text" valign="middle" style="padding-left:10px;font-size:15px;font-weight:600;letter-spacing:-.01em;color:${LIGHT.text}">ProjectPulse</td>
 <td class="pp-faint pp-head-label" valign="middle" align="right" style="font-size:12px;color:${LIGHT.faint}">Project and issue tracking</td>
 </tr></table>

@@ -1,7 +1,8 @@
 "use client";
-import { Keyboard, KeyRound, LayoutGrid, LogOut, UserRound } from "lucide-react";
+import { Keyboard, KeyRound, LayoutGrid, LogOut, ScrollText, ShieldCheck, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { LEGAL_PAGES } from "@/lib/legal";
 import { signOut } from "@/lib/sign-out";
 import { Modal } from "../feedback";
 import { MenuList, Popover } from "../menu";
@@ -30,6 +31,7 @@ export function UserMenu({ trigger, triggerClass, align = "end", onNavigate }: {
               { label: "Password & security", icon: KeyRound, href: `${base}/settings?tab=security` },
               { label: "All workspaces", icon: LayoutGrid, href: "/workspaces" },
               { label: "Keyboard shortcuts", icon: Keyboard, onSelect: () => setHelp(true) },
+              ...LEGAL_PAGES.map((p) => ({ label: p.label, icon: p.href === "/privacy" ? ShieldCheck : ScrollText, href: p.href })),
             ]} />
             <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2"><span className="text-xs text-muted">Theme</span><ThemeSegmented /></div>
             <div className="border-t border-line"><MenuList close={close} items={[{ label: "Sign out", icon: LogOut, onSelect: () => void leave() }]} /></div>

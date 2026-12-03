@@ -72,7 +72,7 @@ Vercel stays configured (`vercel.json`). It also deploys from `main`, so a push 
 ### Google Cloud, once
 
 1. <https://console.cloud.google.com> → create a project → **APIs & Services → Library** → enable **Gmail API**.
-2. **Google Auth Platform**: fill in branding; audience **External**.
+2. **Google Auth Platform**: fill in branding; audience **External**. The app serves public pages at `/privacy` and `/terms` for the privacy policy and terms of service links; fill in `src/lib/legal.ts` first.
 3. Set the publishing status to **In production**. While it is **Testing**, Google expires the refresh token after 7 days and email stops.
 4. **Clients → Create client → Desktop app.** Put the ID and secret in `.env.local` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and set `GMAIL_SENDER_EMAIL` to the account that will send.
 
