@@ -35,10 +35,10 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   const f = flow(projectId);
 
   const form: Field[] = [
-    { name: "project_id", label: "Project", type: "select", disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
-    { name: "title", label: "Title", disabled: lock("title") },
+    { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
+    { name: "title", label: "Title", required: true, placeholder: "What needs to be done?", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
-    { name: "status", label: "Status", type: "select", half: true, options: f.taskStatuses, disabled: lock("status") },
+    { name: "status", label: "Status", section: "Workflow", type: "select", half: true, options: f.taskStatuses, disabled: lock("status") },
     { name: "priority", label: "Priority", type: "select", half: true, options: f.taskPriorities, disabled: lock("priority") },
     { name: "assignee_id", label: "Assignee", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
     {
@@ -47,11 +47,11 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
         .filter((s) => s.project_id === projectId && (s.status !== "completed" || s.id === task?.sprint_id))
         .map((s) => ({ value: s.id, label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
     },
-    { name: "start_date", label: "Start date", type: "date", half: true, disabled: lock("start_date") },
-    { name: "due_date", label: "Deadline", type: "date", half: true, disabled: lock("due_date") },
+    { name: "start_date", label: "Start date", section: "Schedule and effort", type: "date", half: true, disabled: lock("start_date") },
+    { name: "due_date", label: "Due date", type: "date", half: true, disabled: lock("due_date") },
     { name: "estimate_hours", label: "Estimated effort (hours)", type: "number", half: true, disabled: lock("estimate_hours") },
     { name: "actual_hours", label: "Actual effort (hours)", type: "number", half: true, disabled: lock("actual_hours") },
-    { name: "labels", label: "Labels", placeholder: "comma, separated", disabled: lock("labels") },
+    { name: "labels", label: "Labels", section: "Details", placeholder: "comma, separated", disabled: lock("labels") },
     { name: "client_visible", label: "Visible to clients on this project (title, status, priority and deadline only)", type: "checkbox", disabled: !manages },
   ];
 
@@ -66,7 +66,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
 
   return (
     <Modal title={task ? `Edit ${task.key}` : "New task"} onClose={onClose} wide>
-      {sprints === null ? <p className="text-sm text-muted">Loading…</p> : (
+      {sprints === null ? <div className="space-y-3" role="status" aria-label="Loading"><div className="skeleton h-8" /><div className="skeleton h-24" /><div className="skeleton h-8" /></div> : (
         <Form fields={form} schema={taskSchema} defaults={initial} submitLabel={task ? "Save changes" : "Create task"} onCancel={onClose}
           onValues={(v) => setProjectId(v.project_id)}
           onSubmit={async (v) => {

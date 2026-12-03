@@ -125,3 +125,9 @@ export function workflow(workspace?: WorkflowSettings | null, project?: Workflow
 
 export const optionOf = (options: Option[], value: string): Option =>
   options.find((o) => o.value === value) ?? { value, label: value, tone: "neutral" };
+
+/** List scopes shared by pages and their client views (server pages cannot read values from client modules). */
+export const TASK_SCOPES = [
+  ["all", "All"], ["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"], ["backlog", "Backlog"],
+] as const;
+export const BUG_SCOPES = [["open", "Open"], ["verify", "Ready for QA"], ["mine", "Assigned to me"], ["reported", "Reported by me"], ["resolved", "Resolved"], ["all", "All"]] as const;

@@ -16,7 +16,7 @@ export const timeZones = () => {
   return ["UTC", "Asia/Kolkata", ...all.filter((z) => z !== "UTC" && z !== "Asia/Kolkata")].map((z) => ({ value: z, label: z }));
 };
 
-export function MeetingDialog({ meeting, participantIds, projectId, onClose }: { meeting?: Meeting; participantIds?: string[]; projectId?: string; onClose: () => void }) {
+export function MeetingDialog({ meeting, participantIds, projectId, date, onClose }: { meeting?: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
   const { ws } = useLookups();
   const { run } = useRun();
   const router = useRouter();
@@ -27,15 +27,15 @@ export function MeetingDialog({ meeting, participantIds, projectId, onClose }: {
     ? [...projects, ...ws.projects.filter((p) => p.id === meeting.project_id)] : projects;
 
   const fields: Field[] = [
-    { name: "title", label: "Title" },
+    { name: "title", label: "Title", required: true },
     { name: "meeting_type", label: "Meeting type", type: "select", half: true, options: MEETING_TYPES },
     { name: "project_id", label: "Project", type: "select", half: true, options: [...(wide || meeting ? [{ value: "", label: "Whole workspace" }] : []), ...editableProjects.map((p) => ({ value: p.id, label: p.name }))] },
-    { name: "date", label: "Date", type: "date", half: true },
+    { name: "date", label: "Date", section: "When", type: "date", half: true, required: true },
     { name: "timezone", label: "Time zone", type: "select", half: true, options: timeZones() },
-    { name: "start_time", label: "Start time", type: "time", half: true },
-    { name: "end_time", label: "End time", type: "time", half: true },
+    { name: "start_time", label: "Start time", type: "time", half: true, required: true },
+    { name: "end_time", label: "End time", type: "time", half: true, required: true },
     {
-      name: "participants", label: "Participants (you are always included)", type: "checklist",
+      name: "participants", label: "Participants (you are always included)", section: "People and details", type: "checklist",
       options: (v) => {
         const project = ws.projects.find((p) => p.id === v.project_id);
         return choices(ws.members.filter((m) => m.user_id !== (meeting?.organizer_id ?? ws.userId) && (!project || canOpen(project, m))));
@@ -51,7 +51,7 @@ export function MeetingDialog({ meeting, participantIds, projectId, onClose }: {
     title: meeting?.title ?? "", meeting_type: meeting?.meeting_type ?? "general",
     project_id: meeting?.project_id ?? projectId ?? (can(ws, "project.access_all") ? "" : projects[0]?.id ?? ""),
     description: meeting?.description ?? "",
-    date: meeting ? dateKey(meeting.starts_at, zone) : addDays(todayIn(zone), 1),
+    date: meeting ? dateKey(meeting.starts_at, zone) : date ?? addDays(todayIn(zone), 1),
     start_time: meeting ? fmtTime(meeting.starts_at, zone) : "10:00",
     end_time: meeting ? fmtTime(meeting.ends_at, zone) : "10:30",
     timezone: zone, meeting_url: meeting?.meeting_url ?? "", agenda: meeting?.agenda ?? "",
@@ -84,8 +84,8 @@ export function MeetingDialog({ meeting, participantIds, projectId, onClose }: {
   );
 }
 
-export function NewMeetingButton({ projectId, label = "Schedule meeting", small }: { projectId?: string; label?: string; small?: boolean }) {
+export function NewMeetingButton({ projectId, date, label = "Schedule meeting", small }: { projectId?: string; date?: string; label?: string; small?: boolean }) {
   const { ws } = useLookups();
   if (!canScheduleMeeting(ws, projectId)) return null;
-  return <DialogButton variant="primary" small={small} label={<><CalendarPlus size={15} />{label}</>} dialog={(close) => <MeetingDialog projectId={projectId} onClose={close} />} />;
+  return <DialogButton variant="primary" small={small} label={<><CalendarPlus size={15} />{label}</>} dialog={(close) => <MeetingDialog projectId={projectId} date={date} onClose={close} />} />;
 }

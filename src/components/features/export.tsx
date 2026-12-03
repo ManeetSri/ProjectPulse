@@ -1,5 +1,5 @@
 "use client";
-import { Download } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EXPORT_CATEGORIES } from "@/lib/constants";
@@ -10,7 +10,7 @@ import { Badge, Button, buttonClass, Card, Empty } from "../ui";
 import { must, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
 
-const box = "size-4 accent-[var(--accent)]";
+const box = "check";
 
 export function ExportView({ jobs }: { jobs: ExportJob[] }) {
   const { ws, nameOf } = useLookups();
@@ -49,13 +49,13 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Card title="New export">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <Card title="New export" description="Files contain only what your permissions allow.">
         <fieldset className="mb-4">
           <legend className="mb-1.5 text-xs font-medium text-muted">Format</legend>
           <div className="flex flex-wrap gap-2">
             {([["zip", "ZIP (JSON + CSV + files)"], ["json", "JSON"], ["csv", "CSV (zipped, one per table)"]] as const).map(([value, label]) => (
-              <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${format === value ? "border-accent bg-accent-soft" : "border-line"}`}>
+              <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] ${format === value ? "border-accent bg-accent-soft" : "border-line-strong hover:bg-hover"}`}>
                 <input type="radio" name="format" className={box} checked={format === value} onChange={() => setFormat(value)} />{label}
               </label>
             ))}
@@ -63,11 +63,11 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
         </fieldset>
         <fieldset className="mb-4">
           <legend className="mb-1.5 text-xs font-medium text-muted">Scope</legend>
-          <label className="mr-4 inline-flex items-center gap-2 text-sm"><input type="radio" name="scope" className={box} checked={scope === "all"} onChange={() => setScope("all")} />Whole workspace</label>
-          <label className="inline-flex items-center gap-2 text-sm"><input type="radio" name="scope" className={box} checked={scope === "some"} onChange={() => setScope("some")} />Selected projects</label>
+          <label className="mr-4 inline-flex items-center gap-2 text-[13px]"><input type="radio" name="scope" className={box} checked={scope === "all"} onChange={() => setScope("all")} />Whole workspace</label>
+          <label className="inline-flex items-center gap-2 text-[13px]"><input type="radio" name="scope" className={box} checked={scope === "some"} onChange={() => setScope("some")} />Selected projects</label>
           {scope === "some" && (
             <div className="mt-2 max-h-40 overflow-y-auto rounded-lg border border-line p-1">
-              {ws.projects.map((p) => <label key={p.id} className="flex items-center gap-2 px-2 py-1 text-sm"><input type="checkbox" className={box} checked={projects.includes(p.id)} onChange={(e) => setProjects(toggle(projects, p.id, e.target.checked))} />{p.name}</label>)}
+              {ws.projects.map((p) => <label key={p.id} className="flex items-center gap-2 px-2 py-1 text-[13px]"><input type="checkbox" className={box} checked={projects.includes(p.id)} onChange={(e) => setProjects(toggle(projects, p.id, e.target.checked))} />{p.name}</label>)}
             </div>
           )}
         </fieldset>
@@ -76,28 +76,29 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
             <button type="button" className="text-accent-text hover:underline" onClick={() => setCategories(categories.length === EXPORT_CATEGORIES.length ? [] : EXPORT_CATEGORIES.map((c) => c.value))}>{categories.length === EXPORT_CATEGORIES.length ? "Clear all" : "Select all"}</button>
           </legend>
           <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-            {EXPORT_CATEGORIES.map((c) => <label key={c.value} className="flex items-center gap-2 text-sm"><input type="checkbox" className={box} checked={categories.includes(c.value)} onChange={(e) => setCategories(toggle(categories, c.value, e.target.checked))} />{c.label}</label>)}
+            {EXPORT_CATEGORIES.map((c) => <label key={c.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} checked={categories.includes(c.value)} onChange={(e) => setCategories(toggle(categories, c.value, e.target.checked))} />{c.label}</label>)}
           </div>
         </fieldset>
         <div className="space-y-1.5 border-t border-line pt-3">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className={box} disabled={format !== "zip"} checked={format === "zip" && flags.include_attachments} onChange={(e) => setFlags({ ...flags, include_attachments: e.target.checked })} />Include attachment files (ZIP only, up to 40 MB)</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className={box} checked={flags.include_archived} onChange={(e) => setFlags({ ...flags, include_archived: e.target.checked })} />Include archived projects</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className={box} checked={flags.include_deleted} onChange={(e) => setFlags({ ...flags, include_deleted: e.target.checked })} />Include deleted records (in trash) and removed members</label>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} disabled={format !== "zip"} checked={format === "zip" && flags.include_attachments} onChange={(e) => setFlags({ ...flags, include_attachments: e.target.checked })} />Include attachment files (ZIP only, up to 40 MB)</label>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} checked={flags.include_archived} onChange={(e) => setFlags({ ...flags, include_archived: e.target.checked })} />Include archived projects</label>
+          <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={box} checked={flags.include_deleted} onChange={(e) => setFlags({ ...flags, include_deleted: e.target.checked })} />Include deleted records (in trash) and removed members</label>
         </div>
         <div className="mt-4 text-right"><Button variant="primary" disabled={busy || pending || invalid} onClick={() => void generate()}>{pending ? "An export is running…" : "Generate export"}</Button></div>
       </Card>
-      <Card title="Recent exports" flush>
-        {jobs.length === 0 ? <Empty title="No exports yet" /> : (
+      <Card title="Export history" flush>
+        {jobs.length === 0 ? <Empty icon={Download} title="No exports yet" hint="Generated files appear here for 24 hours." /> : (
           <ul className="divide-y divide-line">
             {jobs.map((j) => (
-              <li key={j.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
+              <li key={j.id} className="flex flex-wrap items-center gap-3 px-4 py-3 text-[13px]">
                 <div className="min-w-40 flex-1">
                   <p className="font-medium uppercase">{j.format}{j.options.project_ids.length ? ` · ${j.options.project_ids.length} project(s)` : " · whole workspace"}</p>
                   <p className="text-xs text-muted">{fmtDateTime(j.created_at, ws.profile.timezone)} · {nameOf(j.requested_by) ?? "—"}{j.file_size ? ` · ${fmtBytes(j.file_size)}` : ""}{j.record_counts ? ` · ${Object.values(j.record_counts).reduce((a, b) => a + b, 0)} records` : ""}</p>
                   {j.status === "ready" && j.expires_at && <p className="text-xs text-muted">Expires {fmtDateTime(j.expires_at, ws.profile.timezone)}</p>}
                   {j.error && <p className="text-xs text-danger">{j.error}</p>}
                 </div>
-                <Badge tone={j.status === "ready" ? "success" : j.status === "failed" ? "danger" : j.status === "expired" ? "neutral" : "info"}>{j.status}</Badge>
+                <Badge dot tone={j.status === "ready" ? "success" : j.status === "failed" ? "danger" : j.status === "expired" ? "neutral" : "info"}><span className="capitalize">{j.status}</span></Badge>
+                {(j.status === "queued" || j.status === "running") && <Loader2 size={15} className="animate-spin text-muted" aria-label="Working" />}
                 {j.status === "ready" && <a className={buttonClass("primary", true)} href={`/api/exports/${j.id}/download`}><Download size={13} />Download</a>}
               </li>
             ))}

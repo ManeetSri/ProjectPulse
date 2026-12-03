@@ -1,0 +1,56 @@
+"use client";
+import { Bug, Building2, CalendarPlus, CheckSquare, FolderPlus, Plus, Timer, UserPlus, type LucideIcon } from "lucide-react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { can, canCreateProject, canCreateTask, canManageSprints, canReportBug, canScheduleMeeting, isWritable } from "@/lib/permissions";
+import { BugDialog } from "../dialogs/bug-dialog";
+import { MeetingDialog } from "../dialogs/meeting-dialog";
+import { ProjectDialog } from "../dialogs/project-dialog";
+import { TaskDialog } from "../dialogs/task-dialog";
+import { InviteDialog } from "../features/members";
+import { SprintDialog } from "../features/sprints";
+import { Menu } from "../menu";
+import { buttonClass } from "../ui";
+import { useWorkspace } from "../workspace-context";
+import { WorkspaceDialog } from "../workspaces";
+
+export type CreateKind = "task" | "bug" | "meeting" | "project" | "sprint" | "invite" | "workspace";
+export type CreateItem = { kind: CreateKind; label: string; icon: LucideIcon };
+const Ctx = createContext<{ items: CreateItem[]; create: (kind: CreateKind) => void }>({ items: [], create: () => {} });
+export const useCreate = () => useContext(Ctx);
+
+/** One place that opens every creation flow, offered only where the viewer's permissions allow it. */
+export function CreateProvider({ children }: { children: ReactNode }) {
+  const ws = useWorkspace();
+  const [open, setOpen] = useState<CreateKind | null>(null);
+  const items = useMemo(() => ([
+    { kind: "task", label: "New task", icon: CheckSquare, ok: canCreateTask(ws) },
+    { kind: "bug", label: "Report bug", icon: Bug, ok: canReportBug(ws) },
+    { kind: "meeting", label: "Schedule meeting", icon: CalendarPlus, ok: canScheduleMeeting(ws) },
+    { kind: "sprint", label: "New sprint", icon: Timer, ok: ws.projects.some((p) => canManageSprints(ws, p.id)) },
+    { kind: "project", label: "New project", icon: FolderPlus, ok: canCreateProject(ws) },
+    { kind: "invite", label: "Invite member", icon: UserPlus, ok: isWritable(ws) && can(ws, "workspace.manage_members") },
+    { kind: "workspace", label: "New workspace", icon: Building2, ok: true },
+  ] as (CreateItem & { ok: boolean })[]).filter((i) => i.ok), [ws]);
+  const close = () => setOpen(null);
+  return (
+    <Ctx.Provider value={{ items, create: setOpen }}>
+      {children}
+      {open === "task" && <TaskDialog onClose={close} />}
+      {open === "bug" && <BugDialog onClose={close} />}
+      {open === "meeting" && <MeetingDialog onClose={close} />}
+      {open === "project" && <ProjectDialog onClose={close} />}
+      {open === "sprint" && <SprintDialog onClose={close} />}
+      {open === "invite" && <InviteDialog onClose={close} />}
+      {open === "workspace" && <WorkspaceDialog onClose={close} />}
+    </Ctx.Provider>
+  );
+}
+
+export function CreateMenu() {
+  const { items, create } = useCreate();
+  return (
+    <Menu label="Create" width={210} triggerClass={`${buttonClass("primary", true)} !px-2 sm:!px-2.5`}
+      trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}
+      items={items.flatMap((i) => [...(i.kind === "workspace" && items.length > 1 ? [{ type: "separator" as const }] : []), { label: i.label, icon: i.icon, onSelect: () => create(i.kind) }])} />
+  );
+}

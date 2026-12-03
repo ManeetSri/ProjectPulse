@@ -7,7 +7,7 @@ import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { ExportJob } from "@/lib/types";
 
-export const metadata = { title: "Data Export" };
+export const metadata = { title: "Data export" };
 
 export default async function Export({ params }: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await params;
@@ -20,7 +20,7 @@ export default async function Export({ params }: { params: Promise<{ workspaceId
   const jobs = unwrap<ExportJob[]>(await db.from("export_jobs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(25));
   return (
     <>
-      <PageHeader title="Workspace Data Export" description="Take your data with you in open formats. Files are private and expire after 24 hours." />
+      <PageHeader title="Data export" description="Take your data with you in open formats. Files are private and expire after 24 hours." />
       <ExportView jobs={jobs} />
     </>
   );

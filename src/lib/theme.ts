@@ -6,6 +6,11 @@ export function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", dark);
 }
 
+export function storedTheme(): Theme {
+  const value = localStorage.getItem("pp-theme");
+  return value === "dark" || value === "system" ? value : "light";
+}
+
 /** Only same-site relative paths are allowed as post-login destinations. */
 export function safeNext(value: string | null | undefined) {
   return value && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\") ? value : "/";

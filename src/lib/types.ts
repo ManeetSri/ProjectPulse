@@ -22,7 +22,7 @@ export type Member = { user_id: string; role: Role; created_at: string; name: st
 export type Project = {
   id: string; workspace_id: string; key: string; name: string; description: string; client_name: string; client_contact: string;
   start_date: string | null; deadline: string | null; status: string; allow_parallel_sprints: boolean;
-  settings: WorkflowSettings; visibility: "workspace" | "restricted"; created_at: string; member_ids: string[]; project_roles: Record<string, string | null>;
+  settings: WorkflowSettings; visibility: "workspace" | "restricted"; created_at: string; updated_at?: string; member_ids: string[]; project_roles: Record<string, string | null>;
 };
 
 export type Sprint = {

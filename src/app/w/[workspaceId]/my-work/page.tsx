@@ -1,14 +1,14 @@
 import { ActionItems } from "@/components/features/meetings";
 import { TaskTable } from "@/components/features/tasks";
 import { BugLines, MeetingLines } from "@/components/lists";
-import { Card, PageHeader } from "@/components/ui";
+import { Card, Empty, PageHeader } from "@/components/ui";
 import { BUG_DONE } from "@/lib/constants";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionItem, Bug, Meeting, Task } from "@/lib/types";
 
-export const metadata = { title: "My Workspace" };
+export const metadata = { title: "My work" };
 
 export default async function MyWork({ params }: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await params;
@@ -27,16 +27,17 @@ export default async function MyWork({ params }: { params: Promise<{ workspaceId
   const reported = bugs.filter((b) => b.reporter_id === ctx.userId && !BUG_DONE.includes(b.status));
   const actions = unwrap<ActionItem[]>(actionsRes);
   const titles = unwrap<{ id: string; title: string }[]>(await db.from("meetings").select("id, title").in("id", actions.map((a) => a.meeting_id)));
+  const projects = Object.fromEntries(ctx.projects.map((p) => [p.id, p.name]));
 
   return (
     <>
-      <PageHeader title="My Workspace" description={`Everything on your plate in ${ctx.workspace.name}.`} />
+      <PageHeader title="My work" description={`Everything on your plate in ${ctx.workspace.name}.`} />
       <div className="space-y-4">
-        {!client && <section><h2 className="mb-2 text-sm font-semibold">My open tasks</h2><TaskTable tasks={unwrap<Task[]>(tasksRes)} emptyHint="No open tasks assigned to you." /></section>}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {!client && <Card title={`Bugs assigned to me (${assigned.length})`} flush><BugLines bugs={assigned} base={base} empty="No open bugs assigned to you." /></Card>}
-          <Card title={`My open reports (${reported.length})`} flush><BugLines bugs={reported} base={base} empty="You have no open reports." /></Card>
-          <Card title="My upcoming meetings" flush><MeetingLines meetings={unwrap<Meeting[]>(meetingsRes)} base={base} zone={ctx.profile.timezone} /></Card>
+        {!client && <section><h2 className="mb-2 text-sm font-semibold">My open tasks</h2><TaskTable tasks={unwrap<Task[]>(tasksRes)} empty={<Empty title="No open tasks assigned to you" />} /></section>}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          {!client && <Card title={`Bugs assigned to me (${assigned.length})`} flush><BugLines bugs={assigned} base={base} projects={projects} empty="No open bugs assigned to you" /></Card>}
+          <Card title={`My open reports (${reported.length})`} flush><BugLines bugs={reported} base={base} projects={projects} empty="You have no open reports" /></Card>
+          <Card title="My upcoming meetings" flush><MeetingLines meetings={unwrap<Meeting[]>(meetingsRes)} base={base} zone={ctx.profile.timezone} projects={projects} /></Card>
           <ActionItems items={actions} showMeeting titles={Object.fromEntries(titles.map((t) => [t.id, t.title]))} />
         </div>
       </div>

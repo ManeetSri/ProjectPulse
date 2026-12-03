@@ -18,7 +18,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   const here = `/invite/${token}`;
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
+    <main className="flex min-h-dvh items-center justify-center bg-sidebar p-4">
       <div className="card w-full max-w-md p-6">
         {!info ? <Notice tone="danger">This invitation link is not valid.</Notice>
           : info.state !== "open" ? (
@@ -29,7 +29,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           ) : (
             <>
               <h1 className="text-lg font-semibold">Join {info.workspace_name}</h1>
-              <p className="mt-2 text-sm text-muted">You were invited as <strong>{optionOf(ROLES, info.role).label}</strong> using <strong>{info.email}</strong>.</p>
+              <p className="mt-2 text-[13px] text-muted">You were invited as <strong>{optionOf(ROLES, info.role).label}</strong> using <strong>{info.email}</strong>.</p>
               <div className="mt-5">
                 {!user ? (
                   <div className="flex flex-wrap gap-2">

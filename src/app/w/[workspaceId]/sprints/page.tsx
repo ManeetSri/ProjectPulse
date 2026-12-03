@@ -1,38 +1,43 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { SprintList, SprintPlanner } from "@/components/features/sprints";
-import { Card, Empty, PageHeader, Tabs } from "@/components/ui";
+import { NewSprintButton, SprintDirectory, SprintPlanner } from "@/components/features/sprints";
+import { Card, Empty, PageHeader, Tabs, textLink } from "@/components/ui";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Sprint, Task } from "@/lib/types";
+import Link from "next/link";
 
-export const metadata = { title: "Sprint Planning" };
+export const metadata = { title: "Sprints" };
 
-export default async function Sprints({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ project?: string }> }) {
+export default async function Sprints({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
   const { workspaceId } = await params;
   const ctx = await getWorkspace(workspaceId);
   if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
-  const { project: wanted } = await searchParams;
+  const { project: wanted, view = "all" } = await searchParams;
   const open = ctx.projects.filter((p) => p.status !== "archived");
+  const header = <PageHeader title="Sprints" description="Plan sprints, move backlog work in, and keep history." actions={<NewSprintButton />} />;
+  if (!open.length) return <>{header}<Card><Empty title="No projects yet" hint="Sprints belong to a project." action={<Link className={textLink} href={`/w/${workspaceId}/projects`}>Go to Projects</Link>} /></Card></>;
+  const planning = view === "plan";
   const project = open.find((p) => p.id === wanted) ?? open[0];
-  if (!project) {
-    return <><PageHeader title="Sprint Planning" /><Card><Empty title="No projects yet" hint="Sprints belong to a project." action={<Link className="text-sm font-medium text-accent-text" href={`/w/${workspaceId}/projects`}>Go to Projects</Link>} /></Card></>;
-  }
   const db = await createClient();
   const [sprintsRes, tasks] = await Promise.all([
-    db.from("sprints").select("*").eq("project_id", project.id).order("start_date", { ascending: false }),
-    fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", project.id).order("position")),
+    db.from("sprints").select("*").eq("workspace_id", workspaceId).order("start_date", { ascending: false }),
+    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId).order("position")),
   ]);
   const sprints = unwrap<Sprint[]>(sprintsRes);
+  const own = sprints.filter((s) => s.project_id === project.id);
   return (
     <>
-      <PageHeader title="Sprint Planning" description="Plan sprints, move backlog work in, and keep history." />
-      <Tabs active={project.id} items={open.map((p) => ({ key: p.id, label: p.name, href: `/w/${workspaceId}/sprints?project=${p.id}` }))} />
-      <div className="space-y-4">
-        <SprintList project={project} sprints={sprints} tasks={tasks} />
-        <SprintPlanner key={project.id} project={project} sprints={sprints} tasks={tasks} />
-      </div>
+      {header}
+      <Tabs active={planning ? "plan" : "all"} items={[{ key: "all", label: "All sprints", href: `/w/${workspaceId}/sprints`, count: sprints.length }, { key: "plan", label: "Planning", href: `/w/${workspaceId}/sprints?view=plan${wanted ? `&project=${wanted}` : ""}` }]} />
+      {planning ? (
+        <>
+          <Tabs label="Project" active={project.id} items={open.map((p) => ({ key: p.id, label: p.name, href: `/w/${workspaceId}/sprints?view=plan&project=${p.id}` }))} />
+          {own.some((s) => s.status !== "completed")
+            ? <SprintPlanner key={project.id} project={project} sprints={own} tasks={tasks.filter((t) => t.project_id === project.id)} />
+            : <Card><Empty title={`No open sprint in ${project.name}`} hint="Create a sprint, then plan backlog tasks into it." action={<NewSprintButton projectId={project.id} />} /></Card>}
+        </>
+      ) : <SprintDirectory key={wanted ?? ""} sprints={sprints} tasks={tasks} initialProject={open.some((p) => p.id === wanted) ? wanted : undefined} />}
     </>
   );
 }

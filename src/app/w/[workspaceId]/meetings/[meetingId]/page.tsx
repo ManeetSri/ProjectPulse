@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MeetingView } from "@/components/features/meetings";
+import { Crumbs } from "@/components/shell/crumbs";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { isUuid } from "@/lib/ids";
 import { createClient } from "@/lib/supabase/server";
@@ -23,7 +23,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ worksp
   ]);
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-xs text-muted"><Link href={`/w/${workspaceId}/meetings`} className="hover:underline">Meetings & Calendar</Link> / {meeting.title}</nav>
+      <Crumbs items={[{ label: "Meetings", href: "/meetings" }, { label: meeting.title }]} />
       <MeetingView meeting={meeting} participants={unwrap<Participant[]>(participants)} notes={unwrap<MeetingNote[]>(notes)} actions={unwrap<ActionItem[]>(actions)} files={unwrap<Attachment[]>(files)} />
     </>
   );

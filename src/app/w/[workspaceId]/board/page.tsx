@@ -1,41 +1,31 @@
 import { redirect } from "next/navigation";
-import { FilteredTasks } from "@/components/features/tasks";
+import { FilteredBoard } from "@/components/features/tasks";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
 import { Card, Empty, PageHeader, Tabs } from "@/components/ui";
-import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
+import { getWorkspace } from "@/lib/data";
 import { isClient } from "@/lib/permissions";
-import { createClient } from "@/lib/supabase/server";
-import type { Task } from "@/lib/types";
+import { loadTasks } from "@/lib/task-list";
 
-export const metadata = { title: "Task Board" };
-
-const VIEWS = [["kanban", "Kanban"], ["table", "Table"], ["mine", "My Tasks"], ["sprint", "Sprint Board"], ["backlog", "Backlog"]] as const;
+export const metadata = { title: "Board" };
 
 export default async function BoardPage({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ view?: string; overdue?: string }> }) {
   const { workspaceId } = await params;
-  const { view = "kanban", overdue } = await searchParams;
+  const { view = "all", overdue } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
-  const db = await createClient();
-  const sprintIds = view === "sprint"
-    ? unwrap<{ id: string }[]>(await db.from("sprints").select("id").eq("workspace_id", workspaceId).eq("status", "active")).map((s) => s.id)
-    : [];
-  const tasks = await fetchAll<Task>(() => {
-    let query = db.from("tasks").select("*").eq("workspace_id", workspaceId).order("position");
-    if (view === "mine") query = query.eq("assignee_id", ctx.userId);
-    if (view === "backlog") query = query.is("sprint_id", null).neq("status", "done");
-    if (view === "sprint") query = query.in("sprint_id", sprintIds);
-    return query;
-  });
+  // Older links to list layouts now live on the Tasks page.
+  if (view === "table") redirect(`/w/${workspaceId}/tasks${overdue ? "?scope=overdue" : ""}`);
+  if (view === "backlog") redirect(`/w/${workspaceId}/backlog`);
+  const { tasks, sprints } = await loadTasks(workspaceId);
+  const active = sprints.filter((s) => s.status === "active");
+  const shown = view === "mine" ? tasks.filter((t) => t.assignee_id === ctx.userId) : view === "sprint" ? tasks.filter((t) => active.some((s) => s.id === t.sprint_id)) : tasks;
   return (
     <>
-      <PageHeader title="Task Board" description="Tasks across every project you can access." actions={<NewTaskButton />} />
-      <Tabs active={view} items={VIEWS.map(([key, label]) => ({ key, label, href: `/w/${workspaceId}/board?view=${key}` }))} />
-      {tasks.length === 0 && (view === "kanban" || view === "sprint") ? (
-        <Card><Empty title={view === "sprint" ? "No tasks in an active sprint" : "No tasks yet"} hint={view === "sprint" ? "Start a sprint in Sprint Planning and add tasks to it." : "Create the first task for one of your projects."} action={<NewTaskButton />} /></Card>
-      ) : (
-        <FilteredTasks key={view} tasks={tasks} view={view === "kanban" || view === "sprint" ? "board" : "table"} initial={overdue ? { overdue: true } : undefined} />
-      )}
+      <PageHeader title="Board" description="Tasks across every project you can access, by status." actions={<NewTaskButton />} />
+      <Tabs active={view} items={[["all", "All tasks"], ["sprint", "Active sprints"], ["mine", "My tasks"]].map(([key, label]) => ({ key, label, href: `/w/${workspaceId}/board?view=${key}` }))} />
+      {tasks.length === 0 ? <Card><Empty title="No tasks yet" hint="Create the first task for one of your projects." action={<NewTaskButton />} /></Card>
+        : view === "sprint" && !active.length ? <Card><Empty title="No active sprint" hint="Start a sprint on the Sprints page and add tasks to it." /></Card>
+        : <FilteredBoard key={view} tasks={shown} sprints={sprints} />}
     </>
   );
 }

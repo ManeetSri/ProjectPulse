@@ -1,35 +1,79 @@
 /** Server-rendered list blocks shared by dashboards and project pages. */
+import { Bug as BugIcon, ExternalLink, Video } from "lucide-react";
 import Link from "next/link";
-import { BUG_STATUSES, MEETING_TYPES, SEVERITIES, optionOf } from "@/lib/constants";
-import { fmtDateTime } from "@/lib/format";
-import type { Bug, Meeting } from "@/lib/types";
-import { Badge, Empty, Status } from "./ui";
+import { BUG_STATUSES, MEETING_STATUSES, MEETING_TYPES, SEVERITIES, optionOf } from "@/lib/constants";
+import { dateKey, fmtDate, fmtTime } from "@/lib/format";
+import type { Bug, Meeting, Sprint } from "@/lib/types";
+import { Avatar, AvatarGroup, buttonClass, Empty, Level, Progress, Status } from "./ui";
 
-export function BugLines({ bugs, base, empty = "No bugs here." }: { bugs: Bug[]; base: string; empty?: string }) {
-  if (!bugs.length) return <Empty title={empty} />;
+export function BugLines({ bugs, base, empty = "No bugs here", names, projects }: {
+  bugs: Bug[]; base: string; empty?: string; names?: Record<string, string>; projects?: Record<string, string>;
+}) {
+  if (!bugs.length) return <Empty compact icon={BugIcon} title={empty} />;
   return (
     <ul className="divide-y divide-line">
       {bugs.map((b) => (
-        <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-          <Link href={`${base}/bugs/${b.id}`} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline"><span className="mr-2 text-muted">{b.key}</span>{b.title}</Link>
-          <span className="flex gap-1.5"><Status options={SEVERITIES} value={b.severity} /><Status options={BUG_STATUSES} value={b.status} /></span>
+        <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-hover">
+          <div className="min-w-0 flex-1 basis-48">
+            <Link href={`${base}/bugs/${b.id}`} className="block truncate text-[13px] font-medium hover:text-accent-text">{b.title}</Link>
+            <p className="truncate text-[11px] text-faint"><span className="font-mono">{b.key}</span>{projects?.[b.project_id] && ` · ${projects[b.project_id]}`}</p>
+          </div>
+          <Level options={SEVERITIES} value={b.severity} />
+          <Status options={BUG_STATUSES} value={b.status} />
+          {names && (b.assignee_id && names[b.assignee_id] ? <Avatar name={names[b.assignee_id]} size={20} /> : <span className="w-5 text-center text-[11px] text-faint" title="Unassigned">—</span>)}
         </li>
       ))}
     </ul>
   );
 }
 
-export function MeetingLines({ meetings, base, zone, empty = "No upcoming meetings." }: { meetings: Meeting[]; base: string; zone: string; empty?: string }) {
-  if (!meetings.length) return <Empty title={empty} />;
+export function MeetingLines({ meetings, base, zone, empty = "No upcoming meetings", projects, people }: {
+  meetings: Meeting[]; base: string; zone: string; empty?: string; projects?: Record<string, string>; people?: Record<string, string[]>;
+}) {
+  if (!meetings.length) return <Empty compact icon={Video} title={empty} />;
   return (
     <ul className="divide-y divide-line">
-      {meetings.map((m) => (
-        <li key={m.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-          <div className="min-w-0 flex-1">
-            <Link href={`${base}/meetings/${m.id}`} className="block truncate text-sm font-medium hover:underline">{m.title}</Link>
-            <p className="text-xs text-muted">{fmtDateTime(m.starts_at, zone)} · {optionOf(MEETING_TYPES, m.meeting_type).label}</p>
+      {meetings.map((m) => {
+        const day = dateKey(m.starts_at, zone);
+        return (
+          <li key={m.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 hover:bg-hover">
+            <span aria-hidden className="flex w-10 shrink-0 flex-col items-center rounded-md border border-line bg-surface-2 py-1 leading-none">
+              <span className="text-[10px] text-faint uppercase">{fmtDate(day).split(" ")[1]}</span><span className="mt-0.5 text-sm font-semibold">{Number(day.slice(8))}</span>
+            </span>
+            <div className="min-w-0 flex-1 basis-40">
+              <Link href={`${base}/meetings/${m.id}`} className="block truncate text-[13px] font-medium hover:text-accent-text">{m.title}</Link>
+              <p className="truncate text-[11px] text-faint">
+                <span className="sr-only">{fmtDate(day)} </span>{fmtTime(m.starts_at, zone)}–{fmtTime(m.ends_at, zone)} · {optionOf(MEETING_TYPES, m.meeting_type).label}
+                {projects && ` · ${(m.project_id && projects[m.project_id]) || "Workspace"}`}
+              </p>
+            </div>
+            {people?.[m.id] && <AvatarGroup names={people[m.id]} max={3} size={20} />}
+            {m.status !== "scheduled" ? <Status options={MEETING_STATUSES} value={m.status} />
+              : m.meeting_url && <a href={m.meeting_url} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", true)}>Join<ExternalLink size={11} aria-hidden /></a>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export type SprintSummary = Pick<Sprint, "id" | "name" | "status" | "start_date" | "end_date" | "project_id"> & { total: number; done: number };
+
+export function SprintLines({ sprints, base, projects, linkProject, empty = "No active sprint" }: {
+  sprints: SprintSummary[]; base: string; projects: Record<string, string>; linkProject?: boolean; empty?: string;
+}) {
+  if (!sprints.length) return <Empty compact title={empty} />;
+  return (
+    <ul className="divide-y divide-line">
+      {sprints.map((s) => (
+        <li key={s.id} className="px-4 py-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <Link href={linkProject ? `${base}/projects/${s.project_id}` : `${base}/sprints/${s.id}`} className="truncate text-[13px] font-medium hover:text-accent-text">{s.name}</Link>
+            <span className="shrink-0 text-[11px] text-faint">{projects[s.project_id]}</span>
           </div>
-          {m.status !== "scheduled" && <Badge>{m.status}</Badge>}
+          <p className="text-[11px] text-faint">{s.start_date ? `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}` : `Ends ${fmtDate(s.end_date)}`}</p>
+          <Progress className="mt-1.5" value={s.total ? Math.round((s.done / s.total) * 100) : null} label={`${s.name} progress`} />
+          <p className="mt-1 text-[11px] text-muted">{s.total} tasks · {s.done} completed · {s.total - s.done} remaining</p>
         </li>
       ))}
     </ul>

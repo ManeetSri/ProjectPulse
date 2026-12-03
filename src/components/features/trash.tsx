@@ -6,8 +6,10 @@ import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { can, isWritable } from "@/lib/permissions";
 import type { TrashRow } from "@/lib/types";
+import { DataTable, type Column } from "../data-table";
+import { SearchInput, Select, Toolbar } from "../toolbar";
 import { useFeedback } from "../feedback";
-import { Badge, Button, Card, Empty, Notice, Status } from "../ui";
+import { Badge, Button, Card, Empty, Notice, Person, Status } from "../ui";
 import { must, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
 
@@ -19,6 +21,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
   const { run, busy } = useRun();
   const { prompt, confirm, toast } = useFeedback();
   const [type, setType] = useState("");
+  const [by, setBy] = useState("");
   const [term, setTerm] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [failures, setFailures] = useState<string[]>([]);
@@ -26,7 +29,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
   const writable = isWritable(ws);
   const purger = can(ws, "records.purge") && writable;
   const q = term.trim().toLowerCase();
-  const shown = rows.filter((r) => (!type || r.type === type) && (!q || `${r.name} ${r.project_name ?? ""} ${r.deletion_reason ?? ""}`.toLowerCase().includes(q)));
+  const shown = rows.filter((r) => (!type || r.type === type) && (!by || r.deleted_by === by) && (!q || `${r.name} ${r.project_name ?? ""} ${r.deletion_reason ?? ""}`.toLowerCase().includes(q)));
   const selectable = shown.filter((r) => writable);
   const chosen = rows.filter((r) => picked.includes(r.id));
 
@@ -52,51 +55,41 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
     }, "Permanently deleted");
   };
 
+  const toggle = (id: string, on: boolean) => setPicked((p) => (on ? [...p, id] : p.filter((x) => x !== id)));
+  const actions = (r: TrashRow) => (
+    <span className="inline-flex gap-1.5">
+      <Button small disabled={busy || !writable} title={r.blocker ?? undefined} onClick={() => void restore(r)}><RotateCcw size={12} />Restore</Button>
+      {purger && <Button small variant="danger" disabled={busy || !r.can_purge} title={r.can_purge ? "Delete permanently" : "Still inside the recovery window"} aria-label={`Permanently delete ${r.name}`} onClick={() => void purge(r)}><Trash2 size={13} /></Button>}
+    </span>
+  );
+  const select = (r: TrashRow) => <input type="checkbox" aria-label={`Select ${r.name}`} className="check" disabled={!writable} checked={picked.includes(r.id)} onChange={(e) => toggle(r.id, e.target.checked)} />;
+  const columns: Column<TrashRow>[] = [
+    { key: "select", header: <input type="checkbox" aria-label="Select all shown" className="check" disabled={!selectable.length} checked={selectable.length > 0 && selectable.every((r) => picked.includes(r.id))} onChange={(e) => setPicked(e.target.checked ? selectable.map((r) => r.id) : [])} />, cell: select },
+    { key: "name", header: "Item", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-48", cell: (r) => <div className="max-w-md"><span className="font-medium break-words">{r.name}</span>{r.deletion_reason && <p className="text-xs text-faint">“{r.deletion_reason}”</p>}</div> },
+    { key: "type", header: "Type", from: "md", sort: (r) => r.type, cell: (r) => <Status options={TRASH_TYPES} value={r.type} /> },
+    { key: "project", header: "Project", from: "xl", sort: (r) => r.project_name ?? "~", cell: (r) => <span className="whitespace-nowrap text-muted">{r.project_name ?? "—"}</span> },
+    { key: "by", header: "Deleted by", from: "lg", sort: (r) => nameOf(r.deleted_by) ?? "~", cell: (r) => <span className="whitespace-nowrap"><Person name={nameOf(r.deleted_by)} empty="System" /></span> },
+    { key: "when", header: "Deleted", from: "lg", sort: (r) => r.deleted_at, cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.deleted_at, ws.profile.timezone)}</span> },
+    { key: "recovery", header: "Recovery", from: "2xl", sort: (r) => r.purge_after, cell: (r) => <div>{r.blocker ? <Badge tone="warning">{r.blocker}</Badge> : <Badge tone="success">Restorable</Badge>}<p className="mt-0.5 text-[11px] whitespace-nowrap text-faint">purgeable from {fmtDate(r.purge_after, ws.profile.timezone)}</p></div> },
+    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right whitespace-nowrap", cell: actions },
+  ];
+  const deleters = [...new Set(rows.map((r) => r.deleted_by).filter((x): x is string => !!x))];
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <input aria-label="Search trash" className="control !w-full sm:!w-64" placeholder="Search name, project or reason" value={term} onChange={(e) => setTerm(e.target.value)} />
-        <select aria-label="Record type" className="control !w-auto" value={type} onChange={(e) => setType(e.target.value)}>
-          <option value="">Type: all</option>{TRASH_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-        </select>
-        <Button variant="primary" disabled={!chosen.length || busy} onClick={() => void bulk()}><RotateCcw size={14} />Restore selected ({chosen.length})</Button>
+      <div>
+        <Toolbar end={<Button variant="primary" disabled={!chosen.length || busy} onClick={() => void bulk()}><RotateCcw size={14} />Restore selected ({chosen.length})</Button>}>
+          <SearchInput value={term} onChange={setTerm} placeholder="Search trash" />
+          <Select label="Type" value={type} onChange={setType} options={TRASH_TYPES} />
+          <Select label="Deleted by" value={by} onChange={setBy} options={deleters.map((id) => ({ value: id, label: nameOf(id)! }))} />
+        </Toolbar>
+        {failures.length > 0 && <div className="mb-3"><Notice tone="warning">Could not restore: {failures.join("; ")}</Notice></div>}
+        <DataTable label="Deleted items" rows={shown} columns={columns} rowKey={(r) => r.id} initialSort={{ key: "when", desc: true }}
+          empty={<Empty icon={Trash2} title={rows.length ? "Nothing matches" : "Trash is empty"} hint={rows.length ? "Try clearing the filters." : "Deleted records you may restore will appear here."} />}
+          card={(r) => <div className="flex items-start gap-2.5">{select(r)}<div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-[11px] text-faint">{nameOf(r.deleted_by) ?? "System"} · {fmtDateTime(r.deleted_at, ws.profile.timezone)}</p><div className="mt-1.5 flex flex-wrap items-center gap-2"><Status options={TRASH_TYPES} value={r.type} />{r.blocker && <Badge tone="warning">{r.blocker}</Badge>}</div><div className="mt-2">{actions(r)}</div></div></div>} />
       </div>
-      {failures.length > 0 && <Notice tone="warning">Could not restore: {failures.join("; ")}</Notice>}
-      <Card flush title={`${shown.length} in trash`}>
-        {shown.length === 0 ? <Empty title="Trash is empty" hint={rows.length ? "Nothing matches these filters." : "Deleted records you may restore will appear here."} /> : (
-          <div className="overflow-x-auto">
-            <table className="table">
-              <thead><tr>
-                <th><input type="checkbox" aria-label="Select all shown" className="size-4 accent-[var(--accent)]" disabled={!selectable.length}
-                  checked={selectable.length > 0 && selectable.every((r) => picked.includes(r.id))} onChange={(e) => setPicked(e.target.checked ? selectable.map((r) => r.id) : [])} /></th>
-                <th>Record</th><th>Type</th><th>Project</th><th>Deleted by</th><th>Deleted</th><th>Recovery</th><th><span className="sr-only">Actions</span></th>
-              </tr></thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={r.id}>
-                    <td><input type="checkbox" aria-label={`Select ${r.name}`} className="size-4 accent-[var(--accent)]" disabled={!writable} checked={picked.includes(r.id)}
-                      onChange={(e) => setPicked(e.target.checked ? [...picked, r.id] : picked.filter((x) => x !== r.id))} /></td>
-                    <td className="min-w-52"><span className="font-medium break-words">{r.name}</span>{r.deletion_reason && <p className="text-xs text-muted">“{r.deletion_reason}”</p>}</td>
-                    <td><Status options={TRASH_TYPES} value={r.type} /></td>
-                    <td className="whitespace-nowrap">{r.project_name ?? "—"}</td>
-                    <td className="whitespace-nowrap">{nameOf(r.deleted_by) ?? "System"}</td>
-                    <td className="whitespace-nowrap">{fmtDateTime(r.deleted_at, ws.profile.timezone)}</td>
-                    <td>{r.blocker ? <Badge tone="warning">{r.blocker}</Badge> : <Badge tone="success">Restorable</Badge>}<p className="mt-0.5 text-xs whitespace-nowrap text-muted">purgeable from {fmtDate(r.purge_after, ws.profile.timezone)}</p></td>
-                    <td className="text-right whitespace-nowrap">
-                      <span className="inline-flex gap-1.5">
-                        <Button small disabled={busy || !writable} title={r.blocker ?? undefined} onClick={() => void restore(r)}>Restore</Button>
-                        {purger && <Button small variant="danger" disabled={busy || !r.can_purge} title={r.can_purge ? "Delete permanently" : "Still inside the recovery window"} aria-label={`Permanently delete ${r.name}`} onClick={() => void purge(r)}><Trash2 size={13} /></Button>}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-      <Card title="Retention policy" className="max-w-2xl">
-        <p className="mb-3 text-sm text-muted">Deleted records can be restored at any time until permanently deleted. Permanent deletion becomes possible after the recovery window.</p>
+      <Card title="Retention policy" className="max-w-3xl">
+        <p className="mb-3 text-[13px] text-muted">Deleted records can be restored at any time until permanently deleted. Permanent deletion becomes possible after the recovery window.</p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col text-xs font-medium text-muted">Recovery window (days)
             <input type="number" min={1} max={3650} className="control mt-1 !w-32" value={days} disabled={!can(ws, "retention.manage") || !writable} onChange={(e) => setDays(e.target.value)} />
@@ -105,8 +98,8 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
             <Button variant="primary" disabled={busy || !(Number(days) >= 1 && Number(days) <= 3650)} onClick={() => void run((db) => must(db.rpc("set_retention", { p_workspace: ws.workspace.id, p_recovery_days: Number(days), p_auto_purge: retention.auto_purge })), "Retention saved")}>Save</Button>
           )}
         </div>
-        <label className="mt-4 flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--accent)]" checked={retention.auto_purge} disabled={busy || !can(ws, "retention.manage") || !writable}
+        <label className="mt-4 flex items-start gap-2 text-[13px]">
+          <input type="checkbox" className="check mt-0.5" checked={retention.auto_purge} disabled={busy || !can(ws, "retention.manage") || !writable}
             onChange={async (e) => {
               const on = e.target.checked;
               if (on && !(await confirm({ title: "Turn on automatic permanent deletion?", body: `Records in trash longer than ${retention.recovery_days} days will be destroyed by the scheduled job without further confirmation.`, confirmLabel: "Turn on", danger: true }))) return;

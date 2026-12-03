@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BugView } from "@/components/features/bugs";
+import { Crumbs } from "@/components/shell/crumbs";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { isUuid } from "@/lib/ids";
 import { createClient } from "@/lib/supabase/server";
@@ -26,11 +26,10 @@ export default async function BugPage({ params }: { params: Promise<{ workspaceI
     bug.related_task_id ? db.from("tasks").select("id, key, title").eq("id", bug.related_task_id).maybeSingle() : none,
     bug.duplicate_of_id ? db.from("bugs").select("id, key, title").eq("id", bug.duplicate_of_id).maybeSingle() : none,
   ]);
+  const project = ctx.projects.find((p) => p.id === bug.project_id);
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-3 text-xs text-muted">
-        <Link href={`/w/${workspaceId}/bugs`} className="hover:underline">Bug Tracker</Link> / {ctx.projects.find((p) => p.id === bug.project_id)?.name} / {bug.key}
-      </nav>
+      <Crumbs items={[{ label: "Bugs", href: "/bugs" }, { label: project?.name ?? "Project", href: `/projects/${bug.project_id}?tab=bugs` }, { label: bug.key }]} />
       <BugView bug={bug} comments={unwrap<Comment[]>(comments)} attachments={unwrap<Attachment[]>(attachments)} history={unwrap<StatusEvent[]>(history)}
         activity={unwrap<Activity[]>(activity)} relatedTask={unwrap<Ref>(task)} original={unwrap<Ref>(original)} />
     </>

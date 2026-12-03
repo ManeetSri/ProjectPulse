@@ -1,173 +1,261 @@
+import { AlertTriangle, Bug as BugIcon, CalendarDays, CheckCircle2, CircleDot, FolderKanban, ListTodo, Timer, Video } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Chart } from "@/components/charts";
+import { DashboardControls, ProjectOverview, TaskOverview } from "@/components/features/dashboard";
 import { ActivityList } from "@/components/features/discussion";
-import { NewProjectButton } from "@/components/dialogs/project-dialog";
-import { NewBugButton } from "@/components/dialogs/bug-dialog";
+import { ClientTaskList } from "@/components/features/projects";
 import { TaskTable } from "@/components/features/tasks";
-import { BugLines, MeetingLines } from "@/components/lists";
-import { Card, Empty, PageHeader, Progress, Stat } from "@/components/ui";
-import { BUG_DONE, ROLES, optionOf } from "@/lib/constants";
+import { BugLines, MeetingLines, SprintLines, type SprintSummary } from "@/components/lists";
+import { BarList, Card, Empty, Metrics, textLink, type Metric } from "@/components/ui";
+import { BUG_DONE, ROLES, optionOf, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
-import { fmtDate, fmtDateTime, percent, todayIn } from "@/lib/format";
+import { addDays, dateKey, fmtDate, safeZone, todayIn } from "@/lib/format";
+import { isUuid } from "@/lib/ids";
 import { workload } from "@/lib/metrics";
 import { can, isClient } from "@/lib/permissions";
+import { projectRows } from "@/lib/project-rows";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Bug, Meeting, ProgressRow, StatusEvent, Task } from "@/lib/types";
+import type { Activity, Bug, ClientTask, Meeting, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
 
-export const metadata = { title: "Overview" };
+export const metadata = { title: "Dashboard" };
 
-export default async function Overview({ params }: { params: Promise<{ workspaceId: string }> }) {
+const RESOLVED = ["verified", "closed"];
+
+function greeting(zone: string) {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: zone }).format(new Date()));
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
+const More = ({ href, children = "View all" }: { href: string; children?: ReactNode }) => <Link href={href} className={textLink}>{children}</Link>;
+
+export default async function Overview({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ period?: string; project?: string }> }) {
   const { workspaceId } = await params;
+  const query = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   const db = await createClient();
   const base = `/w/${workspaceId}`;
-  const zone = ctx.profile.timezone;
+  const zone = safeZone(ctx.profile.timezone);
   const today = todayIn(zone);
+  const days = query.period === "7" ? 7 : query.period === "90" ? 90 : 30;
+  const since = addDays(today, -(days - 1)), previous = addDays(since, -days);
+  const chosen = isUuid(query.project) ? ctx.projects.find((p) => p.id === query.project) : undefined;
   const client = isClient(ctx);
-  const personal = !client && !can(ctx, "reports.team");
+  const manager = !client && can(ctx, "reports.team");
+  const qa = !client && !manager && ctx.role === "qa";
+  const scoped = <T extends { project_id: string | null }>(rows: T[]) => (chosen ? rows.filter((r) => r.project_id === chosen.id) : rows);
+  const inPeriod = (value: string | null) => !!value && dateKey(value, zone) >= since;
+  const inPrevious = (value: string | null) => !!value && dateKey(value, zone) >= previous && dateKey(value, zone) < since;
+  const compare = (now: number, before: number) => (before === 0 && now === 0 ? `last ${days} days` : `${now - before >= 0 ? "+" : ""}${now - before} vs previous ${days} days`);
 
-  const [progressRes, bugs, meetingsRes] = await Promise.all([
+  const [progressRes, allBugs, meetingsRes] = await Promise.all([
     db.rpc("project_progress", { p_workspace: workspaceId }),
-    fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false })),
-    db.from("meetings").select("*").eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(6),
+    fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId)),
+    db.from("meetings").select("*", { count: "exact" }).eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(40),
   ]);
   const progress = unwrap<ProgressRow[]>(progressRes);
-  const meetings = unwrap<Meeting[]>(meetingsRes);
+  const bugs = scoped(allBugs).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const upcoming = scoped(unwrap<Meeting[]>(meetingsRes));
+  const meetingCount = chosen ? upcoming.length : meetingsRes.count ?? upcoming.length;
+  const meetings = upcoming.slice(0, 5);
+  const participants = meetings.length ? unwrap<{ meeting_id: string; user_id: string }[]>(await db.from("meeting_participants").select("meeting_id, user_id").in("meeting_id", meetings.map((m) => m.id))) : [];
+  const names = Object.fromEntries(ctx.members.map((m) => [m.user_id, m.name]));
+  const projectNames = Object.fromEntries(ctx.projects.map((p) => [p.id, p.name]));
+  const people = Object.fromEntries(meetings.map((m) => [m.id, participants.filter((p) => p.meeting_id === m.id).map((p) => names[p.user_id]).filter(Boolean)]));
   const openBugs = bugs.filter((b) => !BUG_DONE.includes(b.status));
-  const current = ctx.projects.filter((p) => p.status !== "completed" && p.status !== "archived");
-  const rowOf = (id: string) => progress.find((r) => r.project_id === id);
-  const sprints = current.filter((p) => rowOf(p.id)?.sprint_name);
+  const projects = chosen ? [chosen] : ctx.projects.filter((p) => p.status !== "archived");
+  const running = projects.filter((p) => p.status !== "completed" && p.status !== "archived");
+
+  const tasks = client ? [] : scoped(await fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId)));
+  const pending = tasks.filter((t) => t.status !== "done");
+  const overdue = (list: Task[]) => list.filter((t) => t.due_date && t.due_date < today);
+
+  const rows = projectRows(projects, ctx.members, progress, bugs, client ? null : tasks, today);
+
+  let sprints: SprintSummary[] = [];
+  if (client) {
+    sprints = running.flatMap((p) => {
+      const r = progress.find((x) => x.project_id === p.id);
+      return r?.sprint_name && r.sprint_end ? [{ id: p.id, project_id: p.id, name: r.sprint_name, status: "active" as const, start_date: "", end_date: r.sprint_end, total: r.sprint_total, done: r.sprint_done }] : [];
+    });
+  } else {
+    const active = scoped(unwrap<Sprint[]>(await db.from("sprints").select("*").eq("workspace_id", workspaceId).eq("status", "active").order("end_date")));
+    sprints = active.map((s) => { const own = tasks.filter((t) => t.sprint_id === s.id); return { ...s, total: own.length, done: own.filter((t) => t.status === "done").length }; });
+  }
+
   const first = ctx.profile.full_name.split(" ")[0] || "there";
-
-  const projectProgress = (
-    <Card title="Project completion" flush>
-      {current.length === 0 ? <Empty title="No active projects" hint={client ? "Projects shared with you will appear here." : undefined} action={<NewProjectButton />} /> : (
-        <ul className="divide-y divide-line">
-          {current.map((p) => {
-            const r = rowOf(p.id);
-            return (
-              <li key={p.id} className="grid grid-cols-[1fr_9rem] items-center gap-3 px-4 py-2.5">
-                <div className="min-w-0"><Link href={`${base}/projects/${p.id}`} className="block truncate text-sm font-medium hover:underline">{p.name}</Link><p className="text-xs text-muted">{r?.done_tasks ?? 0}/{r?.total_tasks ?? 0} tasks{p.deadline && ` · due ${fmtDate(p.deadline)}`}</p></div>
-                <Progress value={percent(r?.done_tasks ?? 0, r?.total_tasks ?? 0)} label={`${p.name} completion`} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
-
-  const activeSprints = (
-    <Card title="Active sprints" flush>
-      {sprints.length === 0 ? <Empty title="No active sprint" /> : (
-        <ul className="divide-y divide-line">
-          {sprints.map((p) => {
-            const r = rowOf(p.id)!;
-            return (
-              <li key={p.id} className="grid grid-cols-[1fr_9rem] items-center gap-3 px-4 py-2.5">
-                <div className="min-w-0"><Link href={client ? `${base}/projects/${p.id}` : `${base}/sprints?project=${p.id}`} className="block truncate text-sm font-medium hover:underline">{r.sprint_name}</Link><p className="text-xs text-muted">{p.name} · {r.sprint_done}/{r.sprint_total} done · ends {fmtDate(r.sprint_end)}</p></div>
-                <Progress value={percent(r.sprint_done, r.sprint_total)} label={`${r.sprint_name} progress`} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
-
-  const meetingCard = <Card title="Upcoming meetings" flush actions={<Link className="text-xs font-medium text-accent-text hover:underline" href={`${base}/meetings`}>Calendar</Link>}><MeetingLines meetings={meetings} base={base} zone={zone} /></Card>;
   const header = (
-    <PageHeader title={`Welcome, ${first}`} description={`${ctx.workspace.name} · ${optionOf(ROLES, ctx.role).label}`} actions={<NewBugButton variant="secondary" />} />
+    <>
+      <div className="mb-3">
+        <h1 className="text-[21px] leading-7 font-semibold tracking-tight">{greeting(zone)}, {first}</h1>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+          <span>{ctx.workspace.name}{chosen && ` · ${chosen.name}`}</span><span aria-hidden>·</span><span>{optionOf(ROLES, ctx.role).label}</span><span aria-hidden>·</span><span>{fmtDate(today)}</span>
+        </p>
+      </div>
+      <DashboardControls period={days} project={chosen?.id ?? ""} />
+    </>
   );
+
+  const meetingCard = <Card title="Upcoming meetings" flush actions={<More href={`${base}/calendar`}>Calendar</More>}><MeetingLines meetings={meetings} base={base} zone={zone} projects={projectNames} people={people} /></Card>;
+  const sprintCard = <Card title={sprints.length > 1 ? "Active sprints" : "Current sprint"} flush actions={!client && <More href={`${base}/sprints`}>All sprints</More>}><SprintLines sprints={sprints.slice(0, 4)} base={base} projects={projectNames} linkProject={client} /></Card>;
+  const bugList = (list: Bug[], empty: string) => <BugLines bugs={list.slice(0, 6)} base={base} empty={empty} names={client ? undefined : names} projects={projectNames} />;
 
   if (client) {
-    const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string } })[]>(
-      await db.from("bug_status_history").select("*, bugs!inner(id, key, title)").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(8));
+    const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string; project_id: string } })[]>(
+      await db.from("bug_status_history").select("*, bugs!inner(id, key, title, project_id)").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(30))
+      .filter((h) => !chosen || h.bugs.project_id === chosen.id).slice(0, 8);
+    const shared = (await Promise.all(running.slice(0, 4).map(async (p) => ({ project: p, tasks: unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: p.id })) })))).filter((s) => s.tasks.length);
     const mine = bugs.filter((b) => b.reporter_id === ctx.userId);
+    const flow = workflow(ctx.workspace.settings.workflow);
     return (
       <>
         {header}
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Shared projects" value={current.length} href={`${base}/projects`} />
-          <Stat label="Your open reports" value={mine.filter((b) => !BUG_DONE.includes(b.status)).length} href={`${base}/bugs`} />
-          <Stat label="Your resolved reports" value={mine.filter((b) => ["verified", "closed"].includes(b.status)).length} />
-          <Stat label="Upcoming meetings" value={meetings.length} href={`${base}/meetings?view=agenda`} />
-        </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {projectProgress}{activeSprints}{meetingCard}
-          <Card title="Recent updates" flush>
-            {history.length === 0 ? <Empty title="No updates yet" /> : (
-              <ul className="divide-y divide-line">{history.map((h) => (
-                <li key={h.id} className="px-4 py-2.5 text-sm"><Link href={`${base}/bugs/${h.bugs.id}`} className="font-medium hover:underline">{h.bugs.key} {h.bugs.title}</Link>
-                  <p className="text-xs text-muted">{h.to_status.replaceAll("_", " ")} · {fmtDateTime(h.created_at, zone)}</p></li>
-              ))}</ul>
-            )}
-          </Card>
+        <Metrics className="mb-4" items={[
+          { label: "Shared projects", value: running.length, href: `${base}/projects`, icon: FolderKanban },
+          { label: "Your open reports", value: mine.filter((b) => !BUG_DONE.includes(b.status)).length, href: `${base}/bugs`, icon: BugIcon },
+          { label: "Resolved reports", value: mine.filter((b) => RESOLVED.includes(b.status)).length, icon: CheckCircle2 },
+          { label: "Upcoming meetings", value: meetingCount, href: `${base}/calendar?view=agenda`, icon: CalendarDays },
+        ]} />
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+          <div className="min-w-0 space-y-4 xl:col-span-2">
+            <ProjectOverview rows={rows} />
+            <Card title="Work shared with you" flush>
+              {shared.length === 0 ? <Empty compact title="Nothing has been shared yet" /> : shared.map((s) => (
+                <div key={s.project.id} className="border-b border-line last:border-0">
+                  <p className="px-4 pt-3 pb-1.5 text-xs font-semibold"><Link href={`${base}/projects/${s.project.id}`} className="hover:text-accent-text">{s.project.name}</Link></p>
+                  <ClientTaskList rows={s.tasks.slice(0, 6)} />
+                </div>
+              ))}
+            </Card>
+            <Card title="Your reports" flush actions={<More href={`${base}/bugs`} />}>{bugList(mine, "You have not reported anything yet")}</Card>
+          </div>
+          <div className="min-w-0 space-y-4">
+            {sprintCard}{meetingCard}
+            <Card title="Recent updates" flush>
+              {history.length === 0 ? <Empty compact title="No updates yet" /> : (
+                <ul className="divide-y divide-line">{history.map((h) => (
+                  <li key={h.id} className="px-4 py-2.5"><Link href={`${base}/bugs/${h.bugs.id}`} className="block truncate text-[13px] font-medium hover:text-accent-text">{h.bugs.title}</Link>
+                    <p className="text-[11px] text-faint">{h.bugs.key} moved to {optionOf(flow.bugStatuses, h.to_status).label} · {fmtDate(h.created_at, zone)}</p></li>
+                ))}</ul>
+              )}
+            </Card>
+          </div>
         </div>
       </>
     );
   }
 
-  const [tasks, activityRes] = await Promise.all([
-    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId)),
-    db.from("activity_logs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(10),
-  ]);
-  const activity = unwrap<Activity[]>(activityRes);
-  const pending = tasks.filter((t) => t.status !== "done");
+  const flow = workflow(ctx.workspace.settings.workflow, chosen?.settings);
   const mine = pending.filter((t) => t.assignee_id === ctx.userId);
-  const overdue = (list: Task[]) => list.filter((t) => t.due_date && t.due_date < today);
   const myBugs = openBugs.filter((b) => b.assignee_id === ctx.userId);
-  const toVerify = bugs.filter((b) => b.status === "ready_for_qa");
+  const completed = tasks.filter((t) => inPeriod(t.completed_at)), completedBefore = tasks.filter((t) => inPrevious(t.completed_at));
+  const resolved = bugs.filter((b) => RESOLVED.includes(b.status) && inPeriod(b.closed_at ?? b.resolved_at));
+  const toVerify = openBugs.filter((b) => b.status === "ready_for_qa");
+  const reopened = openBugs.filter((b) => b.status === "reopened");
+  const severe = openBugs.filter((b) => ["critical", "major"].includes(b.severity));
   const testing = pending.filter((t) => t.status === "qa_testing");
-  const scope = personal ? mine : pending;
+  const activity = scoped(unwrap<Activity[]>(await (manager || qa
+    ? db.from("activity_logs").select("*").eq("workspace_id", workspaceId)
+    : db.from("activity_logs").select("*").eq("workspace_id", workspaceId).eq("actor_id", ctx.userId)
+  ).order("created_at", { ascending: false }).limit(chosen ? 200 : 12))).slice(0, 12);
+  const soon = addDays(today, 14);
+  const deadlines = [
+    ...(manager ? pending : mine).filter((t) => t.due_date && t.due_date >= today && t.due_date <= soon).map((t) => ({ id: t.id, date: t.due_date!, title: t.title, meta: `${t.key} · task`, href: `${base}/tasks/${t.id}` })),
+    ...sprints.filter((s) => s.end_date <= soon).map((s) => ({ id: s.id, date: s.end_date, title: s.name, meta: `${projectNames[s.project_id]} · sprint ends`, href: `${base}/sprints/${s.id}` })),
+    ...running.filter((p) => p.deadline && p.deadline >= today && p.deadline <= soon).map((p) => ({ id: p.id, date: p.deadline!, title: p.name, meta: "Project deadline", href: `${base}/projects/${p.id}` })),
+  ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 7);
+
+  const distribution = (
+    <Card title="Tasks by status" actions={<More href={`${base}/board`}>Board</More>}>
+      <BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${base}/tasks` }))} />
+    </Card>
+  );
+  const deadlineCard = (
+    <Card title="Due in the next 14 days" flush>
+      {deadlines.length === 0 ? <Empty compact icon={CalendarDays} title="No upcoming deadlines" /> : (
+        <ul className="divide-y divide-line">{deadlines.map((d) => (
+          <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2 hover:bg-hover">
+            <div className="min-w-0"><Link href={d.href} scroll={false} className="block truncate text-[13px] font-medium hover:text-accent-text">{d.title}</Link><p className="truncate text-[11px] text-faint">{d.meta}</p></div>
+            <span className="shrink-0 text-xs text-muted">{d.date === today ? "Today" : fmtDate(d.date).replace(/ \d{4}$/, "")}</span>
+          </li>
+        ))}</ul>
+      )}
+    </Card>
+  );
+  const activityCard = <Card title={manager || qa ? "Recent activity" : "My recent activity"} flush actions={<More href={`${base}/activity`} />}><ActivityList items={activity} /></Card>;
+  const severity = (
+    <Card title="Open bugs by severity" actions={<More href={`${base}/bugs`}>Bug tracker</More>}>
+      <BarList empty="No open bugs" items={flow.severities.map((s) => ({ label: s.label, tone: s.tone, count: openBugs.filter((b) => b.severity === s.value).length, href: `${base}/bugs` }))} />
+    </Card>
+  );
+
+  const metrics: Metric[] = manager ? [
+    { label: "Total projects", value: projects.length, hint: `${projects.filter((p) => p.status === "completed").length} completed`, href: `${base}/projects`, icon: FolderKanban },
+    { label: "Active projects", value: projects.filter((p) => p.status === "active").length, href: `${base}/projects`, icon: CircleDot },
+    { label: "Total tasks", value: tasks.length, href: `${base}/tasks`, icon: ListTodo },
+    { label: "Open tasks", value: pending.length, hint: `${mine.length} assigned to you`, href: `${base}/tasks`, icon: ListTodo },
+    { label: "Completed tasks", value: completed.length, hint: compare(completed.length, completedBefore.length), href: `${base}/tasks?scope=done`, icon: CheckCircle2 },
+    { label: "Overdue tasks", value: overdue(pending).length, tone: overdue(pending).length ? "danger" : undefined, href: `${base}/tasks?scope=overdue`, icon: AlertTriangle },
+    { label: "Open bugs", value: openBugs.length, hint: `${openBugs.filter((b) => b.severity === "critical").length} critical`, tone: openBugs.some((b) => b.severity === "critical") ? "danger" : undefined, href: `${base}/bugs`, icon: BugIcon },
+    { label: "Resolved bugs", value: resolved.length, hint: `verified or closed, ${days} days`, icon: CheckCircle2 },
+    { label: "Active sprints", value: sprints.length, href: `${base}/sprints`, icon: Timer },
+    { label: "Upcoming meetings", value: meetingCount, href: `${base}/meetings`, icon: Video },
+  ] : qa ? [
+    { label: "Ready for QA", value: toVerify.length, tone: toVerify.length ? "warning" : undefined, href: `${base}/bugs?scope=verify`, icon: CircleDot },
+    { label: "Reopened bugs", value: reopened.length, tone: reopened.length ? "danger" : undefined, href: `${base}/bugs`, icon: AlertTriangle },
+    { label: "Open critical & major", value: severe.length, href: `${base}/bugs`, icon: BugIcon },
+    { label: "Tasks in QA testing", value: testing.length, href: `${base}/board`, icon: ListTodo },
+    { label: "My open tasks", value: mine.length, hint: `${overdue(mine).length} overdue`, href: `${base}/tasks?scope=mine`, icon: ListTodo },
+    { label: "Resolved bugs", value: resolved.length, hint: `verified or closed, ${days} days`, icon: CheckCircle2 },
+  ] : [
+    { label: "My open tasks", value: mine.length, href: `${base}/tasks?scope=mine`, icon: ListTodo },
+    { label: "In progress", value: mine.filter((t) => t.status === "in_progress").length, icon: CircleDot },
+    { label: "Awaiting review", value: mine.filter((t) => t.status === "in_review").length, icon: CircleDot },
+    { label: "My overdue tasks", value: overdue(mine).length, tone: overdue(mine).length ? "danger" : undefined, href: `${base}/tasks?scope=overdue`, icon: AlertTriangle },
+    { label: "Bugs assigned to me", value: myBugs.length, hint: `${myBugs.filter((b) => b.severity === "critical").length} critical`, href: `${base}/bugs?scope=mine`, icon: BugIcon },
+    { label: "Completed by me", value: completed.filter((t) => t.assignee_id === ctx.userId).length, hint: compare(completed.filter((t) => t.assignee_id === ctx.userId).length, completedBefore.filter((t) => t.assignee_id === ctx.userId).length), icon: CheckCircle2 },
+  ];
 
   return (
     <>
       {header}
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {personal ? (
+      <Metrics className="mb-4" items={metrics} />
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        {manager ? (
           <>
-            <Stat label="My open tasks" value={mine.length} href={`${base}/board?view=mine`} />
-            <Stat label="My overdue tasks" value={overdue(mine).length} tone={overdue(mine).length ? "danger" : undefined} href={`${base}/board?view=mine&overdue=1`} />
-            {ctx.role === "qa" ? (
-              <>
-                <Stat label="Bugs ready for QA" value={toVerify.length} href={`${base}/bugs?view=kanban`} tone={toVerify.length ? "warning" : undefined} />
-                <Stat label="Tasks in QA testing" value={testing.length} href={`${base}/board`} />
-              </>
-            ) : (
-              <>
-                <Stat label="Bugs assigned to me" value={myBugs.length} href={`${base}/bugs`} />
-                <Stat label="My critical bugs" value={myBugs.filter((b) => b.severity === "critical").length} tone={myBugs.some((b) => b.severity === "critical") ? "danger" : undefined} />
-              </>
-            )}
+            <div className="min-w-0 xl:col-span-2"><ProjectOverview rows={rows} /></div>
+            <div className="min-w-0 xl:pt-10">{distribution}</div>
+            <div className="min-w-0 xl:col-span-2"><TaskOverview tasks={tasks} days={days} /></div>
+            <div className="min-w-0 xl:pt-10">{sprintCard}</div>
+            <div className="min-w-0 xl:col-span-2"><Card title="Critical and recently updated bugs" flush actions={<More href={`${base}/bugs`} />}>{bugList([...openBugs].sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical")), "No open bugs")}</Card></div>
+            <div className="min-w-0 space-y-4">{severity}{toVerify.length > 0 && <Card title={`Awaiting verification (${toVerify.length})`} flush>{bugList(toVerify, "")}</Card>}</div>
+            <div className="min-w-0 xl:col-span-2"><Chart title="Team workload (open items)" kind="bars" xKey="name" xLabel="Person" series={[{ key: "tasks", label: "Tasks" }, { key: "bugs", label: "Bugs" }]} data={workload(ctx.members.filter((m) => m.role !== "client"), pending, openBugs)} empty="No assigned open work" /></div>
+            <div className="min-w-0 space-y-4">{meetingCard}{deadlineCard}</div>
+            <div className="min-w-0 xl:col-span-3">{activityCard}</div>
+          </>
+        ) : qa ? (
+          <>
+            <div className="min-w-0 space-y-4 xl:col-span-2">
+              <Card title={`Verification queue (${toVerify.length})`} flush actions={<More href={`${base}/bugs?scope=verify`} />}>{bugList(toVerify, "Nothing is waiting for verification")}</Card>
+              {reopened.length > 0 && <Card title={`Reopened (${reopened.length})`} flush>{bugList(reopened, "")}</Card>}
+              <Card title="Critical and major open bugs" flush>{bugList(severe, "No critical or major bugs open")}</Card>
+              <section><h2 className="mb-2 text-sm font-semibold">Tasks in QA testing</h2><TaskTable compact tasks={testing} pageSize={6} empty={<Empty compact title="No tasks in QA testing" />} /></section>
+              <TaskOverview tasks={tasks} days={days} title="My tasks" />
+              <Card title="Recently updated bugs" flush actions={<More href={`${base}/bugs`} />}>{bugList(bugs, "No bugs yet")}</Card>
+            </div>
+            <div className="min-w-0 space-y-4">{severity}{sprintCard}{meetingCard}{deadlineCard}{activityCard}</div>
           </>
         ) : (
           <>
-            <Stat label="Active projects" value={current.length} hint={`${sprints.length} with an active sprint`} href={`${base}/projects`} />
-            <Stat label="Pending tasks" value={pending.length} hint={`${mine.length} assigned to you`} href={`${base}/board`} />
-            <Stat label="Overdue tasks" value={overdue(pending).length} tone={overdue(pending).length ? "danger" : undefined} href={`${base}/board?view=table&overdue=1`} />
-            <Stat label="Open bugs" value={openBugs.length} hint={`${openBugs.filter((b) => b.severity === "critical").length} critical`} tone={openBugs.some((b) => b.severity === "critical") ? "danger" : undefined} href={`${base}/bugs`} />
+            <div className="min-w-0 space-y-4 xl:col-span-2">
+              <TaskOverview tasks={tasks} days={days} title="My work" />
+              <Card title={`Bugs assigned to me (${myBugs.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(myBugs, "No open bugs assigned to you")}</Card>
+              <section><h2 className="mb-2 text-sm font-semibold">Recently updated tasks of mine</h2><TaskTable compact keepOrder tasks={tasks.filter((t) => t.assignee_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5)} pageSize={5} empty={<Empty compact title="Nothing yet" />} /></section>
+              <ProjectOverview rows={rows} />
+            </div>
+            <div className="min-w-0 space-y-4">{sprintCard}{deadlineCard}{meetingCard}{distribution}{activityCard}</div>
           </>
         )}
-      </div>
-      <div className="space-y-4">
-        <section>
-          <h2 className="mb-2 text-sm font-semibold">{personal ? "My tasks" : "Tasks assigned to me"}</h2>
-          <TaskTable tasks={mine.slice(0, 8)} emptyHint="Nothing is assigned to you right now." />
-        </section>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {activeSprints}
-          {meetingCard}
-          <Card title={ctx.role === "qa" ? "Waiting for verification" : personal ? "My open bugs" : "Critical and recent open bugs"} flush>
-            <BugLines base={base} empty="Nothing waiting." bugs={(ctx.role === "qa" ? toVerify : personal ? myBugs : [...openBugs].sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical"))).slice(0, 6)} />
-          </Card>
-          {projectProgress}
-          {!personal && (
-            <Chart title="Team workload (open items)" kind="bars" xKey="name" xLabel="Person" series={[{ key: "tasks", label: "Tasks" }, { key: "bugs", label: "Bugs" }]}
-              data={workload(ctx.members.filter((m) => m.role !== "client"), scope, openBugs)} empty="No assigned open work" />
-          )}
-          <Card title="Recent activity"><ActivityList items={activity} /></Card>
-        </div>
       </div>
     </>
   );

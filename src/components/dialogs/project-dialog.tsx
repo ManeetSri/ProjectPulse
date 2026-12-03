@@ -16,17 +16,17 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   const router = useRouter();
 
   const fields: Field[] = [
-    { name: "name", label: "Project name", half: !project },
-    { name: "key", label: "Key", half: true, hidden: !!project, placeholder: "WEB", help: "Prefix for task and bug IDs. Cannot be changed later." },
+    { name: "name", label: "Project name", section: "Basics", half: !project, required: true },
+    { name: "key", label: "Key", required: true, half: true, hidden: !!project, placeholder: "WEB", help: "Prefix for task and bug IDs. Cannot be changed later." },
     { name: "description", label: "Description", type: "textarea" },
-    { name: "client_name", label: "Client name", half: true },
+    { name: "client_name", label: "Client name", section: "Client", half: true },
     { name: "client_contact", label: "Client contact", half: true },
-    { name: "start_date", label: "Start date", type: "date", half: true },
+    { name: "start_date", label: "Start date", section: "Schedule and access", type: "date", half: true },
     { name: "deadline", label: "Deadline", type: "date", half: true },
     { name: "status", label: "Status", type: "select", half: true, options: PROJECT_STATUSES },
     { name: "visibility", label: "Access", type: "select", half: true, options: PROJECT_VISIBILITY, disabled: !!project && !canp(ws, project.id, "project.manage_access"),
       help: "Restricted: assigned members only. Workspace-wide: the internal team, never clients." },
-    { name: "member_ids", label: "Project members (you are added automatically)", type: "checklist", hidden: !!project, options: choices(ws.members.filter((m) => m.user_id !== ws.userId)) },
+    { name: "member_ids", label: "Project members (you are added automatically)", section: "Team", type: "checklist", hidden: !!project, options: choices(ws.members.filter((m) => m.user_id !== ws.userId)) },
     { name: "allow_parallel_sprints", label: "Allow more than one active sprint at the same time", type: "checkbox" },
   ];
 

@@ -1,13 +1,15 @@
 "use client";
-import { Trash2 } from "lucide-react";
+import { TimeAgo } from "../time-ago";
+import { History, MessageSquare, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
-import { fmtDateTime, timeAgo } from "@/lib/format";
+import { fmtDateTime } from "@/lib/format";
 import { canManageProject, isClient, isWritable } from "@/lib/permissions";
 import type { Activity, Comment, StatusEvent } from "@/lib/types";
-import { Avatar, Badge, Button, Card, Empty } from "../ui";
+import { Avatar, Badge, Button, Empty, IconButton } from "../ui";
 import { must, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
-import { useLookups, useWorkspace } from "../workspace-context";
+import { useLookups } from "../workspace-context";
 
 type Kind = "task" | "bug";
 type Target = { kind: Kind; entityId: string; projectId: string };
@@ -33,37 +35,38 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
   };
 
   return (
-    <Card title={`Comments (${comments.length})`}>
-      <ul className="space-y-4">
-        {comments.map((c) => {
-          const name = nameOf(c.author_id) ?? "System";
-          return (
-            <li key={c.id} className="flex gap-3">
-              <Avatar name={name} />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold">{name}</span>
-                  <span className="text-xs text-muted" title={fmtDateTime(c.created_at, ws.profile.timezone)}>{timeAgo(c.created_at)}</span>
-                  {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
-                  {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
-                  {isWritable(ws) && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
-                    <button type="button" className="ml-auto text-muted hover:text-danger" aria-label="Delete comment"
-                      onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={14} /></button>
-                  )}
+    <div>
+      {comments.length === 0 ? <Empty compact icon={MessageSquare} title="No comments yet" /> : (
+        <ul className="divide-y divide-line">
+          {comments.map((c) => {
+            const name = nameOf(c.author_id) ?? "System";
+            return (
+              <li key={c.id} className="flex gap-2.5 px-4 py-3">
+                <Avatar name={name} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-medium">{name}</span>
+                    <span className="text-[11px] text-faint"><TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} /></span>
+                    {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
+                    {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
+                    {isWritable(ws) && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
+                      <IconButton label="Delete comment" danger className="ml-auto !size-6" onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={13} /></IconButton>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap">{c.body}</p>
                 </div>
-                <p className="mt-0.5 text-sm break-words whitespace-pre-wrap">{c.body}</p>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {comments.length === 0 && <p className="text-sm text-muted">No comments yet.</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {isWritable(ws) && (
-        <div className="mt-4 border-t border-line pt-4">
-          <textarea aria-label="Write a comment" className="control" rows={3} maxLength={10000} placeholder="Add a comment or technical note…" value={body} onChange={(e) => setBody(e.target.value)} />
-          <div className="mt-2 flex flex-wrap items-center gap-3">
+        <form className="border-t border-line p-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+          <textarea aria-label="Write a comment" className="control" rows={3} maxLength={10000} placeholder="Add a comment or technical note…" value={body} onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }} />
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
             {mentionable.length > 0 && (
-              <select aria-label="Mention someone" className="control !w-auto !py-1 !text-xs" value="" onChange={(e) => {
+              <select aria-label="Mention someone" className="control !w-auto" value="" onChange={(e) => {
                 const person = mentionable.find((m) => m.user_id === e.target.value);
                 if (!person) return;
                 setMentions((m) => [...new Set([...m, person.user_id])]);
@@ -74,54 +77,61 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
               </select>
             )}
             {hasVisibility && (
-              <label className="flex items-center gap-1.5 text-xs">
-                <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
-                Internal (hidden from clients)
-              </label>
+              <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="check" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal (hidden from clients)</label>
             )}
-            <Button variant="primary" small className="ml-auto" disabled={busy || !body.trim()} onClick={() => void submit()}>Comment</Button>
+            <Button type="submit" variant="primary" small className="ml-auto" disabled={busy || !body.trim()}>Comment</Button>
           </div>
-        </div>
+        </form>
       )}
-    </Card>
+    </div>
   );
 }
 
-export function ActivityList({ items, empty = "No activity yet." }: { items: Activity[]; empty?: string }) {
-  const { nameOf } = useLookups();
-  const ws = useWorkspace();
-  if (items.length === 0) return <Empty title={empty} />;
+const PLACE: Record<string, string> = { task: "tasks", bug: "bugs", meeting: "meetings", sprint: "sprints", project: "projects" };
+
+export function ActivityList({ items, empty = "No activity yet", showEntity = true }: { items: Activity[]; empty?: string; showEntity?: boolean }) {
+  const { ws, nameOf, projectOf } = useLookups();
+  if (items.length === 0) return <Empty compact icon={History} title={empty} />;
+  const team = !isClient(ws);
   return (
-    <ul className="space-y-3">
-      {items.map((a) => {
+    <ol className="px-4 py-3">
+      {items.map((a, i) => {
         const name = nameOf(a.actor_id) ?? "System";
+        const place = PLACE[a.entity_type];
+        const href = showEntity && place && a.entity_id && (team || a.entity_type !== "task") ? `/w/${ws.workspace.id}/${place}/${a.entity_id}` : null;
+        const project = projectOf(a.project_id)?.name;
         return (
-          <li key={a.id} className="flex gap-3">
-            <Avatar name={name} size={24} />
-            <p className="min-w-0 text-sm break-words">
-              <span className="font-medium">{name}</span> {a.summary}
-              <span className="ml-2 text-xs whitespace-nowrap text-muted" title={fmtDateTime(a.created_at, ws.profile.timezone)}>{timeAgo(a.created_at)}</span>
-            </p>
+          <li key={a.id} className="relative flex gap-2.5 pb-3.5 last:pb-0">
+            {i < items.length - 1 && <span aria-hidden className="absolute top-6 bottom-0.5 left-[11px] w-px bg-line" />}
+            <Avatar name={name} size={22} />
+            <div className="min-w-0 flex-1 text-[13px]">
+              <p className="break-words"><span className="font-medium">{name}</span> <span className="text-muted">{a.summary}</span></p>
+              <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-faint">
+                <TimeAgo value={a.created_at} title={fmtDateTime(a.created_at, ws.profile.timezone)} />
+                {project && <span>· {project}</span>}
+                {href && <Link href={href} scroll={false} className="font-medium text-accent-text hover:underline">Open {a.entity_type}</Link>}
+              </p>
+            </div>
           </li>
         );
       })}
-    </ul>
+    </ol>
   );
 }
 
 export function StatusTimeline({ events, labels }: { events: StatusEvent[]; labels: { value: string; label: string }[] }) {
   const { ws, nameOf } = useLookups();
   const label = (v: string) => labels.find((l) => l.value === v)?.label ?? v;
+  if (!events.length) return <Empty compact icon={History} title="No status changes recorded" />;
   return (
-    <Card title="Status history">
-      <ol className="space-y-2.5 border-l border-line pl-4">
-        {events.map((e) => (
-          <li key={e.id} className="text-sm">
-            <p className="font-medium">{e.from_status ? `${label(e.from_status)} → ${label(e.to_status)}` : `Created as ${label(e.to_status)}`}</p>
-            <p className="text-xs text-muted">{nameOf(e.changed_by) ?? "System"} · {fmtDateTime(e.created_at, ws.profile.timezone)}</p>
-          </li>
-        ))}
-      </ol>
-    </Card>
+    <ol className="mx-5 my-3.5 space-y-3 border-l border-line pl-4">
+      {events.map((e) => (
+        <li key={e.id} className="relative text-[13px]">
+          <span aria-hidden className="absolute top-1.5 -left-[20.5px] size-2 rounded-full border-2 border-surface bg-faint" />
+          <p className="font-medium">{e.from_status ? `${label(e.from_status)} → ${label(e.to_status)}` : `Created as ${label(e.to_status)}`}</p>
+          <p className="text-[11px] text-faint">{nameOf(e.changed_by) ?? "System"} · {fmtDateTime(e.created_at, ws.profile.timezone)}</p>
+        </li>
+      ))}
+    </ol>
   );
 }

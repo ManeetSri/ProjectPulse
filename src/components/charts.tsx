@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { Button, Card, Empty } from "./ui";
 
 type Datum = Record<string, string | number | null>;
-export type Series = { key: string; label: string };
+export type Series = { key: string; label: string; dashed?: boolean };
 
 type Props = {
   title: string;
@@ -23,10 +23,10 @@ type Props = {
 const color = (i: number) => `var(--series-${i + 1})`;
 const axis = { stroke: "var(--border)", tick: { fill: "var(--muted)", fontSize: 11 }, tickLine: false } as const;
 const tooltip = {
-  contentStyle: { background: "var(--surface)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 },
+  contentStyle: { background: "var(--elevated)", border: "1px solid var(--border-strong)", borderRadius: 6, fontSize: 12, boxShadow: "var(--shadow-pop)" },
   labelStyle: { color: "var(--text)", fontWeight: 600 },
   itemStyle: { color: "var(--text)" },
-  cursor: { fill: "var(--surface-2)", stroke: "var(--border)" },
+  cursor: { fill: "var(--hover)", stroke: "var(--border-strong)" },
 } as const;
 const legend = <Legend iconSize={9} wrapperStyle={{ fontSize: 12 }} formatter={(v: string) => <span style={{ color: "var(--muted)" }}>{v}</span>} />;
 
@@ -36,8 +36,8 @@ export function Chart({ title, note, data, xKey, xLabel, series, kind, empty }: 
   const none = data.length === 0 || data.every((d) => series.every((s) => !d[s.key]));
   const height = kind === "bars" ? Math.max(140, data.length * (series.length * 16 + 18) + 40) : 240;
   return (
-    <Card title={title} actions={!none && <Button variant="ghost" small onClick={() => setTable(!table)}>{table ? "View chart" : "View data"}</Button>}>
-      {none ? <Empty title={empty ?? "No data for this selection"} /> : table ? (
+    <Card title={title} actions={!none && <Button variant="ghost" small aria-pressed={table} onClick={() => setTable(!table)}>{table ? "View chart" : "View data"}</Button>}>
+      {none ? <Empty compact title={empty ?? "No data for this selection"} /> : table ? (
         <div className="max-h-72 overflow-auto">
           <table className="table">
             <thead><tr><th>{xLabel}</th>{series.map((s) => <th key={s.key}>{s.label}</th>)}</tr></thead>
@@ -54,7 +54,7 @@ export function Chart({ title, note, data, xKey, xLabel, series, kind, empty }: 
                 <YAxis {...axis} axisLine={false} allowDecimals={false} />
                 <Tooltip {...tooltip} />
                 {series.length > 1 && legend}
-                {series.map((s, i) => <Line key={s.key} dataKey={s.key} name={s.label} stroke={color(i)} strokeWidth={2} dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />)}
+                {series.map((s, i) => <Line key={s.key} dataKey={s.key} name={s.label} stroke={color(i)} strokeWidth={2} strokeDasharray={s.dashed ? "5 4" : undefined} dot={false} activeDot={{ r: 4, stroke: "var(--surface)", strokeWidth: 2 }} isAnimationActive={false} />)}
               </LineChart>
             ) : kind === "columns" ? (
               <BarChart data={data} margin={{ top: 6, right: 12, left: -16, bottom: 0 }} barGap={2}>

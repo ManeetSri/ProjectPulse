@@ -1,4 +1,6 @@
 const DAY = 86_400_000;
+/** Server and browser disagree on September's abbreviation, which would break hydration. */
+const month = (text: string) => text.replace("Sept", "Sep");
 
 export const todayIn = (timeZone = "UTC") => {
   try {
@@ -12,8 +14,8 @@ export const todayIn = (timeZone = "UTC") => {
 export const fmtDate = (value: string | null | undefined, timeZone?: string) => {
   if (!value) return "—";
   const dateOnly = value.length === 10;
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: dateOnly ? "UTC" : safeZone(timeZone) })
-    .format(new Date(dateOnly ? `${value}T00:00:00Z` : value));
+  return month(new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: dateOnly ? "UTC" : safeZone(timeZone) })
+    .format(new Date(dateOnly ? `${value}T00:00:00Z` : value)));
 };
 
 export const safeZone = (tz?: string) => {
@@ -22,7 +24,7 @@ export const safeZone = (tz?: string) => {
 };
 
 export const fmtDateTime = (value: string, timeZone?: string) =>
-  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: safeZone(timeZone) }).format(new Date(value));
+  month(new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: safeZone(timeZone) }).format(new Date(value)));
 
 export const fmtTime = (value: string, timeZone?: string) =>
   new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: safeZone(timeZone) }).format(new Date(value));

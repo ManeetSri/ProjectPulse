@@ -22,7 +22,7 @@ export function LoginForm() {
       <h1 className="mb-4 text-lg font-semibold">Sign in</h1>
       {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
       <Form schema={loginSchema} defaults={{ email: "", password: "" }} submitLabel="Sign in"
-        fields={[{ name: "email", label: "Email", type: "email" }, { name: "password", label: "Password", type: "password" }]}
+        fields={[{ name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true }]}
         onSubmit={async (v) => {
           setError("");
           const { error: e } = await supabase().auth.signInWithPassword(v);
@@ -30,8 +30,8 @@ export function LoginForm() {
           router.push(next);
           router.refresh();
         }}
-        footer={<Link href="/forgot-password" className={`${link} text-sm`}>Forgot password?</Link>} />
-      <p className="mt-5 text-center text-sm text-muted">New here? <Link className={link} href={withNext("/signup", next)}>Create an account</Link></p>
+        footer={<Link href="/forgot-password" className={`${link} text-[13px]`}>Forgot password?</Link>} />
+      <p className="mt-5 text-center text-[13px] text-muted">New here? <Link className={link} href={withNext("/signup", next)}>Create an account</Link></p>
     </>
   );
 }
@@ -48,7 +48,7 @@ export function SignupForm() {
       <h1 className="mb-4 text-lg font-semibold">Create your account</h1>
       {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
       <Form schema={signupSchema} defaults={{ full_name: "", email: params.get("email") ?? "", password: "" }} submitLabel="Create account"
-        fields={[{ name: "full_name", label: "Full name" }, { name: "email", label: "Email", type: "email" }, { name: "password", label: "Password", type: "password", help: "At least 8 characters." }]}
+        fields={[{ name: "full_name", label: "Full name", required: true }, { name: "email", label: "Email", type: "email", required: true }, { name: "password", label: "Password", type: "password", required: true, help: "At least 8 characters." }]}
         onSubmit={async (v) => {
           setError("");
           const { data, error: e } = await supabase().auth.signUp({
@@ -58,7 +58,7 @@ export function SignupForm() {
           if (e) { setError(e.message); return false; }
           if (data.session) { router.push(next); router.refresh(); } else setSent(v.email);
         }} />
-      <p className="mt-5 text-center text-sm text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
+      <p className="mt-5 text-center text-[13px] text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
     </>
   );
 }
@@ -78,7 +78,7 @@ export function ForgotForm() {
             if (e) setError(e.message); else setSent(true);
           }} />
       )}
-      <p className="mt-5 text-center text-sm"><Link className={link} href="/login">Back to sign in</Link></p>
+      <p className="mt-5 text-center text-[13px]"><Link className={link} href="/login">Back to sign in</Link></p>
     </>
   );
 }

@@ -7,7 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceLayout({ children, params }: { children: ReactNode; params: Promise<{ workspaceId: string }> }) {
+export default async function WorkspaceLayout({ children, drawer, params }: { children: ReactNode; drawer: ReactNode; params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await params;
   const ctx = await getWorkspace(workspaceId);
   const db = await createClient();
@@ -18,7 +18,7 @@ export default async function WorkspaceLayout({ children, params }: { children: 
   return (
     <WorkspaceProvider key={workspaceId} value={ctx}>
       <ThemeSync theme={ctx.profile.theme} />
-      <Shell unread={count ?? 0}>{children}</Shell>
+      <Shell unread={count ?? 0}>{children}{drawer}</Shell>
     </WorkspaceProvider>
   );
 }

@@ -32,15 +32,15 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
   const triage = canTriage(ws, projectId);
 
   const fields: Field[] = [
-    { name: "project_id", label: "Project", type: "select", disabled: !!bug, options: (bug ? ws.projects : reportable).map((p) => ({ value: p.id, label: p.name })) },
+    { name: "project_id", label: "Project", section: "Summary", type: "select", required: true, disabled: !!bug, options: (bug ? ws.projects : reportable).map((p) => ({ value: p.id, label: p.name })) },
     { name: "kind", label: "Type", type: "select", half: true, options: BUG_KINDS, disabled: lock("kind") },
     { name: "severity", label: "Severity", type: "select", half: true, options: flow(projectId).severities, disabled: lock("severity") },
-    { name: "title", label: "Title", disabled: lock("title") },
+    { name: "title", label: "Title", required: true, placeholder: "One line describing the problem", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", disabled: lock("description") },
-    { name: "steps", label: "Steps to reproduce", type: "textarea", disabled: lock("steps") },
+    { name: "steps", label: "Steps to reproduce", section: "Reproduction", placeholder: "1. …\n2. …", type: "textarea", disabled: lock("steps") },
     { name: "expected_result", label: "Expected result", type: "textarea", rows: 2, half: true, disabled: lock("expected_result") },
     { name: "actual_result", label: "Actual result", type: "textarea", rows: 2, half: true, disabled: lock("actual_result") },
-    { name: "environment", label: "Environment", type: "select", half: true, options: ENVIRONMENTS, disabled: lock("environment") },
+    { name: "environment", label: "Environment", section: "Environment and triage", type: "select", half: true, options: ENVIRONMENTS, disabled: lock("environment") },
     { name: "app_version", label: "App / build version", half: true, disabled: lock("app_version") },
     { name: "priority", label: "Priority", type: "select", half: true, options: BUG_PRIORITIES, hidden: client, disabled: lock("priority") },
     { name: "assignee_id", label: "Assigned developer", type: "select", half: true, hidden: !triage, options: (v) => choices(teamOf(ws, v.project_id), "Unassigned") },
@@ -60,7 +60,7 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
 
   return (
     <Modal title={bug ? `Edit ${bug.key}` : "Report a bug"} onClose={onClose} wide>
-      {tasks === null ? <p className="text-sm text-muted">Loading…</p> : (
+      {tasks === null ? <div className="space-y-3" role="status" aria-label="Loading"><div className="skeleton h-8" /><div className="skeleton h-24" /></div> : (
         <Form fields={fields} schema={bugSchema} defaults={initial} submitLabel={bug ? "Save changes" : "Submit report"} onCancel={onClose}
           onValues={(v) => setProjectId(v.project_id)}
           onSubmit={async (v) => {

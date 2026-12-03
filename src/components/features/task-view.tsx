@@ -1,105 +1,129 @@
 "use client";
-import { Pencil, Trash2 } from "lucide-react";
+import { TimeAgo } from "../time-ago";
+import { Link2, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
-import { todayIn, fmtDate, fmtDateTime } from "@/lib/format";
-import { canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
+import { fmtDate, fmtDateTime, todayIn } from "@/lib/format";
+import { canEdit, editableTaskFields } from "@/lib/permissions";
 import type { Activity, Attachment, Comment, StatusEvent, Task } from "@/lib/types";
 import { NewBugButton } from "../dialogs/bug-dialog";
-import { TaskDialog } from "../dialogs/task-dialog";
-import { Badge, Button, Card, PageHeader, Person, Status } from "../ui";
+import { useFeedback } from "../feedback";
+import { Badge, buttonClass, Card, IconButton, Level, Person, Row, rowLink, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
-import { useTrash } from "../use-trash";
-import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
-import { ActivityList, Comments, StatusTimeline } from "./discussion";
+import { choices, teamOf, useLookups } from "../workspace-context";
 import { Files } from "./files";
-import { isOverdue } from "./tasks";
+import { HistoryPanel } from "./history-panel";
+import { isOverdue, TaskMenu, type SprintName } from "./tasks";
 
-export function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[7.5rem_1fr] items-center gap-2 py-1.5">
-      <dt className="text-xs font-medium text-muted">{label}</dt>
-      <dd className="min-w-0 text-sm break-words">{children}</dd>
-    </div>
-  );
+export type TaskData = {
+  task: Task; sprints: SprintName[]; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[];
+  activity: Activity[]; bugs: { id: string; key: string; title: string; status: string }[];
+};
+
+/** A value that saves when the field is left, so typing a date or number is not interrupted. */
+function LazyInput({ label, value, type, disabled, onSave }: { label: string; value: string; type: "date" | "number"; disabled: boolean; onSave: (v: string) => void }) {
+  return <input key={value} aria-label={label} type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "0.25" : undefined} defaultValue={value} disabled={disabled} className="control"
+    onBlur={(e) => { if (e.target.validity.valid && e.target.value !== value) onSave(e.target.value); }}
+    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
 }
 
-export function TaskView({ task, sprint, comments, attachments, history, activity, bugs }: {
-  task: Task; sprint: { id: string; name: string } | null; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[];
-  activity: Activity[]; bugs: { id: string; key: string; title: string; status: string }[];
-}) {
-  const { ws, nameOf, flow } = useLookups();
+export function TaskView({ task, sprints, comments, attachments, history, activity, bugs, inDrawer }: TaskData & { inDrawer?: boolean }) {
+  const { ws, nameOf, projectOf, flow } = useLookups();
   const { run, busy } = useRun();
-  const { trash, busy: trashing } = useTrash();
+  const { toast } = useFeedback();
   const router = useRouter();
   const f = flow(task.project_id);
   const fields = editableTaskFields(ws, task);
   const team = teamOf(ws, task.project_id);
-  const target = { kind: "task" as const, entityId: task.id, projectId: task.project_id };
   const base = `/w/${ws.workspace.id}`;
-
-  const patch = (changes: Partial<Task>, message: string) => run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message);
+  const sprint = sprints.find((s) => s.id === task.sprint_id);
+  const patch = (changes: Partial<Task>, message: string) => void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message);
+  const date = (key: "start_date" | "due_date", label: string) => canEdit(fields, key)
+    ? <LazyInput label={label} type="date" value={task[key] ?? ""} disabled={busy} onSave={(v) => patch({ [key]: v || null }, `${label} updated`)} />
+    : fmtDate(task[key]);
+  const hours = (key: "estimate_hours" | "actual_hours", label: string) => canEdit(fields, key)
+    ? <LazyInput label={label} type="number" value={task[key]?.toString() ?? ""} disabled={busy} onSave={(v) => patch({ [key]: v === "" ? null : Number(v) }, `${label} updated`)} />
+    : task[key] === null ? "—" : `${task[key]} h`;
 
   return (
-    <>
-      <PageHeader title={task.title}
-        description={<span className="inline-flex flex-wrap items-center gap-2">{task.key}{isOverdue(task, todayIn(ws.profile.timezone)) && <Badge tone="danger">Overdue</Badge>}{task.client_visible && <Badge tone="success">Visible to client</Badge>}</span>}
-        actions={<>
+    <div className="@container">
+      <div className="mb-4 flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1 basis-60">
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className="font-mono">{task.key}</span><Status options={f.taskStatuses} value={task.status} /><Level options={f.taskPriorities} value={task.priority} />
+            {isOverdue(task, todayIn(ws.profile.timezone)) && <Badge tone="danger">Overdue</Badge>}{task.client_visible && <Badge tone="success">Visible to client</Badge>}
+          </p>
+          {inDrawer ? <h3 className="mt-1.5 text-lg leading-6 font-semibold break-words">{task.title}</h3> : <h1 className="mt-1.5 text-[21px] leading-7 font-semibold tracking-tight break-words">{task.title}</h1>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <NewBugButton projectId={task.project_id} taskId={task.id} label="Report bug" variant="secondary" />
-          {fields.size > 0 && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <TaskDialog task={task} onClose={close} />} />}
-          {isWritable(ws) && canp(ws, task.project_id, "task.delete") && (
-            <Button variant="danger" disabled={busy || trashing} onClick={async () => {
-              if (await trash("task", task.id, task.key)) router.push(`${base}/projects/${task.project_id}`);
-            }}><Trash2 size={14} />Delete</Button>
-          )}
-        </>} />
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_20rem]">
+          <IconButton label="Copy link to this task" className="!size-8" onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}${base}/tasks/${task.id}`); toast("Link copied"); } catch { toast("Copy failed", "error"); } }}><Link2 size={15} /></IconButton>
+          <TaskMenu task={task} triggerClass={`${buttonClass()} !px-2`} trigger={<MoreHorizontal size={16} aria-hidden />}
+            // The record is gone, so leave it: back to the page underneath, or to its project.
+            afterDelete={() => (inDrawer ? router.back() : router.push(`${base}/projects/${task.project_id}`))} />
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-          <Card title="Description"><p className="text-sm break-words whitespace-pre-wrap">{task.description || <span className="text-muted">No description.</span>}</p></Card>
+          <Card title="Description">{task.description ? <p className="text-[13px] leading-6 break-words whitespace-pre-wrap">{task.description}</p> : <p className="text-[13px] text-faint">No description.</p>}</Card>
           {bugs.length > 0 && (
-            <Card title="Related bugs" flush>
+            <Card title={`Related bugs (${bugs.length})`} flush>
               <ul className="divide-y divide-line">
-                {bugs.map((b) => <li key={b.id} className="flex items-center justify-between gap-2 px-4 py-2.5"><Link className="truncate text-sm font-medium hover:underline" href={`${base}/bugs/${b.id}`}>{b.key} {b.title}</Link><Status options={f.bugStatuses} value={b.status} /></li>)}
+                {bugs.map((b) => <li key={b.id} className="flex items-center justify-between gap-2 px-4 py-2.5"><Link className={`${rowLink} truncate text-[13px]`} href={`${base}/bugs/${b.id}`}><span className="mr-2 font-mono text-xs text-faint">{b.key}</span>{b.title}</Link><Status options={f.bugStatuses} value={b.status} /></li>)}
               </ul>
             </Card>
           )}
           <Files place={{ type: "task", id: task.id, projectId: task.project_id }} files={attachments} />
-          <Comments target={target} comments={comments} mentionable={team} />
-          <Card title="Activity"><ActivityList items={activity} /></Card>
+          <HistoryPanel target={{ kind: "task", entityId: task.id, projectId: task.project_id }} comments={comments} mentionable={team} activity={activity} history={history} labels={f.taskStatuses} />
         </div>
-        <div className="space-y-4">
-          <Card title="Details">
+        <aside className="min-w-0">
+          <Card title="Properties">
             <dl>
               <Row label="Status">
                 {canEdit(fields, "status") ? (
-                  <select aria-label="Status" className="control" disabled={busy} value={task.status} onChange={(e) => void patch({ status: e.target.value }, "Status updated")}>
+                  <select aria-label="Status" className="control" disabled={busy} value={task.status} onChange={(e) => patch({ status: e.target.value }, "Status updated")}>
                     {f.taskStatuses.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                   </select>
                 ) : <Status options={f.taskStatuses} value={task.status} />}
               </Row>
+              <Row label="Priority">
+                {canEdit(fields, "priority") ? (
+                  <select aria-label="Priority" className="control" disabled={busy} value={task.priority} onChange={(e) => patch({ priority: e.target.value }, "Priority updated")}>
+                    {f.taskPriorities.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  </select>
+                ) : <Level options={f.taskPriorities} value={task.priority} />}
+              </Row>
               <Row label="Assignee">
                 {canEdit(fields, "assignee_id") ? (
-                  <select aria-label="Assignee" className="control" disabled={busy} value={task.assignee_id ?? ""} onChange={(e) => void patch({ assignee_id: e.target.value || null }, "Assignee updated")}>
+                  <select aria-label="Assignee" className="control" disabled={busy} value={task.assignee_id ?? ""} onChange={(e) => patch({ assignee_id: e.target.value || null }, "Assignee updated")}>
                     {choices(team, "Unassigned").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
                 ) : <Person name={nameOf(task.assignee_id)} />}
               </Row>
-              <Row label="Priority"><Status options={f.taskPriorities} value={task.priority} /></Row>
-              <Row label="Reporter"><Person name={nameOf(task.reporter_id) ?? "—"} /></Row>
-              <Row label="Sprint">{sprint ? <Link className="font-medium hover:underline" href={`${base}/sprints/${sprint.id}`}>{sprint.name}</Link> : "Backlog"}</Row>
-              <Row label="Start date">{fmtDate(task.start_date)}</Row>
-              <Row label="Deadline">{fmtDate(task.due_date)}</Row>
-              <Row label="Estimated">{task.estimate_hours === null ? "—" : `${task.estimate_hours} h`}</Row>
-              <Row label="Actual">{task.actual_hours === null ? "—" : `${task.actual_hours} h`}</Row>
-              <Row label="Labels">{task.labels.length ? <span className="flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : "—"}</Row>
+              <Row label="Sprint">
+                {canEdit(fields, "sprint_id") ? (
+                  <select aria-label="Sprint" className="control" disabled={busy} value={task.sprint_id ?? ""} onChange={(e) => patch({ sprint_id: e.target.value || null }, e.target.value ? "Moved to sprint" : "Moved to backlog")}>
+                    <option value="">Backlog</option>
+                    {sprints.filter((s) => s.status !== "completed" || s.id === task.sprint_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                ) : sprint ? <Link className={rowLink} href={`${base}/sprints/${sprint.id}`}>{sprint.name}</Link> : "Backlog"}
+              </Row>
+              {canEdit(fields, "sprint_id") && sprint && <Row label=""><Link className="text-xs font-medium text-accent-text hover:underline" href={`${base}/sprints/${sprint.id}`}>Open sprint</Link></Row>}
+              <Row label="Start date">{date("start_date", "Start date")}</Row>
+              <Row label="Due date">{date("due_date", "Due date")}</Row>
+              <Row label="Estimate (h)">{hours("estimate_hours", "Estimate")}</Row>
+              <Row label="Actual (h)">{hours("actual_hours", "Actual effort")}</Row>
+              <div className="my-1.5 border-t border-line" />
+              <Row label="Project"><Link className={rowLink} href={`${base}/projects/${task.project_id}`}>{projectOf(task.project_id)?.name}</Link></Row>
+              <Row label="Reporter"><Person name={nameOf(task.reporter_id)} empty="—" /></Row>
+              <Row label="Labels">{task.labels.length ? <span className="flex flex-wrap gap-1">{task.labels.map((l) => <Badge key={l}>{l}</Badge>)}</span> : <span className="text-faint">—</span>}</Row>
               <Row label="Created">{fmtDateTime(task.created_at, ws.profile.timezone)}</Row>
+              <Row label="Updated"><TimeAgo value={task.updated_at} /></Row>
               {task.completed_at && <Row label="Completed">{fmtDateTime(task.completed_at, ws.profile.timezone)}</Row>}
             </dl>
           </Card>
-          <StatusTimeline events={history} labels={f.taskStatuses} />
-        </div>
+        </aside>
       </div>
-    </>
+    </div>
   );
 }
