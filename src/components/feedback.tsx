@@ -15,6 +15,26 @@ type Feedback = {
 };
 
 const Ctx = createContext<Feedback | null>(null);
+
+type Announcement = { id: number; text: string; urgent: boolean } | null;
+const AnnounceCtx = createContext<Announcement>(null);
+
+/**
+ * Speaks status messages. One sits at the page root and one inside every dialog, because while a
+ * modal dialog is open everything outside it is hidden from assistive technology. The regions stay
+ * mounted and only their content changes, which is what screen readers announce reliably.
+ */
+function LiveRegion() {
+  const message = useContext(AnnounceCtx);
+  const [since] = useState(() => message?.id ?? 0);
+  const fresh = message && message.id > since ? message : null;
+  return (
+    <>
+      <div className="sr-only" role="status">{fresh && !fresh.urgent && <span key={fresh.id}>{fresh.text}</span>}</div>
+      <div className="sr-only" role="alert">{fresh?.urgent && <span key={fresh.id}>{fresh.text}</span>}</div>
+    </>
+  );
+}
 export function useFeedback() {
   const value = useContext(Ctx);
   if (!value) throw new Error("FeedbackProvider is missing");
@@ -95,6 +115,7 @@ export function Modal({ title, label, onClose, children, wide, description, vari
           </div>
         )}
       </div>
+      <LiveRegion />
     </dialog>,
     document.body,
   );
@@ -106,11 +127,13 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [pending, setPending] = useState<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null);
   const next = useRef(0);
+  const [announcement, setAnnouncement] = useState<Announcement>(null);
 
   const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
   const toast = useCallback<Feedback["toast"]>((message, kind = "success") => {
     const id = ++next.current;
     setToasts((t) => [...t.slice(-3), { id, message, kind }]);
+    setAnnouncement({ id, text: message, urgent: kind === "error" });
     setTimeout(() => dismiss(id), kind === "error" ? 7000 : 3500);
   }, [dismiss]);
   const confirm = useCallback<Feedback["confirm"]>((options) => new Promise((resolve) => setPending({ ...options, resolve })), []);
@@ -122,6 +145,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={{ toast, confirm, prompt }}>
+    <AnnounceCtx.Provider value={announcement}>
       {children}
       {pending && (
         <Modal title={pending.title} onClose={() => answer(false)}>
@@ -147,6 +171,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       )}
       {/* popover renders in the top layer, so toasts stay visible above open dialogs */}
       <Toasts items={toasts} dismiss={dismiss} />
+      <LiveRegion />
+    </AnnounceCtx.Provider>
     </Ctx.Provider>
   );
 }
@@ -160,11 +186,11 @@ function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => v
     if (items.length) el.showPopover();
   }, [items]);
   return (
-    <div ref={ref} popover="manual" aria-live="polite" className="fixed inset-auto right-4 bottom-4 m-0 w-88 max-w-[calc(100vw-2rem)] border-0 bg-transparent p-0">
+    <div ref={ref} popover="manual" className="fixed inset-auto right-4 bottom-4 m-0 w-88 max-w-[calc(100vw-2rem)] border-0 bg-transparent p-0">
       <div className="flex flex-col gap-2">
         {items.map((t) => (
-          <div key={t.id} role={t.kind === "error" ? "alert" : "status"} className="anim-pop flex items-start gap-2.5 rounded-lg border border-line-strong bg-elevated py-2.5 pr-2 pl-3 text-[13px] text-ink shadow-pop">
-            {t.kind === "error" ? <AlertCircle size={16} className="mt-0.5 shrink-0 text-danger" aria-label="Error" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" aria-label="Success" />}
+          <div key={t.id} className="anim-pop flex items-start gap-2.5 rounded-lg border border-line-strong bg-elevated py-2.5 pr-2 pl-3 text-[13px] text-ink shadow-pop">
+            {t.kind === "error" ? <AlertCircle size={16} className="mt-0.5 shrink-0 text-danger" aria-label="Error" role="img" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" aria-label="Success" role="img" />}
             <p className="min-w-0 flex-1 break-words">{t.message}</p>
             <IconButton label="Dismiss" className="!size-6" onClick={() => dismiss(t.id)}><X size={13} /></IconButton>
           </div>

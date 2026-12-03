@@ -60,7 +60,7 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
 
   return (
     <Modal title={bug ? `Edit ${bug.key}` : "Report a bug"} onClose={onClose} wide>
-      {tasks === null ? <div className="space-y-3" role="status" aria-label="Loading"><div className="skeleton h-8" /><div className="skeleton h-24" /></div> : (
+      {tasks === null ? <div className="space-y-3" role="status"><span className="sr-only">Loading…</span><div className="skeleton h-8" /><div className="skeleton h-24" /></div> : (
         <Form fields={fields} schema={bugSchema} defaults={initial} submitLabel={bug ? "Save changes" : "Submit report"} onCancel={onClose}
           onValues={(v) => setProjectId(v.project_id)}
           onSubmit={async (v) => {

@@ -89,7 +89,10 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                   </label>
                 ) : (
                   <>
-                    <label htmlFor={id} className="mb-1 block text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</label>
+                    {/* A group of checkboxes has no single control for a <label> to name. */}
+                    {f.type === "checklist"
+                      ? <p id={`${id}-label`} className="mb-1 text-xs font-medium">{f.label}</p>
+                      : <label htmlFor={id} className="mb-1 block text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</label>}
                     {f.type === "textarea" ? (
                       <textarea {...common} rows={f.rows ?? 3} placeholder={f.placeholder} {...register(f.name)} />
                     ) : f.type === "select" ? (
@@ -142,7 +145,7 @@ function Checklist({ id, options, selected, onChange, disabled }: { id: string; 
   const [term, setTerm] = useState("");
   const shown = options.filter((o) => o.label.toLowerCase().includes(term.trim().toLowerCase()));
   return (
-    <div id={id} className="rounded-md border border-line-strong bg-input">
+    <div id={id} role="group" aria-labelledby={`${id}-label`} className="rounded-md border border-line-strong bg-input">
       {options.length > 6 && <input aria-label="Search options" className="w-full border-b border-line bg-transparent px-2.5 py-1.5 text-[13px] outline-none" placeholder={`Search ${options.length} options`} value={term} onChange={(e) => setTerm(e.target.value)} />}
       <div className="max-h-40 overflow-y-auto p-1">
         {options.length === 0 && <p className="px-2 py-1 text-xs text-muted">Nothing to choose from yet.</p>}

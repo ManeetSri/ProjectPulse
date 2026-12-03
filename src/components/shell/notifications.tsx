@@ -63,7 +63,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
             <Button variant="ghost" small disabled={unread === 0} onClick={() => void markRead()}>Mark all read</Button>
           </div>
           <div className="max-h-96 overflow-y-auto">
-            {items === null && <div className="space-y-3 p-3" role="status" aria-label="Loading notifications">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-10" />)}</div>}
+            {items === null && <div className="space-y-3 p-3" role="status"><span className="sr-only">Loading notifications…</span>{[0, 1, 2].map((i) => <div key={i} className="skeleton h-10" />)}</div>}
             {items && failed && <Empty compact title="Notifications could not be loaded" action={<Button small onClick={() => void load(filter)}>Try again</Button>} />}
             {items && !failed && items.length === 0 && <Empty compact icon={BellOff} title={filter === "unread" ? "No unread notifications" : "No notifications yet"} />}
             {items?.map((n) => {

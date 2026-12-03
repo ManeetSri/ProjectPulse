@@ -87,7 +87,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
 
   return (
     <Modal title={task ? `Edit ${task.key}` : "New task"} onClose={onClose} wide>
-      {sprints === null ? <div className="space-y-3" role="status" aria-label="Loading"><div className="skeleton h-8" /><div className="skeleton h-24" /><div className="skeleton h-8" /></div> : (
+      {sprints === null ? <div className="space-y-3" role="status"><span className="sr-only">Loading…</span><div className="skeleton h-8" /><div className="skeleton h-24" /><div className="skeleton h-8" /></div> : (
         <Form fields={form} schema={taskSchema} defaults={initial} submitLabel={task ? "Save changes" : "Create task"} onCancel={onClose}
           onValues={(v) => setProjectId(v.project_id)}
           onSubmit={async (v) => {

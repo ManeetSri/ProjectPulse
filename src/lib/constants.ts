@@ -102,7 +102,14 @@ export const NOTIFICATION_TYPES: { value: string; label: string }[] = [
   { value: "action_item_overdue", label: "Overdue action items" },
   { value: "sprint", label: "Sprint started or completed" },
   { value: "member_joined", label: "New members (admins)" },
+  { value: "project_assigned", label: "Added to a project" },
 ];
+
+/** Notification types that can also be emailed, and whether they are by default. Mirrors app.email_default. */
+export const EMAIL_DEFAULTS: Record<string, boolean> = {
+  task_assigned: true, task_updated: false, bug_reported: false, bug_assigned: true, bug_resolved: true,
+  meeting_invite: true, meeting_reminder: true, member_joined: true, project_assigned: true,
+};
 
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 

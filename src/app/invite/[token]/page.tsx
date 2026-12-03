@@ -20,6 +20,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-sidebar p-4">
       <div className="card w-full max-w-md p-6">
+        {info?.state !== "open" && <h1 className="sr-only">Workspace invitation</h1>}
         {!info ? <Notice tone="danger">This invitation link is not valid.</Notice>
           : info.state !== "open" ? (
             <>

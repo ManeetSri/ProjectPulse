@@ -19,7 +19,18 @@ import { Avatar, Badge, Button, Card, Empty, Notice, Person, Row, rowLink, Statu
 import { must, mustAffect, useRun } from "../use-run";
 import { canOpen, choices, useLookups } from "../workspace-context";
 
-export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null };
+export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null };
+const MAIL_PROBLEMS: Record<string, string> = { bounced: "Bounced", complained: "Marked as spam", failed: "Failed", delayed: "Delayed" };
+
+/** "Accepted" is the email service taking the message; only a delivery report makes it "Delivered". */
+function MailStatus({ invitation: i, zone }: { invitation: Invitation; zone: string }) {
+  if (i.email_status === "delivered") return <Badge tone="success">Delivered</Badge>;
+  if (i.email_status && MAIL_PROBLEMS[i.email_status]) return <Badge tone={i.email_status === "delayed" ? "warning" : "danger"}>{MAIL_PROBLEMS[i.email_status]}</Badge>;
+  if (i.email_error) return <Badge tone="danger" title={i.email_error}>Failed<span className="sr-only">: {i.email_error}</span></Badge>;
+  if (i.email_sent_at) return <span className="whitespace-nowrap text-muted" title="Accepted by the email service. Delivery is not confirmed.">Accepted {fmtDate(i.email_sent_at, zone)}</span>;
+  return <span className="text-faint">Not sent</span>;
+}
+
 export type RemovedMember = { user_id: string; role: string; deactivated_at: string; name: string; email: string };
 export type Workload = Record<string, { tasks: number; bugs: number }>;
 
@@ -40,8 +51,8 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
     setMail({ state: "sending" });
     try {
       const response = await fetch("/api/invitations/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
-      const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string };
-      setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off" } : { state: "failed", detail: result.error });
+      const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string; problem?: string };
+      setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off", detail: result.problem } : { state: "failed", detail: result.error });
     } catch {
       setMail({ state: "failed", detail: "The request was interrupted" });
     }
@@ -53,8 +64,8 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
       {link ? (
         <div className="space-y-3">
           {mail.state === "sending" && <Notice>Sending the invitation to <strong>{link.email}</strong>…</Notice>}
-          {mail.state === "sent" && <Notice tone="success">The invitation was emailed to <strong>{link.email}</strong>.</Notice>}
-          {mail.state === "off" && <Notice tone="warning">Email delivery is not configured, so nothing was sent. Share this link with <strong>{link.email}</strong> yourself.</Notice>}
+          {mail.state === "sent" && <Notice tone="success">The email service accepted the invitation for <strong>{link.email}</strong>. If it does not arrive, ask them to check spam, or share the link below.</Notice>}
+          {mail.state === "off" && <Notice tone="warning">{mail.detail ? `Email settings are incomplete (${mail.detail})` : "Email delivery is not configured"}, so nothing was sent. Share this link with <strong>{link.email}</strong> yourself.</Notice>}
           {mail.state === "failed" && <Notice tone="danger">The email was not sent: {mail.detail}. Try again, or share the link yourself. <button type="button" className="font-medium underline" onClick={() => void deliver(link.token)}>Try again</button></Notice>}
           <p className="text-xs text-muted">The link is shown only once, works once, and expires in 7 days.</p>
           <input readOnly aria-label="Invitation link" className="control font-mono !text-xs" value={link.url} onFocus={(e) => e.target.select()} />
@@ -356,7 +367,7 @@ export function Invitations({ invitations }: { invitations: Invitation[] }) {
     { key: "role", header: "Role", from: "md", sort: (i) => i.role, cell: (i) => <Status options={ROLES} value={i.role} /> },
     { key: "projects", header: "Projects", from: "lg", cell: (i) => <span className="text-xs text-muted">{projects(i)}</span> },
     { key: "status", header: "Status", sort: stateOf, cell: (i) => <Badge dot tone={STATE_TONE[stateOf(i)]}><span className="capitalize">{stateOf(i)}</span></Badge> },
-    { key: "mail", header: "Email", from: "xl", cell: (i) => i.email_sent_at ? <span className="whitespace-nowrap text-muted">Sent {fmtDate(i.email_sent_at, ws.profile.timezone)}</span> : i.email_error ? <Badge tone="danger" title={i.email_error}>Failed</Badge> : <span className="text-faint">Not sent</span> },
+    { key: "mail", header: "Email", from: "xl", cell: (i) => <MailStatus invitation={i} zone={ws.profile.timezone} /> },
     { key: "by", header: "Invited by", from: "2xl", cell: (i) => <span className="whitespace-nowrap text-muted">{nameOf(i.invited_by) ?? "—"}</span> },
     { key: "sent", header: "Invited", from: "lg", sort: (i) => i.created_at, cell: (i) => <span className="whitespace-nowrap">{fmtDate(i.created_at, ws.profile.timezone)}</span> },
     { key: "expires", header: "Expires", from: "xl", sort: (i) => i.expires_at, cell: (i) => <span className="whitespace-nowrap text-muted">{fmtDate(i.expires_at, ws.profile.timezone)}</span> },

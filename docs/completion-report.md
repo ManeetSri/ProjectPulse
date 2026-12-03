@@ -1,5 +1,7 @@
 # ProjectPulse: completion and role QA report
 
+The blockers listed here were worked on afterwards; their current state is in [blocker-report.md](blocker-report.md). Netlify has since been replaced by Vercel.
+
 Date: 3 December 2026. Statuses used: **PASS**, **FAIL**, **BLOCKED**, **NOT IMPLEMENTED**, **NOT APPLICABLE**.
 
 Evidence codes:

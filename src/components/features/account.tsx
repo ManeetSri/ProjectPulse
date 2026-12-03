@@ -95,7 +95,7 @@ export function ChangeEmail() {
           if (v.email.toLowerCase() === ws.profile.email.toLowerCase()) return run(async () => { throw new Error("That is already your email address."); });
           const next = `/w/${ws.workspace.id}/settings?tab=security`;
           if (await run(async (db) => {
-            const { error } = await db.auth.updateUser({ email: v.email }, { emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}` });
+            const { error } = await db.auth.updateUser({ email: v.email }, { emailRedirectTo: `${window.location.origin}/auth/callback?change=email&next=${encodeURIComponent(next)}` });
             if (error) throw error;
           }, "Confirmation email requested")) setVersion((n) => n + 1);
         }} />

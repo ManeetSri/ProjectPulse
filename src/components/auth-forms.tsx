@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { emailSchema, loginSchema, passwordSchema, signupSchema } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 import { safeNext } from "@/lib/theme";
@@ -12,11 +12,18 @@ const link = "font-medium text-accent-text hover:underline";
 const callback = (next: string) => `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
 const withNext = (path: string, next: string) => (next === "/" ? path : `${path}?next=${encodeURIComponent(next)}`);
 
+/** Replaces a submitted form: focus moves here, so the outcome is read out rather than lost with the button. */
+function Outcome({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return <div ref={ref} tabIndex={-1} className="outline-none">{children}</div>;
+}
+
 export function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
-  const [error, setError] = useState(params.get("error") ? "That link is invalid or has expired. Open it in the browser you requested it from, or request a new one." : "");
+  const [error, setError] = useState(params.get("error") ? "That link is invalid, expired, or was opened in a different browser. If you were confirming your email address, try signing in; otherwise request a new link." : "");
   const updated = params.get("notice") === "password-updated";
   return (
     <>
@@ -44,7 +51,7 @@ export function SignupForm() {
   const next = safeNext(params.get("next"));
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
-  if (sent) return <Notice tone="success">Check <strong>{sent}</strong> for a confirmation link, then you&apos;re in.</Notice>;
+  if (sent) return <Outcome><h1 className="mb-3 text-lg font-semibold">Check your email</h1><Notice tone="success">Check <strong>{sent}</strong> for a confirmation link, then you&apos;re in.</Notice></Outcome>;
   return (
     <>
       <h1 className="mb-4 text-lg font-semibold">Create your account</h1>
@@ -72,7 +79,7 @@ export function ForgotForm() {
     <>
       <h1 className="mb-4 text-lg font-semibold">Reset your password</h1>
       {error && <div className="mb-3"><Notice tone="danger">{error}</Notice></div>}
-      {sent ? <Notice tone="success">If that address has an account, a reset link is on its way.</Notice> : (
+      {sent ? <Outcome><Notice tone="success">If that address has an account, a reset link is on its way.</Notice></Outcome> : (
         <Form schema={emailSchema} defaults={{ email: "" }} submitLabel="Send reset link" fields={[{ name: "email", label: "Email", type: "email" }]}
           onSubmit={async (v) => {
             setError("");

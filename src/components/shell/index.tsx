@@ -4,7 +4,9 @@ import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Menu as MenuI
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { flushDeliveries } from "@/lib/delivery-flush";
 import { Modal } from "../feedback";
+import { PushBridge } from "../push-bridge";
 import { Tip } from "../menu";
 import { Avatar, IconButton, iconButtonClass } from "../ui";
 import { useWorkspace } from "../workspace-context";
@@ -107,6 +109,8 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
     setMac(/Mac|iPhone|iPad/.test(navigator.platform));
   }, []);
   useEffect(() => setMobile(false), [pathname]);
+  // Opening a workspace may create reminders; deliver them without waiting for the next change.
+  useEffect(() => flushDeliveries(), [ws.workspace.id]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setSearching((v) => !v); } };
     document.addEventListener("keydown", key);
@@ -140,6 +144,7 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
           </div>
         </div>
         {searching && <CommandMenu onClose={closeSearch} />}
+        <PushBridge />
       </CrumbProvider>
     </CreateProvider>
   );

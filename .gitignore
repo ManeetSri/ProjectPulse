@@ -1,7 +1,8 @@
 node_modules/
 .next/
 out/
-.netlify/
+.vercel/
+.email-preview/
 .env
 .env.*
 !.env.example

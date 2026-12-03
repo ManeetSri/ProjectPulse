@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { supabase } from "@/lib/supabase/client";
-import { flushPush } from "@/lib/push-flush";
+import { flushDeliveries } from "@/lib/delivery-flush";
 import { useFeedback } from "./feedback";
 
 type Result<T> = PromiseLike<{ data: T | null; error: { message: string; code?: string } | null }>;
@@ -45,7 +45,7 @@ export function useRun() {
       await action(supabase());
       if (success) toast(success);
       startTransition(() => router.refresh());
-      flushPush();
+      flushDeliveries();
       return true;
     } catch (e) {
       toast(friendlyError(e), "error");

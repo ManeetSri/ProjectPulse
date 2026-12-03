@@ -55,7 +55,7 @@ function TransitionDialog({ bug, to, onClose }: { bug: Bug; to: string; onClose:
 
   return (
     <Modal title={`${bug.key}: ${target}`} onClose={onClose}>
-      {originals === null ? <div className="skeleton h-24" role="status" aria-label="Loading" /> : (
+      {originals === null ? <div className="skeleton h-24" role="status"><span className="sr-only">Loading…</span></div> : (
         <Form schema={schema} onCancel={onClose} submitLabel={ACTION_LABEL[to] ?? "Update"}
           defaults={{ comment: "", assignee: bug.assignee_id ?? "", duplicate_of: "", share: false }}
           fields={[

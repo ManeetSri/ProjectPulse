@@ -7,7 +7,8 @@ Multi-workspace Agile project management: projects, sprints, tasks, bugs, meetin
 | Concern | Service (free plan) |
 |---|---|
 | Database, authentication, file storage | Supabase (Postgres + Row Level Security) |
-| Hosting (Next.js) | Netlify |
+| Hosting (Next.js) | Vercel (Hobby: personal or non-commercial use only) |
+| Transactional and sign-in email (optional) | Brevo |
 | Browser push notifications (optional) | Firebase Cloud Messaging |
 
 Firebase Cloud Storage is deliberately not used: it requires the paid Blaze plan. Files live in Supabase Storage.
@@ -38,23 +39,7 @@ Open http://localhost:3000. Without Supabase variables the app shows a setup pag
 
 ## 2. Environment variables
 
-| Variable | Required | Exposed to browser | Purpose |
-|---|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | yes | yes | Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | yes | Publishable (or legacy anon) key |
-| `SUPABASE_SECRET_KEY` | for seeding, push and file cleanup | **no** | Secret (or legacy service_role) key |
-| `NEXT_PUBLIC_FIREBASE_API_KEY` | push | yes | Firebase web app config |
-| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | push | yes | " |
-| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | push | yes | " |
-| `NEXT_PUBLIC_FIREBASE_APP_ID` | push | yes | " |
-| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | push | yes | Web Push certificate key pair |
-| `FIREBASE_CLIENT_EMAIL` | push | **no** | Service account |
-| `FIREBASE_PRIVATE_KEY` | push | **no** | Service account (keep the `\n` escapes) |
-| `DEMO_PASSWORD` | no | no | Overrides the demo account password |
-| `RESEND_API_KEY` | no | no | Invitation email (server only) |
-| `EMAIL_FROM` | no | no | Verified sender address for invitation email |
-
-`NEXT_PUBLIC_*` values are built into the app, so rebuild after changing them. Never put a secret behind that prefix.
+[`.env.example`](.env.example) lists every variable with an explanation, and [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md) shows which belong to local, preview and production environments. Only the Supabase URL and publishable key are required. `NEXT_PUBLIC_*` values are built into the browser bundle, so rebuild after changing them and never put a secret behind that prefix.
 
 ## 3. Database migrations
 
@@ -73,6 +58,17 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…09_audit.sql` | Append-only structured audit log |
 | `…10_soft_delete.sql` | Trash, restore, retention, guarded permanent deletion |
 | `…11_export.sql` | Export jobs and the private `exports` bucket |
+| `…12_planning.sql` | Task types, story points, subtasks, milestones |
+| `…13_personal.sql` | Profile pictures, last active, saved views, dashboard preferences, task import |
+| `…14_email_delivery.sql` | Email outbox, delivery status, suppression, email preferences |
+
+### Upgrading a database that already runs migrations 01–13
+
+```bash
+npm run db:bundle -- --from 20261205
+```
+
+Paste `supabase/upgrade.sql` into Supabase → SQL Editor and run it once. It only adds. Until it is run, notification email is not queued and the email preference column is hidden.
 
 ### Upgrading a database that already runs migrations 01–11
 
@@ -118,25 +114,21 @@ For later schema changes, add a new numbered file; do not edit applied migration
 
 1. Create a project at supabase.com and apply the migrations.
 2. **Project Settings → API**: copy the URL, publishable key and secret key into `.env.local`.
-3. **Authentication → URL Configuration**
-   - Site URL: your app URL (`http://localhost:3000` locally, your Netlify URL in production).
-   - Redirect URLs: add `http://localhost:3000/auth/callback**` and `https://YOUR-SITE.netlify.app/auth/callback**`.
-4. **Authentication → Providers → Email**
-   - Supabase's built-in email sender is intended for testing and is tightly rate limited. For real teams, configure custom SMTP.
-   - Alternatively turn "Confirm email" off. Sign-up is then immediate, but anyone holding an invitation link could register the invited address, so share links privately.
-5. Keep **API → Max rows** at its default or higher.
-6. Password reset links must be opened in the same browser that requested them.
+3. Set the Site URL, redirect URLs, custom SMTP (Brevo) and email templates as described in [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md), section 3. Without custom SMTP, Supabase delivers only to your own organisation's members.
+4. Keep **API → Max rows** at its default or higher.
+5. Confirmation and password reset links must be opened in the same browser that requested them.
 
 Optional scheduled jobs: `supabase/optional/reminders_cron.sql` (reminders) and `supabase/optional/retention_cron.sql` (automatic purge for workspaces that turn it on).
 
-## 5. Firebase configuration (optional push)
+## 5. Email and push (optional)
 
-1. Create a Firebase project (Spark plan) and add a **Web app**; copy `apiKey`, `projectId`, `messagingSenderId`, `appId`.
-2. **Project settings → Cloud Messaging → Web Push certificates**: generate a key pair → `NEXT_PUBLIC_FIREBASE_VAPID_KEY`.
-3. **Project settings → Service accounts**: generate a private key → `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`.
-4. Set `SUPABASE_SECRET_KEY` too, restart, then enable push under **Settings → My notifications**.
+Brevo sends invitations and notification email; Supabase Auth sends sign-up, reset and email-change messages through Brevo's SMTP. Firebase Cloud Messaging provides web push. Setup for both is in [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md). Without them, invitations are shared as links and notifications appear in the app.
 
-Without these, in-app notifications work and the push panel says it is not set up.
+```bash
+npm run email:preview
+```
+
+writes every email template to `.email-preview/` for review.
 
 ## 6. Demo data
 
@@ -165,22 +157,15 @@ Password: the `DEMO_PASSWORD` variable if set, otherwise `DEFAULT_DEMO_PASSWORD`
 
 `seed:remove` deletes every workspace owned by a demo account, including ones you created while signed in as one.
 
-## 7. Deploy to Netlify
+## 7. Deploy to Vercel
 
-Also required in Supabase → Authentication → URL Configuration: set **Site URL** to the deployed address and add `https://<site>/auth/callback` to the redirect URLs (sign-up confirmation, password reset and email change use it). Set `NEXT_PUBLIC_SITE_URL` to the same address; invitation emails link to it.
-
-Optional invitation email: create a free Resend account, verify a sending domain, and set `RESEND_API_KEY` and `EMAIL_FROM` (server only). Sign-up and password emails are sent by Supabase itself; its built-in sender is rate limited, so configure custom SMTP before real use.
-
-1. Push the repository to GitHub, GitLab or Bitbucket.
-2. In Netlify: **Add new site → Import an existing project**. `netlify.toml` already sets the build command and Node version; the Next.js runtime is added automatically.
-3. **Site configuration → Environment variables**: add the variables from section 2. Mark `SUPABASE_SECRET_KEY` and `FIREBASE_PRIVATE_KEY` as secret. Netlify functions cap total environment variable size at about 4 KB, so add only what you use.
-4. Deploy, then add the site URL to Supabase (section 4, step 3).
-5. If the build stops on secrets scanning for a public Firebase key, add that value to `SECRETS_SCAN_SMART_DETECTION_OMIT_VALUES`.
+Follow [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md), section 5. Framework defaults apply; `vercel.json` only schedules the daily delivery run.
 
 ### Free plan limits to watch (check current pricing pages)
 
 - **Supabase**: about 500 MB database and 1 GB files; projects pause after a week without activity; no backups.
-- **Netlify**: a monthly credit allowance (300 at time of writing); production deploys, bandwidth and compute consume it, and sites pause when it runs out.
+- **Vercel Hobby**: personal or non-commercial use only; functions run up to 300 seconds; request and non-streamed response bodies are limited to 4.5 MB; scheduled calls at most daily.
+- **Brevo**: a daily sending allowance (about 300 at time of writing).
 - **Firebase**: Cloud Messaging is free.
 
 ## 8. Security model
@@ -219,7 +204,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
 - **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.
 - **Roles** are the six built-in ones; their permissions are customisable, but you cannot create new roles.
-- **Export** runs inside one server request (about 60 seconds on Netlify), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker. Import covers **tasks from CSV only**; whole-workspace restore is not built.
+- **Export** runs inside one server request (the route allows 60 seconds), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker. Import covers **tasks from CSV only**; whole-workspace restore is not built.
 - **Audit history** starts when migration 09 is applied; earlier changes only appear in the activity timeline. It is append-only through the API, but a database administrator can still alter it.
 - **Files** are limited to 10 MB and a fixed list of types; contents are not virus-scanned and file type is not verified by inspecting bytes.
 - Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.

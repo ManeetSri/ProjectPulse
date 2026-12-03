@@ -3,6 +3,7 @@ import { NotificationPrefs, ProfileSettings, ProjectSettingsList, SecuritySettin
 import { SettingsNav, type SettingsLink } from "@/components/settings-nav";
 import { PageHeader } from "@/components/ui";
 import { getWorkspace, unwrap } from "@/lib/data";
+import { emailConfig } from "@/lib/email/service";
 import { can, canSeeAudit, isTeam } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Attachment } from "@/lib/types";
@@ -31,7 +32,13 @@ export default async function Settings({ params, searchParams }: { params: Promi
   let body;
   if (tab === "security") body = <SecuritySettings />;
   else if (tab === "appearance") body = <ThemeSettings />;
-  else if (tab === "notifications") body = <NotificationPrefs prefs={unwrap(await db.from("notification_preferences").select("type, in_app, push"))} />;
+  else if (tab === "notifications") {
+    // Before migration 14 the email column does not exist; the rest of the page works without it.
+    const withEmail = await db.from("notification_preferences").select("type, in_app, push, email");
+    type Prefs = Parameters<typeof NotificationPrefs>[0]["prefs"];
+    const prefs = withEmail.error ? unwrap<Prefs>(await db.from("notification_preferences").select("type, in_app, push")) : (withEmail.data as Prefs);
+    body = <NotificationPrefs prefs={prefs} email={withEmail.error ? "unavailable" : emailConfig().ready ? "ready" : "off"} />;
+  }
   else if (tab === "workspace") body = <WorkspaceProfile files={unwrap<Attachment[]>(await db.from("attachments").select("*").eq("entity_type", "workspace").eq("entity_id", workspaceId).eq("status", "ready").order("created_at", { ascending: false }))} />;
   else if (tab === "projects") body = <ProjectSettingsList />;
   else if (tab === "workflow") body = <WorkflowEditor />;

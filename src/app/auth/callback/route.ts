@@ -11,6 +11,8 @@ export async function GET(request: NextRequest) {
   let failed = true;
   if (code) failed = !!(await supabase.auth.exchangeCodeForSession(code)).error;
   else if (tokenHash && type) failed = !!(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
+  // After the sign-in address changes, sessions opened under the old one are ended.
+  if (!failed && (params.get("change") === "email" || type === "email_change")) await supabase.auth.signOut({ scope: "others" });
   const message = params.get("message"); // shown by Supabase after the first of two email-change confirmations
   // Only a fixed code reaches the login page: neither library errors nor text from the link are displayed.
   const target = failed ? (message && !code && !tokenHash ? safeNext(params.get("next")) : "/login?error=link")

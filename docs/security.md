@@ -33,6 +33,7 @@ Escalation guards: only owners grant or revoke ownership; nobody changes someone
 | milestones | team on the project; clients only through `client_milestones` (counts, shared ones) | `sprint.manage`; no delete |
 | member_activity | your own row, or `workspace.manage_members` | `touch_workspace` only |
 | saved_views, dashboard_preferences | the author, while a member | the author |
+| email_outbox, email_suppressions, email_events | the server only (secret key) | database triggers and the server |
 
 The anonymous role has no table privileges and can execute only `get_invitation`.
 
@@ -51,4 +52,6 @@ API users have no `DELETE` privilege on important records. `soft_delete` / `rest
 
 ## Server routes
 
-Routes under `src/app/api` act with the caller's session, so policies apply. Invitation email takes only the link token; recipient and content come from rows the caller may read, and the link uses the configured site address. The secret key is used in two places only: push delivery and removal of queued files. State-changing routes reject cross-origin requests.
+Routes under `src/app/api` act with the caller's session, so policies apply. Invitation email takes only the link token; recipient and content come from rows the caller may read, and the link uses the configured site address. The secret key is used on the server for push and email delivery, recording delivery events, and removal of queued files; before anything is sent, membership and preferences are checked again and every record lookup is pinned to the notification's workspace. State-changing routes reject cross-origin requests.
+
+Two routes have no session and carry their own secret: `/api/webhooks/brevo` (`BREVO_WEBHOOK_TOKEN`; Brevo does not sign requests) and `/api/cron/deliver` (`CRON_SECRET`). The push test route sends fixed text to the caller's own devices only. Provider keys are never given a `NEXT_PUBLIC_` name, and email logs hold no addresses, links or tokens.

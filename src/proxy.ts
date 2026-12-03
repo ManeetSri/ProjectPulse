@@ -3,7 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isConfigured, SUPABASE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 import { serverRealtime } from "@/lib/supabase/node-realtime";
 
-const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup"];
+// Webhook and scheduled routes carry their own secrets instead of a session.
+const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup", "/api/webhooks", "/api/cron"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to the login page. */
 export async function proxy(request: NextRequest) {
@@ -35,5 +36,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.svg|firebase-messaging-sw.js|.*\\.(?:png|jpg|svg|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|firebase-messaging-sw.js|.*\\.(?:png|jpg|svg|webp)$).*)"],
 };

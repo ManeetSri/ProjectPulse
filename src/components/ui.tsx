@@ -210,7 +210,7 @@ export function Tabs({ items, active, label = "Views" }: { items: { key: string;
 }
 
 export function Notice({ tone = "info", children }: { tone?: "info" | "warning" | "danger" | "success"; children: ReactNode }) {
-  return <div className={clsx("rounded-md border px-3 py-2 text-[13px]", TONES[tone])} role="status">{children}</div>;
+  return <div className={clsx("rounded-md border px-3 py-2 text-[13px]", TONES[tone])} role={tone === "danger" ? "alert" : "status"}>{children}</div>;
 }
 
 /** One property in a details panel. */

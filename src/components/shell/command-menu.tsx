@@ -89,6 +89,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
         {loading && <Loader2 size={15} className="shrink-0 animate-spin text-faint" aria-label="Searching" />}
         <kbd className="shrink-0 rounded border border-line px-1 text-[10px] text-faint">Esc</kbd>
       </div>
+      <p className="sr-only" role="status">{loading ? "Searching" : term.trim() ? `${results.length} ${results.length === 1 ? "result" : "results"}` : ""}</p>
       <div ref={list} id="command-results" role="listbox" aria-label="Results" className="max-h-[55dvh] overflow-y-auto p-1.5">
         {remote?.error && <p className="px-2 py-1.5 text-xs text-danger" role="alert">Some results could not be loaded.</p>}
         {results.length === 0 && !loading && <p className="px-2 py-8 text-center text-[13px] text-muted">No matches for “{term.trim()}”.</p>}

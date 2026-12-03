@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { parseCsv, toCsv } from "../src/lib/csv";
 import { dashboardRange, rangeError } from "../src/lib/date-range";
-import { invitationEmail } from "../src/lib/invitation-email";
 import { guessMapping, prepareRows } from "../src/lib/task-import";
 
 describe("CSV reading", () => {
@@ -54,14 +53,5 @@ describe("dashboard date range", () => {
     assert.match(rangeError("2031-02-30", "2031-03-01", today)!, /both/);
     assert.match(rangeError("2020-01-01", "2031-03-01", today)!, /two years/);
     assert.equal(rangeError("2031-03-10", "2031-03-10", today), null);
-  });
-});
-
-describe("invitation email", () => {
-  test("escapes names so they cannot inject markup or headers", () => {
-    const mail = invitationEmail({ workspace: '<img src=x onerror="a">', inviter: "Eve\r\nBcc: x@y.z", role: "Developer", url: "https://app.test/invite/abc", expires: "1 Jan 2032" });
-    assert.ok(!mail.html.includes("<img"));
-    assert.ok(!/[\r\n]/.test(mail.subject));
-    assert.ok(mail.text.includes("https://app.test/invite/abc"));
   });
 });

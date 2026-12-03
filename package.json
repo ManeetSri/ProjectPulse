@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "22.x"
   },
   "scripts": {
     "dev": "next dev",
@@ -14,7 +14,13 @@
     "test": "tsx --test tests/*.test.ts",
     "db:bundle": "tsx scripts/bundle-sql.ts",
     "seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
-    "seed:remove": "tsx --env-file-if-exists=.env.local scripts/seed.ts --remove"
+    "seed:remove": "tsx --env-file-if-exists=.env.local scripts/seed.ts --remove",
+    "email:preview": "tsx scripts/email-preview.ts",
+    "email:templates": "tsx scripts/email-templates.ts",
+    "icons": "node scripts/icons.mjs",
+    "email:check": "tsx --env-file-if-exists=.env.local scripts/email-setup.ts check",
+    "email:send": "tsx --env-file-if-exists=.env.local scripts/email-setup.ts send",
+    "email:webhook": "tsx --env-file-if-exists=.env.local scripts/email-setup.ts webhook"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BUG_STATUSES, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
+import { BUG_STATUSES, EMAIL_DEFAULTS, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
 import { fmtDate } from "@/lib/format";
 import { can, isWritable } from "@/lib/permissions";
-import { enablePush, disablePush, pushConfigured, pushState } from "@/lib/push";
+import { currentPushToken, enablePush, disablePush, pushState, type PushState } from "@/lib/push";
 import { passwordSchema, profileSchema, workspaceSchema, nullable } from "@/lib/schemas";
 import { signOut } from "@/lib/sign-out";
 import type { Attachment, WorkspaceSettings } from "@/lib/types";
@@ -57,13 +57,24 @@ export function SecuritySettings() {
         <Form key={version} schema={passwordSchema} defaults={{ password: "", confirm: "" }} submitLabel="Update password"
           fields={[{ name: "password", label: "New password", type: "password", required: true, help: "At least 8 characters." }, { name: "confirm", label: "Repeat new password", type: "password", required: true }]}
           onSubmit={async (v) => {
-            if (await run(async (db) => { const { error } = await db.auth.updateUser({ password: v.password }); if (error) throw error; }, "Password updated")) setVersion(version + 1);
+            if (await run(async (db) => {
+              const { error } = await db.auth.updateUser({ password: v.password });
+              if (error) throw error;
+              // Anyone else holding a session with the old password is signed out.
+              await db.auth.signOut({ scope: "others" });
+              await db.from("push_tokens").delete().neq("token", currentPushToken() ?? "none");
+            }, "Password updated. Other devices were signed out.")) setVersion(version + 1);
           }} />
       </Card>
       <Card title="Sessions" flush>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
           <div><p className="text-[13px] font-medium">Other devices</p><p className="text-xs text-muted">End every session except this one.</p></div>
-          <Button disabled={busy} onClick={() => void run(async (db) => { const { error } = await db.auth.signOut({ scope: "others" }); if (error) throw error; }, "Signed out of other devices")}>Sign out other devices</Button>
+          <Button disabled={busy} onClick={() => void run(async (db) => {
+            const { error } = await db.auth.signOut({ scope: "others" });
+            if (error) throw error;
+            // Their push registrations go too; this device keeps its own.
+            await db.from("push_tokens").delete().neq("token", currentPushToken() ?? "none");
+          }, "Signed out of other devices")}>Sign out other devices</Button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div><p className="text-[13px] font-medium">This device</p><p className="text-xs text-muted">Sign out of ProjectPulse here.</p></div>
@@ -98,49 +109,93 @@ export function ThemeSettings() {
   );
 }
 
-type Pref = { type: string; in_app: boolean; push: boolean };
+const PUSH_NOTICES: Partial<Record<PushState, string>> = {
+  unconfigured: "Push is not set up on this deployment. Add the Firebase environment variables to enable it. In-app notifications work without it.",
+  insecure: "Push needs a secure address (https).",
+  unsupported: "This browser does not support web push. On iPhone and iPad, add ProjectPulse to the Home Screen first and open it from there.",
+  blocked: "Notifications are blocked for this site. Allow them in your browser's site settings, then reload this page.",
+};
 
-export function NotificationPrefs({ prefs }: { prefs: Pref[] }) {
+function PushCard() {
+  const { ws } = useLookups();
+  const { toast } = useFeedback();
+  const [state, setState] = useState<PushState | "loading">("loading");
+  const [working, setWorking] = useState(false);
+  useEffect(() => { void pushState(ws.userId).then(setState); }, [ws.userId]);
+
+  const act = async (work: () => Promise<string>) => {
+    setWorking(true);
+    try {
+      toast(await work());
+    } catch (e) {
+      toast(friendlyError(e), "error");
+    }
+    setState(await pushState(ws.userId));
+    setWorking(false);
+  };
+  const test = () => act(async () => {
+    const response = await fetch("/api/push/test", { method: "POST" });
+    const result = (await response.json()) as { sent?: number; error?: string };
+    if (!response.ok || !result.sent) throw new Error(result.error ?? "Firebase did not accept the test message");
+    return "Test sent. It appears here if this tab is in front, otherwise as a system notification.";
+  });
+
+  return (
+    <Card title="Browser push notifications">
+      <div aria-live="polite">
+        {state === "loading" ? <p className="text-[13px] text-muted">Checking this browser…</p>
+          : PUSH_NOTICES[state] ? <Notice tone="warning">{PUSH_NOTICES[state]}</Notice>
+          : state === "on" ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[13px]">This device receives push notifications.</p>
+              <span className="flex gap-2">
+                <Button disabled={working} onClick={() => void test()}>Send test</Button>
+                <Button disabled={working} onClick={() => void act(async () => { await disablePush(); return "Push turned off on this device"; })}>Turn off</Button>
+              </span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="max-w-xl text-[13px]">
+                <p>Hear about work that needs you even when ProjectPulse is closed: assignments, bug progress, mentions and meeting changes.</p>
+                <p className="mt-1 text-xs text-muted">Your browser asks for permission after you press the button. You choose the events below and can turn push off at any time.</p>
+              </div>
+              <Button variant="primary" disabled={working} onClick={() => void act(async () => { await enablePush(ws.userId); return "Push turned on for this device"; })}>Enable push</Button>
+            </div>
+          )}
+      </div>
+    </Card>
+  );
+}
+
+type Pref = { type: string; in_app: boolean; push: boolean; email?: boolean | null };
+
+export function NotificationPrefs({ prefs, email }: { prefs: Pref[]; email: "ready" | "off" | "unavailable" }) {
   const { ws } = useLookups();
   const { run, busy } = useRun();
-  const { toast } = useFeedback();
-  const [state, setState] = useState<"loading" | "on" | "off" | "blocked" | "unsupported">("loading");
-  useEffect(() => { void pushState().then(setState); }, []);
   const of = (type: string) => prefs.find((p) => p.type === type) ?? { type, in_app: true, push: true };
   const set = (type: string, change: Partial<Pref>) => run((db) => must(db.from("notification_preferences").upsert({ ...of(type), ...change, user_id: ws.userId })), "Preference saved");
 
-  const toggle = async () => {
-    try {
-      if (state === "on") { await disablePush(); setState("off"); toast("Push turned off on this device"); }
-      else { await enablePush(); setState("on"); toast("Push turned on for this device"); }
-    } catch (e) {
-      toast(friendlyError(e), "error");
-      setState(await pushState());
-    }
-  };
-
   return (
     <div className="space-y-4">
-      <Card title="Browser push notifications">
-        {!pushConfigured ? <Notice tone="warning">Push is not set up on this deployment. Add the Firebase environment variables to enable it. In-app notifications work without it.</Notice>
-          : state === "unsupported" ? <Notice tone="warning">This browser does not support web push. On iPhone and iPad, add the app to the Home Screen first.</Notice>
-          : state === "blocked" ? <Notice tone="warning">Notifications are blocked for this site in your browser settings.</Notice>
-          : <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-[13px]">{state === "on" ? "This device receives push notifications." : "Get notified on this device, even when the tab is closed."}</p><Button variant={state === "on" ? "secondary" : "primary"} disabled={state === "loading"} onClick={() => void toggle()}>{state === "on" ? "Turn off" : "Enable push"}</Button></div>}
-      </Card>
+      <PushCard />
       <Card title="What to notify me about" flush>
+        {email === "off" && <div className="border-b border-line px-4 py-3"><Notice tone="warning">Email is not configured on this deployment. Your choices are saved and apply once it is.</Notice></div>}
         <table className="table">
-          <thead><tr><th>Event</th><th className="w-20">In app</th><th className="w-20">Push</th></tr></thead>
+          <thead><tr><th>Event</th><th className="w-20">In app</th><th className="w-20">Push</th>{email !== "unavailable" && <th className="w-20">Email</th>}</tr></thead>
           <tbody>
             {NOTIFICATION_TYPES.map((t) => (
               <tr key={t.value}>
                 <td>{t.label}{ws.workspace.settings.muted_notifications?.includes(t.value) && <span className="ml-2 text-xs text-warning">turned off for this workspace</span>}</td>
                 <td><input type="checkbox" aria-label={`${t.label} in app`} className={check} disabled={busy} checked={of(t.value).in_app} onChange={(e) => void set(t.value, { in_app: e.target.checked })} /></td>
                 <td><input type="checkbox" aria-label={`${t.label} push`} className={check} disabled={busy || !of(t.value).in_app} checked={of(t.value).push && of(t.value).in_app} onChange={(e) => void set(t.value, { push: e.target.checked })} /></td>
+                {email !== "unavailable" && <td>{t.value in EMAIL_DEFAULTS
+                  ? <input type="checkbox" aria-label={`${t.label} email`} className={check} disabled={busy || !of(t.value).in_app} checked={(of(t.value).email ?? EMAIL_DEFAULTS[t.value]) && of(t.value).in_app} onChange={(e) => void set(t.value, { email: e.target.checked })} />
+                  : <span className="text-faint" aria-label="Not emailed">—</span>}</td>}
               </tr>
             ))}
           </tbody>
         </table>
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">These preferences apply to all your workspaces and save as you change them.</p>
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">These preferences apply to all your workspaces and save as you change them. Turning an event off in the app also stops its push and email. Account and security emails are always sent.</p>
       </Card>
     </div>
   );
