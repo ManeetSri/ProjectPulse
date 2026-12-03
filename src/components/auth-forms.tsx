@@ -67,7 +67,8 @@ export function SignupForm() {
           if (e) { setError(e.message); return false; }
           if (data.session) { router.push(next); router.refresh(); } else setSent(v.email);
         }} />
-      <p className="mt-5 text-center text-[13px] text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
+      <p className="mt-3 text-center text-xs text-muted">By creating an account you agree to the <Link className={link} href="/terms" target="_blank">Terms of Use</Link> and have read the <Link className={link} href="/privacy" target="_blank">Privacy Policy</Link>.</p>
+      <p className="mt-3 text-center text-[13px] text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
     </>
   );
 }

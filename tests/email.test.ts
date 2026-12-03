@@ -7,7 +7,7 @@ import { composeEmail, type EmailRecords, type QueuedEmail } from "../src/lib/em
 import { readEmailConfig } from "../src/lib/email/config";
 import { addressProblem, forgetToken, sendWithGmail } from "../src/lib/email/gmail";
 import { calendarInvite, fold } from "../src/lib/email/ics";
-import { renderEmail, safeUrl } from "../src/lib/email/layout";
+import { renderEmail, safeUrl, withLogo } from "../src/lib/email/layout";
 import { composeInvite, type InviteRecords, type InviteRow } from "../src/lib/email/meeting-invites";
 import { buildMessage, encodeWords } from "../src/lib/email/mime";
 import { runQueue } from "../src/lib/email/queue";
@@ -273,6 +273,14 @@ describe("email templates", () => {
   test("words around highlighted names stay separated", () => {
     const visible = templates.workspaceInvitation({ workspace: "Acme", inviter: "Olivia", role: "Developer", url: "https://a.test/i", expires: "1 Jan 2032" }).html.replace(/<[^>]+>/g, "");
     assert.match(visible, /Olivia invited you to work with them in Acme on ProjectPulse/);
+  });
+  test("the logo is linked only from a public address, and plain text is unchanged", () => {
+    const plain = templates.accountWelcome(base);
+    const branded = withLogo(plain, "https://pp.netlify.app/");
+    assert.match(branded.html, /<img src="https:\/\/pp\.netlify\.app\/icons\/logo\.png" width="30" height="30" alt=""/);
+    assert.equal(branded.text, plain.text);
+    for (const address of ["", "http://pp.netlify.app", "https://localhost:3000", "https://127.0.0.1", 'https://a.test/"x']) assert.equal(withLogo(plain, address).html, plain.html, address);
+    assert.match(templates.supabaseTemplates()[0].mail.html, /<img src="\{\{ \.SiteURL \}\}\/icons\/logo\.png"/);
   });
   test("long names are kept whole and allowed to wrap", () => {
     const long = "W".repeat(180);

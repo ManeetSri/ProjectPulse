@@ -3,7 +3,7 @@
  * covers sign-in flows that Supabase Auth owns: Supabase creates the tokens, and the messages are
  * rendered either by the send-email hook (auth.ts) or into dashboard templates. Pure.
  */
-import { renderEmail, type Detail, type RenderedEmail, type Tone } from "./layout";
+import { renderEmail, withLogo, type Detail, type RenderedEmail, type Tone } from "./layout";
 
 export const hello = (name?: string | null) => (name?.trim() ? `Hi ${name.trim()},` : "Hi there,");
 
@@ -325,11 +325,12 @@ export type AuthTemplate = { file: string; dashboard: string; mail: RenderedEmai
 /** The same messages with Supabase's template variables, for projects that paste them into the dashboard instead of using the hook. */
 export function supabaseTemplates(): AuthTemplate[] {
   const greeting = "Hi{{ if .Data.full_name }} {{ .Data.full_name }}{{ end }},";
-  return [
+  const list: AuthTemplate[] = [
     { file: "confirmation", dashboard: "Confirm sign up", mail: signUpConfirmation({ greeting, email: "{{ .Email }}", url: "{{ .ConfirmationURL }}" }) },
     { file: "recovery", dashboard: "Reset password", mail: passwordReset({ greeting, email: "{{ .Email }}", url: "{{ .ConfirmationURL }}" }) },
     { file: "email_change", dashboard: "Change email address", mail: emailChangeConfirmation({ greeting, current: "{{ .Email }}", next: "{{ .NewEmail }}", url: "{{ .ConfirmationURL }}" }) },
     { file: "password_changed", dashboard: "Security: Password changed", mail: passwordChanged({ greeting, email: "{{ .Email }}", url: "{{ .SiteURL }}/forgot-password" }) },
     { file: "email_changed", dashboard: "Security: Email address changed", mail: emailAddressChanged({ greeting, previous: "{{ .OldEmail }}", next: "{{ .Email }}", url: "{{ .SiteURL }}" }) },
   ];
+  return list.map((item) => ({ ...item, mail: withLogo(item.mail, "{{ .SiteURL }}") }));
 }

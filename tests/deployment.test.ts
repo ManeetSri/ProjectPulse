@@ -37,6 +37,15 @@ describe("deployment configuration", () => {
     for (const path of ["/api/auth", "/api/cron"]) assert.ok(proxy.includes(`"${path}"`), path);
     for (const asset of ["favicon.ico", "manifest.webmanifest", "firebase-messaging-sw.js"]) assert.ok(proxy.includes(asset), asset);
   });
+  test("the privacy policy and terms are open to visitors who are not signed in", () => {
+    const proxy = read("src/proxy.ts");
+    const open = proxy.slice(proxy.indexOf("const PUBLIC"), proxy.indexOf("];", proxy.indexOf("const PUBLIC")));
+    for (const path of ["/privacy", "/terms"]) {
+      assert.ok(open.includes(`"${path}"`), path);
+      assert.ok(existsSync(join(root, "src/app", path, "page.tsx")), path);
+    }
+    assert.doesNotMatch(read("src/components/legal.tsx"), /getUser|createClient/, "no session is needed to read them");
+  });
   test("the service worker is never cached stale", () => {
     assert.match(read("next.config.ts"), /firebase-messaging-sw\.js[\s\S]{0,200}no-cache/);
   });
@@ -56,7 +65,7 @@ describe("deployment configuration", () => {
 describe("icons", () => {
   const size = (file: string) => { const b = readFileSync(join(root, "public", file)); assert.equal(b.subarray(1, 4).toString(), "PNG", file); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
   test("every referenced icon exists at its stated size", () => {
-    for (const [file, px] of [["icons/favicon-16x16.png", 16], ["icons/favicon-32x32.png", 32], ["apple-touch-icon.png", 180], ["icons/icon-192.png", 192], ["icons/icon-512.png", 512], ["icons/icon-maskable-512.png", 512], ["icons/badge.png", 96]] as const) {
+    for (const [file, px] of [["icons/logo.png", 128], ["icons/favicon-16x16.png", 16], ["icons/favicon-32x32.png", 32], ["apple-touch-icon.png", 180], ["icons/icon-192.png", 192], ["icons/icon-512.png", 512], ["icons/icon-maskable-512.png", 512], ["icons/badge.png", 96]] as const) {
       assert.deepEqual(size(file), [px, px], file);
     }
     for (const source of ["src/app/layout.tsx", "src/app/manifest.ts", "public/firebase-messaging-sw.js"]) {
@@ -68,8 +77,9 @@ describe("icons", () => {
     assert.equal(ico.readUInt16LE(2), 1);
     assert.deepEqual([...Array(ico.readUInt16LE(4)).keys()].map((i) => ico.readUInt8(6 + 16 * i)), [16, 32, 48]);
   });
-  test("no framework or hosting icons remain", () => {
-    for (const file of ["src/app/favicon.ico", "src/app/icon.svg", "public/vercel.svg", "public/next.svg"]) assert.ok(!existsSync(join(root, file)), file);
+  test("no framework, hosting or earlier icons remain", () => {
+    for (const file of ["src/app/favicon.ico", "src/app/icon.svg", "public/vercel.svg", "public/next.svg", "public/favicon.svg"]) assert.ok(!existsSync(join(root, file)), file);
+    assert.ok(existsSync(join(root, "brand/logo-source.jpg")), "the source the icons are drawn from");
   });
 });
 

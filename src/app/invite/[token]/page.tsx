@@ -1,5 +1,7 @@
+import { BrandMark } from "@/components/brand";
 import Link from "next/link";
 import { AcceptInvite } from "@/components/accept-invite";
+import { LegalLinks } from "@/components/legal";
 import { buttonClass, Notice } from "@/components/ui";
 import { ROLES, optionOf } from "@/lib/constants";
 import { createClient, getUser } from "@/lib/supabase/server";
@@ -20,6 +22,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="flex min-h-dvh items-center justify-center bg-sidebar p-4">
       <div className="card w-full max-w-md p-6">
+        <div className="mb-4 flex items-center gap-2"><BrandMark size={32} /><span className="text-sm font-semibold tracking-tight">ProjectPulse</span></div>
         {info?.state !== "open" && <h1 className="sr-only">Workspace invitation</h1>}
         {!info ? <Notice tone="danger">This invitation link is not valid.</Notice>
           : info.state !== "open" ? (
@@ -41,6 +44,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
               </div>
             </>
           )}
+        <LegalLinks className="mt-5 border-t border-line pt-3" />
       </div>
     </main>
   );

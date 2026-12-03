@@ -1,4 +1,5 @@
 "use client";
+import { BrandMark } from "../brand";
 import { useIsClient, useStored } from "@/lib/client-store";
 import clsx from "clsx";
 import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Menu as MenuIcon, Search, X } from "lucide-react";
@@ -38,7 +39,7 @@ function Sidebar({ compact, onToggle, onClose }: { compact: boolean; onToggle?: 
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
       <div className={clsx("flex h-12 shrink-0 items-center gap-2 border-b border-line", compact ? "justify-center px-2" : "px-3")}>
         <Link href={`${base}/overview`} onClick={onClose} className="flex min-w-0 items-center gap-2" aria-label="ProjectPulse dashboard">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-[13px] font-bold text-accent-fg">P</span>
+          <BrandMark />
           {!compact && <span className="truncate text-sm font-semibold tracking-tight">ProjectPulse</span>}
         </Link>
         {onClose && <IconButton label="Close menu" className="ml-auto" onClick={onClose}><X size={16} /></IconButton>}

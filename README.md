@@ -210,6 +210,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - Trash with restore, bulk restore, retention settings and guarded permanent deletion.
 - Data export to JSON, CSV or ZIP (with files), scoped by project and category.
 - Dashboards, reports, search, notifications, optional web push, light and dark themes.
+- Public privacy policy (`/privacy`) and terms of use (`/terms`); set the operator, contact and country in `src/lib/legal.ts`.
 
 ## 11. Known limitations and pending integrations
 
