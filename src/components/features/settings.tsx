@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useStored } from "@/lib/client-store";
+import { parseSoundPrefs, play, SOUND_KEY, type SoundPrefs } from "@/lib/sound";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BUG_STATUSES, EMAIL_DEFAULTS, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
@@ -116,6 +118,22 @@ const PUSH_NOTICES: Partial<Record<PushState, string>> = {
   blocked: "Notifications are blocked for this site. Allow them in your browser's site settings, then reload this page.",
 };
 
+/** Sounds are a choice about this device, so they are kept in the browser rather than the account. */
+function SoundCard() {
+  const [saved, save] = useStored(SOUND_KEY);
+  const prefs = parseSoundPrefs(saved);
+  const set = (change: Partial<SoundPrefs>) => save(JSON.stringify({ ...prefs, ...change }));
+  return (
+    <Card title="Sounds on this device" description="Short, quiet tones. Nothing plays before you have clicked or typed on the page." className="mb-4">
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={check} checked={prefs.actions} onChange={(e) => set({ actions: e.target.checked })} />Confirm my actions (task created or completed, meeting scheduled, errors)</label>
+        <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={check} checked={prefs.notifications} onChange={(e) => set({ notifications: e.target.checked })} />Announce new notifications</label>
+      </div>
+      <div className="mt-3"><Button small disabled={!prefs.actions} onClick={() => play("success")}>Play a sample</Button></div>
+    </Card>
+  );
+}
+
 function PushCard() {
   const { ws } = useLookups();
   const { toast } = useFeedback();
@@ -177,6 +195,7 @@ export function NotificationPrefs({ prefs, email }: { prefs: Pref[]; email: "rea
 
   return (
     <div className="space-y-4">
+      <SoundCard />
       <PushCard />
       <Card title="What to notify me about" flush>
         {email === "off" && <div className="border-b border-line px-4 py-3"><Notice tone="warning">Email is not configured on this deployment. Your choices are saved and apply once it is.</Notice></div>}

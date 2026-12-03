@@ -2,7 +2,7 @@
 import clsx from "clsx";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, SearchX } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { Empty, IconButton } from "./ui";
 
 export type Column<T> = {
@@ -45,7 +45,6 @@ export function DataTable<T>({ rows, columns, rowKey, label, href, initialSort, 
   }, [rows, columns, sort]);
   const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
   // Filtering can shrink the list underneath the current page.
-  useEffect(() => { if (page >= pages) setPage(pages - 1); }, [page, pages]);
   const at = Math.min(page, pages - 1);
   const shown = sorted.slice(at * pageSize, (at + 1) * pageSize);
 

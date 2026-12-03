@@ -26,6 +26,9 @@ export type EmailRecords = {
 
 export type Composed = { to: string; toName: string; mail: RenderedEmail } | { skip: string };
 
+export const meetingWhen = (start: string, zone: string) => `${fmtDate(start, zone)}, ${fmtDateTime(start, zone).split(", ").pop()} (${zone})`;
+export const meetingLength = (start: string, end: string) => `${Math.round((Date.parse(end) - Date.parse(start)) / 60000)} minutes`;
+
 /** "/w/<workspace>/tasks/<id>" → ["tasks", "<id>"]. */
 export function linkTarget(link: string | undefined) {
   const m = link?.match(/^\/w\/[0-9a-f-]{36}\/([a-z-]+)\/([0-9a-f-]{36})$/);
@@ -83,13 +86,13 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   const meeting = r.meeting;
   if (!meeting || meeting.deleted_at) return { skip: "The meeting is no longer available" };
   if (meeting.status === "completed") return { skip: "The meeting has already taken place" };
-  const minutes = Math.round((Date.parse(meeting.ends_at) - Date.parse(meeting.starts_at)) / 60000);
-  const details = { ...shared, meeting: meeting.title, when: `${fmtDate(meeting.starts_at, zone)}, ${fmtDateTime(meeting.starts_at, zone).split(", ").pop()} (${zone})`, duration: `${minutes} minutes`, project: meeting.project, organiser: meeting.organiser };
+  const details = { ...shared, meeting: meeting.title, when: meetingWhen(meeting.starts_at, zone), duration: meetingLength(meeting.starts_at, meeting.ends_at), project: meeting.project, organiser: meeting.organiser };
   if (row.kind === "meeting_reminder") {
     if (meeting.status !== "scheduled" || Date.parse(meeting.starts_at) < Date.parse(row.created_at)) return { skip: "The reminder is out of date" };
     return done(t.meetingReminder(details));
   }
-  return done(t.meetingInvitation({ ...details, headline, cancelled: meeting.status === "cancelled" }));
+  // Invitations, changes and cancellations are sent with a calendar file from the invitation list instead.
+  return { skip: "Meeting invitations are sent from the invitation list" };
 }
 
 export const roleLabel = (role: string) => optionOf(ROLES, role).label;

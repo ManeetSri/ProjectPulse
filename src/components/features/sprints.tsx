@@ -1,8 +1,9 @@
 "use client";
+import { useStored } from "@/lib/client-store";
 import { ArrowLeft, ArrowRight, MoreHorizontal, Pencil, Play, Plus, SquareKanban, Table2, Timer, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SPRINT_STATUSES } from "@/lib/constants";
 import { addDays, fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageSprints as canManageProject } from "@/lib/permissions";
@@ -197,8 +198,8 @@ export function SprintWork({ sprint, tasks, backlog, sprints }: { sprint: Sprint
   const { ws } = useLookups();
   const { run, busy } = useRun();
   const manages = canManageProject(ws, sprint.project_id) && sprint.status !== "completed";
-  const [view, setView] = useState<"board" | "list">("board");
-  useEffect(() => setView(localStorage.getItem("pp-sprint-view") === "list" ? "list" : "board"), []);
+  const [savedView, chooseView] = useStored("pp-sprint-view");
+  const view = savedView === "list" ? "list" : "board";
   const { filtered, bar } = useTaskFilters(tasks, { sprints, hide: ["project", "sprint", ...(view === "board" ? ["status" as const] : [])] });
   const move = (id: string, sprintId: string | null, message: string) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: sprintId }).eq("id", id).select("id")), message);
   return (
@@ -211,7 +212,7 @@ export function SprintWork({ sprint, tasks, backlog, sprints }: { sprint: Sprint
               <option value="">Add from backlog…</option>{backlog.map((t) => <option key={t.id} value={t.id}>{t.key} {t.title}</option>)}
             </select>
           )}
-          <Segmented label="Layout" value={view} onChange={(v) => { setView(v); localStorage.setItem("pp-sprint-view", v); }} options={[{ value: "board", label: "Board", icon: SquareKanban }, { value: "list", label: "List", icon: Table2 }]} />
+          <Segmented label="Layout" value={view} onChange={(v) => chooseView(v)} options={[{ value: "board", label: "Board", icon: SquareKanban }, { value: "list", label: "List", icon: Table2 }]} />
         </div>
       </div>
       {tasks.length === 0 ? <Card><Empty title="No tasks in this sprint" hint="Add tasks here or from the backlog on the Sprints page." /></Card> : (

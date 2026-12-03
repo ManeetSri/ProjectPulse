@@ -2,10 +2,11 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
 import { Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Controller, useForm, type FieldValues } from "react-hook-form";
+import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
-import { Modal, useModalGuard } from "./feedback";
+import { Modal, useFeedback, useModalGuard } from "./feedback";
 import { Button } from "./ui";
 
 type Choice = { value: string; label: string };
@@ -40,23 +41,19 @@ type Props = {
 };
 
 export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit, onCancel, footer, onValues }: Props) {
-  const { register, handleSubmit, watch, control, reset, formState: { errors, isSubmitting, isDirty } } = useForm<FieldValues>({
+  const { register, handleSubmit, getValues, control, reset, formState: { errors, isSubmitting, isDirty } } = useForm<FieldValues>({
     resolver: zodResolver(schema), defaultValues: defaults,
   });
-  const values = watch();
+  const values = useWatch({ control }) as FieldValues;
   const guard = useModalGuard();
   useEffect(() => { guard?.setDirty(isDirty); }, [guard, isDirty]);
   // A dialog may replace its form with a result; the form that is gone has nothing left to lose.
   const lastGuard = useRef(guard);
-  lastGuard.current = guard;
+  useEffect(() => { lastGuard.current = guard; }, [guard]);
   useEffect(() => () => lastGuard.current?.setDirty(false), []);
   // Outside a dialog, leaving the page with unsaved edits asks first.
   useUnsavedWarning(isDirty && !guard);
-  useEffect(() => {
-    if (!onValues) return;
-    const subscription = watch((v) => onValues(v));
-    return () => subscription.unsubscribe();
-  }, [watch, onValues]);
+  useEffect(() => { onValues?.(getValues()); }, [values, onValues, getValues]);
   const visible = fields.filter((f) => !f.hidden);
   // A dialog that loaded data first mounts its form late; move the focus in then.
   const form = useRef<HTMLFormElement>(null);
@@ -69,7 +66,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
   return (
     <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
       // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
-      if ((await onSubmit(v, () => reset(defaults))) === true) reset(watch(), { keepValues: true });
+      if ((await onSubmit(v, () => reset(defaults))) === true) reset(getValues(), { keepValues: true });
     })}>
       <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">
         {visible.map((f, index) => {
@@ -126,6 +123,8 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
 }
 
 function useUnsavedWarning(active: boolean) {
+  const { confirm } = useFeedback();
+  const router = useRouter();
   useEffect(() => {
     if (!active) return;
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -133,12 +132,16 @@ function useUnsavedWarning(active: boolean) {
     const click = (e: MouseEvent) => {
       const link = (e.target as HTMLElement).closest?.("a[href]");
       if (!link || link.getAttribute("target") === "_blank" || e.metaKey || e.ctrlKey) return;
-      if (!window.confirm("Discard unsaved changes?")) { e.preventDefault(); e.stopPropagation(); }
+      e.preventDefault();
+      e.stopPropagation();
+      const href = link.getAttribute("href")!;
+      void confirm({ title: "Discard unsaved changes?", body: "What you have typed on this page has not been saved.", confirmLabel: "Discard", danger: true })
+        .then((leave) => { if (leave) router.push(href); });
     };
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", click, true);
     return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("click", click, true); };
-  }, [active]);
+  }, [active, confirm, router]);
 }
 
 function Checklist({ id, options, selected, onChange, disabled }: { id: string; options: Choice[]; selected: string[]; onChange: (v: string[]) => void; disabled?: boolean }) {

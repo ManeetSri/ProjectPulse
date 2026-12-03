@@ -52,6 +52,10 @@ API users have no `DELETE` privilege on important records. `soft_delete` / `rest
 
 ## Server routes
 
-Routes under `src/app/api` act with the caller's session, so policies apply. Invitation email takes only the link token; recipient and content come from rows the caller may read, and the link uses the configured site address. The secret key is used on the server for push and email delivery, recording delivery events, and removal of queued files; before anything is sent, membership and preferences are checked again and every record lookup is pinned to the notification's workspace. State-changing routes reject cross-origin requests.
+Routes under `src/app/api` act with the caller's session, so policies apply. Invitation email takes only the link token; recipient and content come from rows the caller may read, and the link uses the configured site address. Meeting invitation email takes only a meeting id, is refused unless the caller may edit that meeting, and each calendar file lists only the person it is sent to and the organizer. The secret key is used on the server for push and email delivery, recording delivery events, and removal of queued files; before anything is sent, membership and preferences are checked again and every record lookup is pinned to the notification's workspace. State-changing routes reject cross-origin requests.
 
-Two routes have no session and carry their own secret: `/api/webhooks/brevo` (`BREVO_WEBHOOK_TOKEN`; Brevo does not sign requests) and `/api/cron/deliver` (`CRON_SECRET`). The push test route sends fixed text to the caller's own devices only. Provider keys are never given a `NEXT_PUBLIC_` name, and email logs hold no addresses, links or tokens.
+Two routes have no session and carry their own secret: `/api/auth/email-hook` (Supabase's Send Email hook; each request is checked against `SUPABASE_SEND_EMAIL_HOOK_SECRET` with a five-minute timestamp window, and each message is sent once) and `/api/cron/deliver` (`CRON_SECRET`). The push test route sends fixed text to the caller's own devices only. Provider keys are never given a `NEXT_PUBLIC_` name, and email logs hold no addresses, links or tokens.
+
+## Sessions
+
+The proxy asks Supabase Auth to confirm the session on every request, which is what notices a revoked session. Server rendering then verifies the same token's signature locally instead of asking a second time. Data access is unchanged: every query still carries the user's token and is filtered by Row Level Security.

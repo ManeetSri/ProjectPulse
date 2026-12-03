@@ -1,4 +1,4 @@
-import { appBaseUrl, isLocalAddress } from "./app-url";
+import { appBaseUrl, isLocalAddress, isNetlify } from "./app-url";
 import { readEmailConfig, type Env } from "./email/config";
 
 const PUSH_SERVER = ["FIREBASE_CLIENT_EMAIL", "FIREBASE_PRIVATE_KEY"];
@@ -12,11 +12,12 @@ export function configurationProblems(env: Env) {
   const secret = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (email.ready && !secret) out.push("email: SUPABASE_SECRET_KEY is not set, so only invitations are emailed.");
   const base = appBaseUrl(env);
+  const hosted = Boolean(env.VERCEL) || isNetlify(env);
   if (email.ready && !base) out.push("email: APP_BASE_URL is not set, so notification emails have no address to link to.");
-  if (env.VERCEL && base && isLocalAddress(base)) out.push("APP_BASE_URL or NEXT_PUBLIC_SITE_URL points at localhost on a deployment.");
+  if (hosted && base && isLocalAddress(base)) out.push("APP_BASE_URL or NEXT_PUBLIC_SITE_URL points at localhost on a deployment.");
   const web = PUSH_WEB.filter((n) => !env[n]?.trim()), server = PUSH_SERVER.filter((n) => !env[n]?.trim());
   if (web.length && web.length < PUSH_WEB.length) out.push(`push: missing ${web.join(", ")}.`);
   if (!web.length && (server.length || !secret)) out.push(`push: devices can register but nothing can be sent; missing ${[...server, ...(secret ? [] : ["SUPABASE_SECRET_KEY"])].join(", ")}.`);
-  if (env.VERCEL && !env.CRON_SECRET?.trim()) out.push("CRON_SECRET is not set, so the scheduled delivery run is refused.");
+  if (hosted && !env.CRON_SECRET?.trim()) out.push("CRON_SECRET is not set, so the scheduled delivery run is refused.");
   return out;
 }

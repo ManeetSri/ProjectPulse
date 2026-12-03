@@ -1,7 +1,7 @@
 "use client";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { optionOf, TRASH_TYPES } from "@/lib/constants";
+import { TRASH_TYPES } from "@/lib/constants";
 import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { can, isWritable } from "@/lib/permissions";
@@ -30,7 +30,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
   const purger = can(ws, "records.purge") && writable;
   const q = term.trim().toLowerCase();
   const shown = rows.filter((r) => (!type || r.type === type) && (!by || r.deleted_by === by) && (!q || `${r.name} ${r.project_name ?? ""} ${r.deletion_reason ?? ""}`.toLowerCase().includes(q)));
-  const selectable = shown.filter((r) => writable);
+  const selectable = writable ? shown : [];
   const chosen = rows.filter((r) => picked.includes(r.id));
 
   const restore = async (row: TrashRow) => {

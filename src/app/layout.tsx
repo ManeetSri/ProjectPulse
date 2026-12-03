@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { FeedbackProvider } from "@/components/feedback";
+import { LiveProvider } from "@/components/live";
 import { SystemThemeWatcher } from "@/components/theme-sync";
 import "./globals.css";
 
@@ -28,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: theme }} /></head>
-      <body><SystemThemeWatcher /><FeedbackProvider>{children}</FeedbackProvider></body>
+      <body><SystemThemeWatcher /><FeedbackProvider><LiveProvider>{children}</LiveProvider></FeedbackProvider></body>
     </html>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { useIsClient, useStored } from "@/lib/client-store";
 import clsx from "clsx";
 import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Menu as MenuIcon, Search, X } from "lucide-react";
 import Link from "next/link";
@@ -19,18 +20,18 @@ import { ThemeMenu } from "./theme";
 import { UserMenu } from "./user-menu";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
-const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+/** A damaged preference is ignored. */
+const parseList = (saved: string | null): string[] => { try { const value = JSON.parse(saved ?? "[]"); return Array.isArray(value) ? value : []; } catch { return []; } };
 
 function Sidebar({ compact, onToggle, onClose }: { compact: boolean; onToggle?: () => void; onClose?: () => void }) {
   const ws = useWorkspace();
   const pathname = usePathname();
   const base = `/w/${ws.workspace.id}`;
-  const [closed, setClosed] = useState<string[]>([]);
-  useEffect(() => { try { setClosed(JSON.parse(stored("pp-nav-closed") ?? "[]")); } catch { /* a damaged preference is ignored */ } }, []);
+  const [savedGroups, saveGroups] = useStored("pp-nav-closed");
+  const closed = parseList(savedGroups);
   const toggleGroup = (label: string) => {
     const next = closed.includes(label) ? closed.filter((l) => l !== label) : [...closed, label];
-    setClosed(next);
-    localStorage.setItem("pp-nav-closed", JSON.stringify(next));
+    saveGroups(JSON.stringify(next));
   };
 
   return (
@@ -96,19 +97,18 @@ function Sidebar({ compact, onToggle, onClose }: { compact: boolean; onToggle?: 
 export function Shell({ unread, children }: { unread: number; children: ReactNode }) {
   const ws = useWorkspace();
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
+  const [savedSidebar, saveSidebar] = useStored("pp-sidebar");
+  const isClientSide = useIsClient();
+  // Tablets start with the icon rail until someone chooses otherwise.
+  const collapsed = savedSidebar ? savedSidebar === "collapsed" : isClientSide && window.innerWidth < 1100;
   const [mobile, setMobile] = useState(false);
   const [searching, setSearching] = useState(false);
   const closeSearch = useCallback(() => setSearching(false), []);
-  const [mac, setMac] = useState(true);
+  const mac = isClientSide ? /Mac|iPhone|iPad/.test(navigator.platform) : true;
 
-  // Tablets start with the icon rail until someone chooses otherwise.
-  useEffect(() => {
-    const saved = stored("pp-sidebar");
-    setCollapsed(saved ? saved === "collapsed" : window.innerWidth < 1100);
-    setMac(/Mac|iPhone|iPad/.test(navigator.platform));
-  }, []);
-  useEffect(() => setMobile(false), [pathname]);
+  // Navigating closes the phone menu.
+  const [shownPath, setShownPath] = useState(pathname);
+  if (shownPath !== pathname) { setShownPath(pathname); setMobile(false); }
   // Opening a workspace may create reminders; deliver them without waiting for the next change.
   useEffect(() => flushDeliveries(), [ws.workspace.id]);
   useEffect(() => {
@@ -116,7 +116,7 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, []);
-  const toggle = () => { localStorage.setItem("pp-sidebar", collapsed ? "open" : "collapsed"); setCollapsed(!collapsed); };
+  const toggle = () => saveSidebar(collapsed ? "open" : "collapsed");
 
   return (
     <CreateProvider>

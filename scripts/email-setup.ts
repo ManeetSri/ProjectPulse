@@ -1,96 +1,109 @@
 /**
- * Checks and sets up Brevo with your own keys from .env.local. Nothing secret is printed.
+ * Connects and checks the Gmail sender using your own values in .env.local. Nothing secret is printed.
  *
- *   npm run email:check                     settings, API key, verified sender and SMTP login
- *   npm run email:send -- you@example.org   sends one real test message
- *   npm run email:webhook                   shows the delivery webhook it would create; add --confirm to create it
+ *   npm run email:auth                      opens Google's consent screen and saves the refresh token
+ *   npm run email:check                     settings, token refresh and which account is authorised
+ *   npm run email:send -- you@example.org   sends one real test message with a calendar file
  */
-import { connect as tcp, type Socket } from "node:net";
-import { connect as tls } from "node:tls";
-import { appBaseUrl, isLocalAddress } from "../src/lib/app-url";
-import { sendWithBrevo } from "../src/lib/email/brevo";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { appBaseUrl } from "../src/lib/app-url";
 import { readEmailConfig } from "../src/lib/email/config";
+import { accessToken, sendWithGmail } from "../src/lib/email/gmail";
+import { calendarInvite } from "../src/lib/email/ics";
 import { accountWelcome } from "../src/lib/email/templates";
 import { configurationProblems } from "../src/lib/startup-check";
 
 const [command = "check", argument] = process.argv.slice(2);
-const config = readEmailConfig({ ...process.env, EMAIL_ENABLED: "true" });
-const base = appBaseUrl(process.env);
+const env = { ...process.env, EMAIL_ENABLED: "true" };
+const config = readEmailConfig(env);
 let failures = 0;
 const say = (ok: boolean | null, text: string) => { if (ok === false) failures++; console.log(`${ok === null ? "•" : ok ? "✓" : "✗"} ${text}`); };
 
-async function brevo(path: string, init: RequestInit = {}) {
-  const response = await fetch(`https://api.brevo.com/v3${path}`, { ...init, headers: { "api-key": config.apiKey, "content-type": "application/json", accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: response.ok, status: response.status, body };
+/** gmail.send sends only; openid and email identify which account agreed, and read nothing else. */
+const SCOPES = "https://www.googleapis.com/auth/gmail.send openid email";
+
+/** Adds or replaces one line in .env.local without showing it. */
+function save(name: string, value: string) {
+  const path = join(import.meta.dirname, "../.env.local");
+  let text = "";
+  try { text = readFileSync(path, "utf8"); } catch { /* the file is created below */ }
+  const line = `${name}=${value}`;
+  const next = new RegExp(`^${name}=.*$`, "m").test(text) ? text.replace(new RegExp(`^${name}=.*$`, "m"), () => line) : `${text.replace(/\n*$/, "")}\n${line}\n`;
+  writeFileSync(path, next, { mode: 0o600 });
 }
 
-/** Logs in to the relay the way Supabase will, then quits without sending anything. */
-function smtpLogin(user: string, key: string) {
-  return new Promise<string>((resolve) => {
-    let socket: Socket = tcp(587, "smtp-relay.brevo.com");
-    let step = 0, buffer = "";
-    const finish = (outcome: string) => { socket.destroy(); resolve(outcome); };
-    const send = (line: string) => socket.write(`${line}\r\n`);
-    const listen = () => socket.setTimeout(15_000, () => finish("timed out")).on("error", (e) => finish(e.message)).on("data", (chunk) => {
-      buffer += chunk.toString();
-      const last = buffer.trimEnd().split("\r\n").at(-1) ?? "";
-      if (!buffer.endsWith("\r\n") || !/^\d{3} /.test(last)) return;
-      const code = Number(last.slice(0, 3));
-      buffer = "";
-      if (code >= 400) return finish(`refused (${code})`);
-      step++;
-      if (step === 1) send("EHLO projectpulse.local");
-      else if (step === 2) send("STARTTLS");
-      else if (step === 3) { socket.removeAllListeners("data"); socket = tls({ socket, servername: "smtp-relay.brevo.com" }, () => send("EHLO projectpulse.local")); listen(); }
-      else if (step === 4) send(`AUTH PLAIN ${Buffer.from(`\0${user}\0${key}`).toString("base64")}`);
-      else finish("ok");
+const claims = (idToken: string) => JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString() || "{}") as { email?: string };
+
+async function authorise() {
+  if (!config.clientId || !config.clientSecret) return say(false, "Put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local first (see docs/netlify-and-gmail-setup.md)");
+  const redirect = new URL(process.env.GOOGLE_REDIRECT_URI?.trim() || "http://127.0.0.1:53682/oauth2callback");
+  if (!["127.0.0.1", "localhost"].includes(redirect.hostname)) return say(false, "GOOGLE_REDIRECT_URI must be a local address for this one-time step");
+  const state = randomBytes(16).toString("hex"), verifier = randomBytes(32).toString("base64url");
+  const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  url.search = new URLSearchParams({
+    client_id: config.clientId, redirect_uri: redirect.href, response_type: "code", scope: SCOPES, access_type: "offline", prompt: "consent", state,
+    code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    ...(config.sender.email ? { login_hint: config.sender.email } : {}),
+  }).toString();
+
+  const code = await new Promise<string>((resolve, reject) => {
+    const server = createServer((request, response) => {
+      const got = new URL(request.url ?? "/", redirect);
+      if (got.pathname !== redirect.pathname) { response.writeHead(404).end(); return; }
+      const ok = got.searchParams.get("state") === state && got.searchParams.get("code");
+      response.writeHead(ok ? 200 : 400, { "content-type": "text/plain; charset=utf-8" }).end(ok ? "ProjectPulse is authorised. You can close this tab." : "Authorisation failed. Return to the terminal.");
+      server.close();
+      clearTimeout(timer);
+      if (ok) resolve(got.searchParams.get("code")!); else reject(new Error(got.searchParams.get("error") ?? "Google returned an unexpected answer"));
     });
-    listen();
+    const timer = setTimeout(() => { server.close(); reject(new Error("No answer within five minutes")); }, 300_000);
+    server.on("error", reject).listen(Number(redirect.port || 80), redirect.hostname, () => {
+      say(null, "Open this address in your browser, sign in as the sender account and allow sending:");
+      console.log(`\n${url.href}\n`);
+    });
   });
+
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, code, code_verifier: verifier, redirect_uri: redirect.href, grant_type: "authorization_code" }).toString(),
+  });
+  const body = (await response.json()) as { refresh_token?: string; id_token?: string; scope?: string; error?: string };
+  if (!body.refresh_token) return say(false, `Google did not return a refresh token (${body.error ?? response.status})`);
+  if (!body.scope?.includes("gmail.send")) return say(false, "Sending was not allowed. Run again and tick the permission to send email.");
+  const account = claims(body.id_token ?? "").email?.toLowerCase() ?? "";
+  save("GOOGLE_REFRESH_TOKEN", body.refresh_token);
+  if (account && !config.sender.email) save("GMAIL_SENDER_EMAIL", account);
+  say(true, `Authorised ${account || "the account"}. The refresh token was saved to .env.local and not shown.`);
+  if (account && config.sender.email && account !== config.sender.email) say(false, `GMAIL_SENDER_EMAIL is ${config.sender.email}, but ${account} authorised sending. Make them match.`);
+  say(null, "Next: npm run email:check, then npm run email:send -- <an address you can read>");
 }
 
 async function check() {
-  for (const problem of configurationProblems({ ...process.env, EMAIL_ENABLED: "true" })) say(null, problem);
+  for (const problem of configurationProblems(env)) say(null, problem);
   say(config.ready, config.ready ? `Settings are complete. Sender: ${config.sender.name} <${config.sender.email}>` : "Email settings are incomplete");
-  if (!config.apiKey) return;
-  const account = await brevo("/account");
-  say(account.ok, account.ok ? "Brevo accepted the API key" : `Brevo refused the API key (${account.status} ${account.body.code ?? ""}). If the key is right, check Security > Authorised IPs.`);
-  if (!account.ok) return;
-  const senders = await brevo("/senders");
-  const list = (senders.body.senders ?? []) as { email: string; active: boolean }[];
-  const mine = list.find((s) => s.email.toLowerCase() === config.sender.email);
-  say(senders.ok && Boolean(mine?.active), !senders.ok ? `Could not list senders (${senders.status})` : !mine ? "EMAIL_FROM is not a sender on this account" : mine.active ? "EMAIL_FROM is a verified, active sender" : "EMAIL_FROM is listed but not verified yet");
-  const login = process.env.BREVO_SMTP_LOGIN?.trim(), key = process.env.BREVO_SMTP_KEY?.trim();
-  if (!login || !key) say(null, "SMTP login not checked: set BREVO_SMTP_LOGIN and BREVO_SMTP_KEY");
-  else { const outcome = await smtpLogin(login, key); say(outcome === "ok", outcome === "ok" ? "SMTP login works (smtp-relay.brevo.com:587, STARTTLS)" : `SMTP login failed: ${outcome}`); }
-  say(null, "Transactional sending is only proven by a delivered test message: npm run email:send -- <your address>");
+  if (!config.ready) return;
+  const token = await accessToken(config);
+  say(token.ok, token.ok ? "Google issued an access token" : token.error);
+  if (token.ok) say(null, "Sending is only proven by a delivered test message: npm run email:send -- <your address>");
 }
 
 async function send(to: string) {
-  const mail = accountWelcome({ recipientName: null, appUrl: base || "http://localhost:3000", settingsUrl: base || "http://localhost:3000" });
-  const result = await sendWithBrevo(config, to, { ...mail, subject: `Test: ${mail.subject}` }, { key: `setup-test/${Date.now()}` });
+  const base = appBaseUrl(process.env) || "http://localhost:3000";
+  const mail = accountWelcome({ recipientName: null, appUrl: base, settingsUrl: base });
+  const start = new Date(Date.now() + 86_400_000);
+  const calendar = calendarInvite({
+    method: "REQUEST", uid: `setup-test-${Date.now()}@projectpulse`, sequence: 0, start: start.toISOString(), end: new Date(start.getTime() + 1_800_000).toISOString(),
+    title: "ProjectPulse test invitation", description: "A test of calendar invitations. You can delete it.", location: "",
+    organizer: { name: config.sender.name, email: config.sender.email }, sentBy: config.sender.email, attendee: { name: "", email: to }, now: new Date(),
+  });
+  const result = await sendWithGmail(config, to, { ...mail, subject: `Test: ${mail.subject}` }, { key: `setup-test.${Date.now()}`, calendar });
   if (!result.ok) return say(false, result.error);
-  say(true, `Brevo ACCEPTED the message (id ${result.id}). This is not yet delivery.`);
-  say(null, "Now confirm it reached the mailbox (check spam), and that Brevo > Transactional > Logs shows Delivered.");
+  say(true, `Gmail ACCEPTED the message (id ${result.id}). This is not yet delivery.`);
+  say(null, "Now confirm it arrived (check spam), and that the calendar invitation opens. Bounces appear in the sender's inbox.");
 }
 
-async function webhook(confirm: boolean) {
-  if (!base || isLocalAddress(base)) return say(false, "Set APP_BASE_URL to your public https address; Brevo cannot reach localhost");
-  if (config.webhookToken.length < 24) return say(false, "Set BREVO_WEBHOOK_TOKEN to at least 24 random characters");
-  const url = `${base}/api/webhooks/brevo`;
-  say(null, `Transactional webhook to ${url}: sent, delivered, deferred, softBounce, hardBounce, invalid, blocked, spam`);
-  if (!confirm) return say(null, "Nothing was changed. Run again with --confirm to create it in your Brevo account.");
-  const existing = await brevo("/webhooks?type=transactional");
-  if (((existing.body.webhooks ?? []) as { url: string }[]).some((w) => w.url === url)) return say(true, "That webhook already exists");
-  const made = await brevo("/webhooks", { method: "POST", body: JSON.stringify({
-    url, type: "transactional", description: "ProjectPulse delivery status",
-    events: ["sent", "delivered", "deferred", "softBounce", "hardBounce", "invalid", "blocked", "spam"],
-    auth: { type: "bearer", token: config.webhookToken }, headers: [{ key: "x-pp-webhook-token", value: config.webhookToken }],
-  }) });
-  say(made.ok, made.ok ? "Webhook created" : `Brevo refused the webhook (${made.status}: ${made.body.message ?? ""})`);
-}
-
-const run = command === "send" ? (argument ? send(argument) : Promise.resolve(say(false, "Give the address to send to")))
-  : command === "webhook" ? webhook(process.argv.includes("--confirm")) : check();
+const run = command === "auth" ? authorise() : command === "send" ? (argument ? send(argument) : Promise.resolve(say(false, "Give the address to send to"))) : check();
 run.catch((e) => say(false, (e as Error).message)).finally(() => process.exit(failures ? 1 : 0));

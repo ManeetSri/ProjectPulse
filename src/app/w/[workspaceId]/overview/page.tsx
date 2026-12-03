@@ -11,7 +11,7 @@ import { TaskTable } from "@/components/features/tasks";
 import { BugLines, MeetingLines, SprintLines, type SprintSummary } from "@/components/lists";
 import { BarList, Card, Empty, Metrics, Notice, textLink, type Metric } from "@/components/ui";
 import { BUG_DONE, ROLES, optionOf, workflow } from "@/lib/constants";
-import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
+import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import type { DashboardLayout } from "@/lib/dashboard-prefs";
 import { dashboardRange } from "@/lib/date-range";
 import { addDays, dateKey, fmtDate, safeZone, todayIn, zonedToUtc } from "@/lib/format";
@@ -36,13 +36,27 @@ const More = ({ href, children = "View all" }: { href: string; children?: ReactN
 export default async function Overview({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ period?: string; project?: string; from?: string; to?: string }> }) {
   const { workspaceId } = await params;
   const query = await searchParams;
-  const ctx = await getWorkspace(workspaceId);
   const db = await createClient();
+  // Everything that does not depend on another answer is asked for at once.
+  const [ctx, [preferences, progressRes, allBugs, meetingsData, allTasks, sprintsRes]] = await withWorkspace(workspaceId, () => Promise.all([
+    db.from("dashboard_preferences").select("layout").eq("workspace_id", workspaceId).maybeSingle(),
+    db.rpc("project_progress", { p_workspace: workspaceId }),
+    fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId)),
+    db.from("meetings").select("*", { count: "exact" }).eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(40)
+      .then(async (res) => {
+        const ids = unwrap<Meeting[]>(res).map((m) => m.id);
+        const people = ids.length ? unwrap<{ meeting_id: string; user_id: string }[]>(await db.from("meeting_participants").select("meeting_id, user_id").in("meeting_id", ids)) : [];
+        return { res, people };
+      }),
+    // Row Level Security returns no tasks or sprints to clients.
+    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId)),
+    db.from("sprints").select("*").eq("workspace_id", workspaceId).eq("status", "active").order("end_date"),
+  ]));
   const base = `/w/${workspaceId}`;
   const zone = safeZone(ctx.profile.timezone);
   const today = todayIn(zone);
   // Preferences are the viewer's own row; before the database update this simply returns nothing.
-  const layout = ((await db.from("dashboard_preferences").select("layout").eq("workspace_id", workspaceId).maybeSingle()).data?.layout ?? {}) as DashboardLayout;
+  const layout = (preferences.data?.layout ?? {}) as DashboardLayout;
   const range = dashboardRange(query, layout.range, today);
   const { since, until, previous } = range;
   const periodLabel = range.period ? `last ${range.period} days` : `${fmtDate(since)} – ${fmtDate(until)}`;
@@ -57,17 +71,13 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const compare = (now: number, before: number) => (before === 0 && now === 0 ? "in period" : `${now - before >= 0 ? "+" : ""}${now - before} vs previous ${range.days} days`);
   const activityRange = <T extends { gte: (c: string, v: string) => T; lt: (c: string, v: string) => T }>(q: T) => q.gte("created_at", zonedToUtc(since, "00:00", zone)).lt("created_at", zonedToUtc(addDays(until, 1), "00:00", zone));
 
-  const [progressRes, allBugs, meetingsRes] = await Promise.all([
-    db.rpc("project_progress", { p_workspace: workspaceId }),
-    fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId)),
-    db.from("meetings").select("*", { count: "exact" }).eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(40),
-  ]);
+  const meetingsRes = meetingsData.res;
   const progress = unwrap<ProgressRow[]>(progressRes);
   const bugs = scoped(allBugs).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const upcoming = scoped(unwrap<Meeting[]>(meetingsRes));
   const meetingCount = chosen ? upcoming.length : meetingsRes.count ?? upcoming.length;
   const meetings = upcoming.slice(0, 5);
-  const participants = meetings.length ? unwrap<{ meeting_id: string; user_id: string }[]>(await db.from("meeting_participants").select("meeting_id, user_id").in("meeting_id", meetings.map((m) => m.id))) : [];
+  const participants = meetingsData.people;
   const names = Object.fromEntries(ctx.members.map((m) => [m.user_id, m.name]));
   const projectNames = Object.fromEntries(ctx.projects.map((p) => [p.id, p.name]));
   const people = Object.fromEntries(meetings.map((m) => [m.id, participants.filter((p) => p.meeting_id === m.id).map((p) => names[p.user_id]).filter(Boolean)]));
@@ -75,7 +85,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const projects = chosen ? [chosen] : ctx.projects.filter((p) => p.status !== "archived");
   const running = projects.filter((p) => p.status !== "completed" && p.status !== "archived");
 
-  const tasks = client ? [] : scoped(await fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId)));
+  const tasks = client ? [] : scoped(allTasks);
   const pending = tasks.filter((t) => t.status !== "done");
   const overdue = (list: Task[]) => list.filter((t) => t.due_date && t.due_date < today);
 
@@ -88,7 +98,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       return r?.sprint_name && r.sprint_end ? [{ id: p.id, project_id: p.id, name: r.sprint_name, status: "active" as const, start_date: "", end_date: r.sprint_end, total: r.sprint_total, done: r.sprint_done }] : [];
     });
   } else {
-    const active = scoped(unwrap<Sprint[]>(await db.from("sprints").select("*").eq("workspace_id", workspaceId).eq("status", "active").order("end_date")));
+    const active = scoped(unwrap<Sprint[]>(sprintsRes));
     sprints = active.map((s) => { const own = tasks.filter((t) => t.sprint_id === s.id); return { ...s, total: own.length, done: own.filter((t) => t.status === "done").length }; });
   }
 

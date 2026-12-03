@@ -7,17 +7,19 @@ import { PROJECT_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabase } from "@/lib/supabase/client";
 import { can, isClient, isWritable } from "@/lib/permissions";
+import { play } from "@/lib/sound";
 import { inviteSchema } from "@/lib/schemas";
 import type { Member } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { TimeAgo } from "../time-ago";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
+import { useLive } from "../live";
 import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Person, Row, rowLink, Status, textLink } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
-import { canOpen, choices, useLookups } from "../workspace-context";
+import { canOpen, choices, clientsOf, useLookups } from "../workspace-context";
 
 export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null };
 const MAIL_PROBLEMS: Record<string, string> = { bounced: "Bounced", complained: "Marked as spam", failed: "Failed", delayed: "Delayed" };
@@ -53,6 +55,7 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
       const response = await fetch("/api/invitations/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
       const result = (await response.json()) as { sent?: boolean; configured?: boolean; error?: string; problem?: string };
       setMail(result.sent ? { state: "sent" } : result.configured === false ? { state: "off", detail: result.problem } : { state: "failed", detail: result.error });
+      if (result.sent) { toast("Invitation sent successfully."); play("success"); }
     } catch {
       setMail({ state: "failed", detail: "The request was interrupted" });
     }
@@ -79,11 +82,13 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
           fields={[
             { name: "email", label: "Email address", type: "email", required: true, disabled: !!initial },
             { name: "role", label: "Workspace role", type: "select", options: roles, required: true },
-            { name: "project_ids", label: "Give access to projects", type: "checklist", options: ws.projects.map((p) => ({ value: p.id, label: p.name })), help: "To invite an external client, choose the Client role and tick only the projects to share." },
+            { name: "project_ids", label: "Give access to projects", type: "checklist", options: (v) => ws.projects.filter((p) => v.role !== "client" || !clientsOf(p, ws.members).length).map((p) => ({ value: p.id, label: p.name })),
+              help: "For an external client, choose the Client role and tick the projects to share. Projects that already have a client are not offered." },
           ]}
           onSubmit={async (v) => {
+            const chosen = (v.project_ids as string[]).filter((id) => v.role !== "client" || ws.projects.some((p) => p.id === id && !clientsOf(p, ws.members).length));
             await run(async (db) => {
-              const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: v.project_ids }));
+              const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: chosen }));
               setLink({ url: `${window.location.origin}/invite/${res.token}`, email: v.email ?? initial?.email ?? "", token: res.token });
               void deliver(res.token);
             });
@@ -340,8 +345,9 @@ export function Members({ removed = [], workload, initialMember }: { removed?: R
 type InviteState = "pending" | "expired" | "accepted" | "revoked";
 const STATE_TONE = { pending: "info", expired: "warning", accepted: "success", revoked: "neutral" } as const;
 
-export function Invitations({ invitations }: { invitations: Invitation[] }) {
+export function Invitations({ invitations: source }: { invitations: Invitation[] }) {
   const { ws, nameOf } = useLookups();
+  const invitations = useLive("workspace_invitations", source);
   const { run } = useRun();
   const { confirm } = useFeedback();
   const [term, setTerm] = useState("");
@@ -358,7 +364,7 @@ export function Invitations({ invitations }: { invitations: Invitation[] }) {
     const items: MenuItem[] = [{ label: "Create a new link", icon: RefreshCw, onSelect: () => setRenew(i) }];
     if (s !== "revoked") items.push({ label: "Revoke", icon: X, danger: true, onSelect: async () => {
       if (await confirm({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke", danger: true }))
-        await run((db) => mustAffect(db.from("workspace_invitations").update({ revoked_at: new Date().toISOString() }).eq("id", i.id).select("id")), "Invitation revoked");
+        await run((db) => mustAffect(db.from("workspace_invitations").update({ revoked_at: new Date().toISOString() }).eq("id", i.id).select("id")), "Invitation revoked", { optimistic: { table: "workspace_invitations", id: i.id, patch: { revoked_at: new Date().toISOString() } } });
     } });
     return <Menu label={`Actions for ${i.email}`} items={items} />;
   };

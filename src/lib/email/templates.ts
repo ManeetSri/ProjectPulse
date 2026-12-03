@@ -1,11 +1,11 @@
 /**
- * Every email ProjectPulse writes. The first group is sent by the application through Brevo.
- * The second group is rendered into Supabase's template variables (supabase/templates) because
- * Supabase Auth owns those flows and their tokens. Pure.
+ * Every email ProjectPulse writes. The first group is about work in the application. The second
+ * covers sign-in flows that Supabase Auth owns: Supabase creates the tokens, and the messages are
+ * rendered either by the send-email hook (auth.ts) or into dashboard templates. Pure.
  */
 import { renderEmail, type Detail, type RenderedEmail, type Tone } from "./layout";
 
-const hello = (name?: string | null) => (name?.trim() ? `Hi ${name.trim()},` : "Hi there,");
+export const hello = (name?: string | null) => (name?.trim() ? `Hi ${name.trim()},` : "Hi there,");
 
 export type Recipient = { recipientName?: string | null };
 /** Links shown under notification emails. */
@@ -163,21 +163,35 @@ export function bugResolved(c: WorkItem & { headline: string; status?: string | 
   });
 }
 
-type Meeting = InWorkspace & { meeting: string; when?: string | null; duration?: string | null; project?: string | null; organiser?: string | null };
-const meetingDetails = (c: Meeting): Detail[] => [{ label: "Meeting", value: c.meeting }, { label: "When", value: c.when }, { label: "Length", value: c.duration }, { label: "Project", value: c.project }, { label: "Organiser", value: c.organiser }];
+type Meeting = InWorkspace & { meeting: string; when?: string | null; duration?: string | null; project?: string | null; organiser?: string | null; location?: string | null; description?: string | null; agenda?: string | null };
+const meetingDetails = (c: Meeting): Detail[] => [{ label: "Meeting", value: c.meeting }, { label: "When", value: c.when }, { label: "Length", value: c.duration }, { label: "Project", value: c.project }, { label: "Organiser", value: c.organiser }, { label: "Join link", value: c.location }];
+/** The description and agenda as paragraphs, shortened so the message stays small. */
+const meetingText = (c: Meeting) => ([["About", c.description], ["Agenda", c.agenda]] as const)
+  .filter(([, value]) => value?.trim())
+  .map(([label, value]) => [{ strong: `${label}: ` }, value!.trim().length > 1500 ? `${value!.trim().slice(0, 1500)}…` : value!.trim()]);
 
-export function meetingInvitation(c: Meeting & { headline: string; cancelled?: boolean }): RenderedEmail {
+export type MeetingMessage = "invited" | "updated" | "cancelled" | "removed";
+const MEETING_COPY: Record<MeetingMessage, { eyebrow: string; headline: string; tone: Tone; text: string }> = {
+  invited: { eyebrow: "Meeting invitation", headline: "Meeting invitation", tone: "info", text: "You are invited. The attached calendar file adds it to your calendar; reply in ProjectPulse." },
+  updated: { eyebrow: "Meeting updated", headline: "Meeting updated", tone: "warning", text: "The details changed. The attached calendar file updates the entry in your calendar." },
+  cancelled: { eyebrow: "Meeting cancelled", headline: "Meeting cancelled", tone: "danger", text: "This meeting will not take place. The attached calendar file removes it from your calendar." },
+  removed: { eyebrow: "Meeting", headline: "No longer invited", tone: "neutral", text: "You were taken off the participant list. The attached calendar file removes it from your calendar." },
+};
+
+export function meetingInvitation(c: Meeting & { change: MeetingMessage }): RenderedEmail {
+  const copy = MEETING_COPY[c.change];
+  const live = c.change === "invited" || c.change === "updated";
   return renderEmail({
-    subject: c.headline,
+    subject: `${copy.headline}: ${c.meeting}${c.when ? ` (${c.when})` : ""}`,
     preheader: [c.meeting, c.when].filter(Boolean).join(" · "),
-    eyebrow: c.cancelled ? "Meeting cancelled" : "Meeting",
-    tone: c.cancelled ? "danger" : "info",
-    title: c.headline,
+    eyebrow: copy.eyebrow,
+    tone: copy.tone,
+    title: c.meeting,
     greeting: hello(c.recipientName),
-    paragraphs: [[c.cancelled ? "This meeting will not take place. No action is needed." : "Please check the details and let the organiser know whether you can attend."]],
-    details: meetingDetails(c),
-    cta: { label: c.cancelled ? "View meeting" : "View and respond", url: c.url },
-    note: "Times are shown in the time zone set in your profile.",
+    paragraphs: [[copy.text], ...(live ? meetingText(c) : [])],
+    details: live ? meetingDetails(c) : meetingDetails({ ...c, location: null }),
+    cta: { label: live ? "View and respond" : "Open ProjectPulse", url: c.url },
+    note: "Times are shown in the time zone set in your profile; your calendar converts them for you.",
     ...noticeFooter(c),
   });
 }
@@ -215,72 +229,107 @@ export function workspaceMemberRemoved(c: Recipient & { workspace: string; appUr
   });
 }
 
-/* ---------------------------------------------------------------- Supabase Auth templates */
+/* ---------------------------------------------------------------- sign-in and security */
 
-const SUPABASE_NAME = "Hi{{ if .Data.full_name }} {{ .Data.full_name }}{{ end }},";
 const LINK_NOTE = "The link works once and expires after a short time. Open it in the same browser you started from.";
+type Greeting = { greeting: string };
+
+export const signUpConfirmation = (c: Greeting & { email: string; url: string }) => renderEmail({
+  subject: "Confirm your ProjectPulse email address",
+  preheader: "One click confirms your address and activates your account.",
+  eyebrow: "Email verification",
+  title: "Confirm your email address",
+  greeting: c.greeting,
+  paragraphs: [["Confirm that ", { strong: c.email }, " is yours to finish creating your ProjectPulse account."]],
+  cta: { label: "Confirm email address", url: c.url },
+  note: LINK_NOTE,
+  reason: "If you did not create an account, ignore this message and nothing happens.",
+});
+
+export const passwordReset = (c: Greeting & { email: string; url: string }) => renderEmail({
+  subject: "Reset your ProjectPulse password",
+  preheader: "Choose a new password for your account.",
+  eyebrow: "Password reset",
+  title: "Choose a new password",
+  greeting: c.greeting,
+  paragraphs: [["We received a request to reset the password for ", { strong: c.email }, "."]],
+  cta: { label: "Reset password", url: c.url },
+  note: LINK_NOTE,
+  reason: "If you did not ask for this, ignore this message. Your password stays as it is.",
+});
+
+export const emailChangeConfirmation = (c: Greeting & { current: string; next: string; url: string }) => renderEmail({
+  subject: "Confirm your new ProjectPulse email address",
+  preheader: "Confirm the change of your sign-in address.",
+  eyebrow: "Email change",
+  tone: "info",
+  title: "Confirm the change of email address",
+  greeting: c.greeting,
+  paragraphs: [["A change of your ProjectPulse sign-in address was requested. It takes effect only after it is confirmed."]],
+  details: [{ label: "Current address", value: c.current }, { label: "New address", value: c.next }],
+  cta: { label: "Confirm change", url: c.url },
+  note: `${LINK_NOTE} You may be asked to confirm from both addresses.`,
+  reason: "If you did not request this change, do not click the button, and change your password.",
+});
+
+export const passwordChanged = (c: Greeting & { email: string; url: string }) => renderEmail({
+  subject: "Your ProjectPulse password was changed",
+  preheader: "If this was you, no action is needed.",
+  eyebrow: "Security notice",
+  tone: "warning",
+  title: "Your password was changed",
+  greeting: c.greeting,
+  paragraphs: [["The password for ", { strong: c.email }, " was just changed. If you made this change, no action is needed."]],
+  cta: { label: "This was not me: reset password", url: c.url },
+  reason: "Security notices are sent for every change and cannot be switched off from your profile.",
+});
+
+export const emailAddressChanged = (c: Greeting & { previous: string; next: string; url: string }) => renderEmail({
+  subject: "Your ProjectPulse email address was changed",
+  preheader: "Your sign-in address is different now.",
+  eyebrow: "Security notice",
+  tone: "warning",
+  title: "Your sign-in address was changed",
+  greeting: c.greeting,
+  paragraphs: [["The email address on your ProjectPulse account changed. If you made this change, no action is needed."]],
+  details: [{ label: "Previous address", value: c.previous }, { label: "New address", value: c.next }],
+  cta: { label: "Open ProjectPulse", url: c.url },
+  reason: "If you did not make this change, contact your workspace administrator immediately.",
+});
+
+export const signInLink = (c: Greeting & { email: string; url: string }) => renderEmail({
+  subject: "Your ProjectPulse sign-in link",
+  preheader: "Open the link to continue.",
+  eyebrow: "Sign in",
+  title: "Continue to ProjectPulse",
+  greeting: c.greeting,
+  paragraphs: [["Use this link to continue as ", { strong: c.email }, "."]],
+  cta: { label: "Continue", url: c.url },
+  note: LINK_NOTE,
+  reason: "If you did not ask for this, ignore this message.",
+});
+
+export const verificationCode = (c: Greeting & { code: string }) => renderEmail({
+  subject: "Your ProjectPulse verification code",
+  preheader: "Enter this code to confirm it is you.",
+  eyebrow: "Verification",
+  title: "Confirm it is you",
+  greeting: c.greeting,
+  paragraphs: [["Enter this code where you were asked for it."]],
+  details: [{ label: "Code", value: c.code, tone: "accent" }],
+  reason: "If you did not ask for this, change your password.",
+});
 
 export type AuthTemplate = { file: string; dashboard: string; mail: RenderedEmail };
 
+/** The same messages with Supabase's template variables, for projects that paste them into the dashboard instead of using the hook. */
 export function supabaseTemplates(): AuthTemplate[] {
+  const greeting = "Hi{{ if .Data.full_name }} {{ .Data.full_name }}{{ end }},";
   return [
-    { file: "confirmation", dashboard: "Confirm sign up", mail: renderEmail({
-      subject: "Confirm your ProjectPulse email address",
-      preheader: "One click confirms your address and activates your account.",
-      eyebrow: "Email verification",
-      title: "Confirm your email address",
-      greeting: SUPABASE_NAME,
-      paragraphs: [["Confirm that ", { strong: "{{ .Email }}" }, " is yours to finish creating your ProjectPulse account."]],
-      cta: { label: "Confirm email address", url: "{{ .ConfirmationURL }}" },
-      note: LINK_NOTE,
-      reason: "If you did not create an account, ignore this message and nothing happens.",
-    }) },
-    { file: "recovery", dashboard: "Reset password", mail: renderEmail({
-      subject: "Reset your ProjectPulse password",
-      preheader: "Choose a new password for your account.",
-      eyebrow: "Password reset",
-      title: "Choose a new password",
-      greeting: SUPABASE_NAME,
-      paragraphs: [["We received a request to reset the password for ", { strong: "{{ .Email }}" }, "."]],
-      cta: { label: "Reset password", url: "{{ .ConfirmationURL }}" },
-      note: LINK_NOTE,
-      reason: "If you did not ask for this, ignore this message. Your password stays as it is.",
-    }) },
-    { file: "email_change", dashboard: "Change email address", mail: renderEmail({
-      subject: "Confirm your new ProjectPulse email address",
-      preheader: "Confirm the change of your sign-in address.",
-      eyebrow: "Email change",
-      tone: "info",
-      title: "Confirm the change of email address",
-      greeting: SUPABASE_NAME,
-      paragraphs: [["A change of your ProjectPulse sign-in address was requested. It takes effect only after it is confirmed."]],
-      details: [{ label: "Current address", value: "{{ .Email }}" }, { label: "New address", value: "{{ .NewEmail }}" }],
-      cta: { label: "Confirm change", url: "{{ .ConfirmationURL }}" },
-      note: `${LINK_NOTE} You may be asked to confirm from both addresses.`,
-      reason: "If you did not request this change, do not click the button, and change your password.",
-    }) },
-    { file: "password_changed", dashboard: "Security: Password changed", mail: renderEmail({
-      subject: "Your ProjectPulse password was changed",
-      preheader: "If this was you, no action is needed.",
-      eyebrow: "Security notice",
-      tone: "warning",
-      title: "Your password was changed",
-      greeting: SUPABASE_NAME,
-      paragraphs: [["The password for ", { strong: "{{ .Email }}" }, " was just changed. If you made this change, no action is needed."]],
-      cta: { label: "This was not me: reset password", url: "{{ .SiteURL }}/forgot-password" },
-      reason: "Security notices are sent for every change and cannot be switched off from your profile.",
-    }) },
-    { file: "email_changed", dashboard: "Security: Email address changed", mail: renderEmail({
-      subject: "Your ProjectPulse email address was changed",
-      preheader: "Your sign-in address is different now.",
-      eyebrow: "Security notice",
-      tone: "warning",
-      title: "Your sign-in address was changed",
-      greeting: SUPABASE_NAME,
-      paragraphs: [["The email address on your ProjectPulse account changed. If you made this change, no action is needed."]],
-      details: [{ label: "Previous address", value: "{{ .OldEmail }}" }, { label: "New address", value: "{{ .Email }}" }],
-      cta: { label: "Open ProjectPulse", url: "{{ .SiteURL }}" },
-      reason: "If you did not make this change, contact your workspace administrator immediately.",
-    }) },
+    { file: "confirmation", dashboard: "Confirm sign up", mail: signUpConfirmation({ greeting, email: "{{ .Email }}", url: "{{ .ConfirmationURL }}" }) },
+    { file: "recovery", dashboard: "Reset password", mail: passwordReset({ greeting, email: "{{ .Email }}", url: "{{ .ConfirmationURL }}" }) },
+    { file: "email_change", dashboard: "Change email address", mail: emailChangeConfirmation({ greeting, current: "{{ .Email }}", next: "{{ .NewEmail }}", url: "{{ .ConfirmationURL }}" }) },
+    { file: "password_changed", dashboard: "Security: Password changed", mail: passwordChanged({ greeting, email: "{{ .Email }}", url: "{{ .SiteURL }}/forgot-password" }) },
+    { file: "email_changed", dashboard: "Security: Email address changed", mail: emailAddressChanged({ greeting, previous: "{{ .OldEmail }}", next: "{{ .Email }}", url: "{{ .SiteURL }}" }) },
   ];
 }

@@ -69,15 +69,16 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
               app_version: v.app_version, steps: v.steps, expected_result: v.expected_result, actual_result: v.actual_result,
               severity: v.severity, priority: v.priority, assignee_id: nullable(v.assignee_id), client_visible: v.client_visible,
             };
-            const ok = await run(async (db) => {
+            const changes = bug ? Object.fromEntries(Object.entries(row).filter(([k, val]) => val !== (bug as unknown as Record<string, unknown>)[k])) : {};
+            const ok = await run(async (db, apply) => {
               if (!bug) {
-                const created = await must<{ id: string }>(db.from("bugs").insert({ ...row, project_id: v.project_id }).select("id").single());
+                const created = await must<Bug>(db.from("bugs").insert({ ...row, project_id: v.project_id }).select("*").single());
+                apply({ table: "bugs", id: created.id, insert: created });
                 router.push(`/w/${ws.workspace.id}/bugs/${created.id}`);
                 return;
               }
-              const changes = Object.fromEntries(Object.entries(row).filter(([k, val]) => val !== (bug as unknown as Record<string, unknown>)[k]));
               if (Object.keys(changes).length) await mustAffect(db.from("bugs").update(changes).eq("id", bug.id).select("id"));
-            }, bug ? "Bug updated" : "Report submitted");
+            }, bug ? "Bug updated" : "Report submitted", { optimistic: bug ? { table: "bugs", id: bug.id, patch: changes } : undefined, sound: "success" });
             if (ok) onClose();
           }} />
       )}

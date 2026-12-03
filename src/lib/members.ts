@@ -15,7 +15,7 @@ export async function loadMembership(ctx: WorkspaceContext) {
   type Row = { user_id: string; role: string; deactivated_at: string; profiles: { full_name: string; email: string } | null };
   return {
     // The token hash stays on the server; the browser only needs the listed fields.
-    invitations: unwrap<(Invitation & { token_hash?: string })[]>(invitations).map(({ token_hash: _, ...i }) => i),
+    invitations: unwrap<(Invitation & { token_hash?: string })[]>(invitations).map((row) => { const i = { ...row }; delete i.token_hash; return i; }),
     removed: unwrap<Row[]>(removed).map((r) => ({ user_id: r.user_id, role: r.role, deactivated_at: r.deactivated_at, name: r.profiles?.full_name || "Former member", email: r.profiles?.email ?? "" })),
   };
 }

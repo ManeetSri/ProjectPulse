@@ -23,8 +23,13 @@ export const createClient = cache(async () => {
   });
 });
 
+/**
+ * Who is asking. The proxy has already confirmed the session with Supabase Auth for this request
+ * (which is what notices a revoked session), so here the token's signature is verified locally
+ * instead of making a second trip. Projects without asymmetric signing keys fall back to the server.
+ */
 export const getUser = cache(async () => {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  return data.user;
+  const { data } = await supabase.auth.getClaims();
+  return data?.claims.sub ? { id: data.claims.sub, email: (data.claims.email as string | undefined) ?? "" } : null;
 });

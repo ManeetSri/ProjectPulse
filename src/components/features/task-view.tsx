@@ -14,9 +14,10 @@ import { useFeedback } from "../feedback";
 import { Badge, Button, buttonClass, Card, IconButton, Level, Person, Progress, Row, rowLink, Status, TypeTag } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { choices, teamOf, useLookups } from "../workspace-context";
+import { useLive, useLiveOne } from "../live";
 import { Files } from "./files";
 import { HistoryPanel } from "./history-panel";
-import { isOverdue, TaskMenu, type SprintName } from "./tasks";
+import { isOverdue, taskChange, TaskMenu, type SprintName } from "./tasks";
 
 export type TaskData = {
   task: Task; sprints: SprintName[]; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[];
@@ -32,8 +33,9 @@ function LazyInput({ label, value, type, step = "0.25", disabled, onSave }: { la
 }
 
 /** One level of breakdown under a task, with progress derived from the subtasks themselves. */
-function Subtasks({ task, subtasks }: { task: Task; subtasks: Task[] }) {
+function Subtasks({ task, subtasks: source }: { task: Task; subtasks: Task[] }) {
   const { ws, nameOf, flow } = useLookups();
+  const subtasks = useLive("tasks", source, (t) => t.parent_id === task.id);
   const { run, busy } = useRun();
   const [adding, setAdding] = useState(false);
   const f = flow(task.project_id);
@@ -48,7 +50,7 @@ function Subtasks({ task, subtasks }: { task: Task; subtasks: Task[] }) {
             {subtasks.map((s) => (
               <li key={s.id} className="flex flex-wrap items-center gap-2.5 px-4 py-2">
                 <input type="checkbox" className="check" aria-label={`Mark ${s.key} ${s.status === "done" ? "not done" : "done"}`} checked={s.status === "done"} disabled={busy || !canEdit(editableTaskFields(ws, s), "status")}
-                  onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ status: e.target.checked ? "done" : "todo" }).eq("id", s.id).select("id")), "Subtask updated")} />
+                  onChange={(e) => { const changes = { status: e.target.checked ? "done" : "todo" }; void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", s.id).select("id")), "Subtask updated", taskChange(s.id, changes)); }} />
                 <Link href={`/w/${ws.workspace.id}/tasks/${s.id}`} scroll={false} className={`min-w-0 flex-1 basis-40 truncate text-[13px] hover:text-accent-text ${s.status === "done" ? "text-muted line-through" : ""}`}><span className="mr-2 font-mono text-[11px] text-faint">{s.key}</span>{s.title}</Link>
                 <Status options={f.taskStatuses} value={s.status} />
                 <span className="text-xs"><Person name={nameOf(s.assignee_id)} /></span>
@@ -64,8 +66,9 @@ function Subtasks({ task, subtasks }: { task: Task; subtasks: Task[] }) {
   );
 }
 
-export function TaskView({ task, sprints, comments, attachments, history, activity, bugs, subtasks, parent, milestones, inDrawer }: TaskData & { inDrawer?: boolean }) {
+export function TaskView({ task: source, sprints, comments, attachments, history, activity, bugs, subtasks, parent, milestones, inDrawer }: TaskData & { inDrawer?: boolean }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
+  const task = useLiveOne("tasks", source);
   const { run, busy } = useRun();
   const { toast } = useFeedback();
   const router = useRouter();
@@ -74,7 +77,7 @@ export function TaskView({ task, sprints, comments, attachments, history, activi
   const team = teamOf(ws, task.project_id);
   const base = `/w/${ws.workspace.id}`;
   const sprint = sprints.find((s) => s.id === task.sprint_id);
-  const patch = (changes: Partial<Task>, message: string) => void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message);
+  const patch = (changes: Partial<Task>, message: string) => void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message, taskChange(task.id, changes));
   const date = (key: "start_date" | "due_date", label: string) => canEdit(fields, key)
     ? <LazyInput label={label} type="date" value={task[key] ?? ""} disabled={busy} onSave={(v) => patch({ [key]: v || null }, `${label} updated`)} />
     : fmtDate(task[key]);

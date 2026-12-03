@@ -87,7 +87,7 @@ export function Popover({ label, trigger, triggerClass, children, align = "end",
       {open && (
         <div ref={panel} id={id} popover="manual" role={role === "menu" ? "menu" : undefined} aria-label={label} onKeyDown={arrows} onClick={(e) => e.stopPropagation()}
           className="anim-pop fixed inset-auto z-50 m-0 overflow-y-auto rounded-lg border border-line-strong bg-elevated p-0 text-left text-[13px] font-normal text-ink shadow-pop">
-          <div>{children(() => close(false))}</div>
+          <div>{children(() => setOpen(false))}</div>
         </div>
       )}
     </>

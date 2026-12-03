@@ -9,8 +9,19 @@ const root = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 describe("deployment configuration", () => {
-  test("Netlify configuration is gone and Vercel's is minimal", () => {
-    assert.ok(!existsSync(join(root, "netlify.toml")));
+  test("Netlify builds Next.js itself, runs the daily delivery and uses a supported Node version", () => {
+    const toml = read("netlify.toml");
+    assert.match(toml, /command = "npm run build"/);
+    assert.match(toml, /publish = "\.next"/);
+    // A redirect here could hide a route that is really missing.
+    assert.doesNotMatch(toml, /\[\[redirects\]\]/);
+    assert.equal(read(".nvmrc").trim(), "24");
+    assert.equal(JSON.parse(read("package.json")).engines.node, ">=24.12.0 <25");
+    const daily = read("netlify/functions/daily-delivery.mts");
+    assert.match(daily, /schedule: "0 2 \* \* \*"/);
+    assert.match(daily, /\/api\/cron\/deliver/);
+  });
+  test("Vercel's configuration stays usable until Netlify is verified", () => {
     const vercel = JSON.parse(read("vercel.json"));
     assert.deepEqual(Object.keys(vercel).sort(), ["$schema", "crons", "framework"]);
     // A project imported before the app was on the branch keeps the "Other" preset and serves only public/.
@@ -20,11 +31,10 @@ describe("deployment configuration", () => {
       // The free plan refuses anything more frequent than daily at deploy time.
       assert.match(cron.schedule, /^\d+ \d+ \* \* \*$/);
     }
-    assert.equal(JSON.parse(read("package.json")).engines.node, "22.x");
   });
   test("routes that authenticate themselves, and public assets, bypass the sign-in redirect", () => {
     const proxy = read("src/proxy.ts");
-    for (const path of ["/api/webhooks", "/api/cron"]) assert.ok(proxy.includes(`"${path}"`), path);
+    for (const path of ["/api/auth", "/api/cron"]) assert.ok(proxy.includes(`"${path}"`), path);
     for (const asset of ["favicon.ico", "manifest.webmanifest", "firebase-messaging-sw.js"]) assert.ok(proxy.includes(asset), asset);
   });
   test("the service worker is never cached stale", () => {
@@ -35,9 +45,9 @@ describe("deployment configuration", () => {
     const files = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true })
       .flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
     const used = new Set(files("src").flatMap((f) => [...read(f).matchAll(/(?:process\.env\.|get\(")([A-Z][A-Z0-9_]{3,})/g)].map((m) => m[1])));
-    const supplied = /^(NODE_ENV|NEXT_RUNTIME|VERCEL.*|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)$/;
+    const supplied = /^(NODE_ENV|NEXT_RUNTIME|VERCEL.*|NETLIFY|SITE_ID|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)$/;
     for (const name of used) if (!supplied.test(name)) assert.match(example, new RegExp(`^#?\\s*${name}=`, "m"), name);
-    for (const name of ["SUPABASE_SECRET_KEY", "BREVO_API_KEY", "BREVO_SMTP_KEY", "BREVO_WEBHOOK_TOKEN", "FIREBASE_PRIVATE_KEY", "CRON_SECRET"]) {
+    for (const name of ["SUPABASE_SECRET_KEY", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET"]) {
       assert.match(example, new RegExp(`^${name}=$`, "m"), name);
     }
   });

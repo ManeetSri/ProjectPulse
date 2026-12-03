@@ -124,20 +124,24 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   } else if (tab === "settings") {
     body = <ProjectConfig project={project} />;
   } else {
-    const [progressRes, bugs, meetingsRes] = await Promise.all([
+    const [progressRes, bugs, meetingsRes, tasks, sharedRes, activeRes, activityRes, milestonesRes] = await Promise.all([
       db.rpc("project_progress", { p_workspace: workspaceId }),
       fetchAll<Bug>(() => db.from("bugs").select("*").eq("project_id", projectId).order("created_at", { ascending: false })),
       db.from("meetings").select("*").eq("project_id", projectId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(5),
+      client ? Promise.resolve([] as Task[]) : fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId)),
+      client ? db.rpc("client_tasks", { p_project: projectId }) : null,
+      client ? null : db.from("sprints").select("*").eq("project_id", projectId).eq("status", "active"),
+      client ? null : db.from("activity_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(8),
+      client ? db.rpc("client_milestones", { p_project: projectId }) : null,
     ]);
     const progress = unwrap<ProgressRow[]>(progressRes).find((r) => r.project_id === projectId);
     const openBugs = bugs.filter((b) => !BUG_DONE.includes(b.status));
-    const tasks = client ? [] : await fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId));
-    const shared = client ? unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: projectId })) : [];
-    const active = client ? [] : unwrap<Sprint[]>(await db.from("sprints").select("*").eq("project_id", projectId).eq("status", "active"));
+    const shared = sharedRes ? unwrap<ClientTask[]>(sharedRes) : [];
+    const active = activeRes ? unwrap<Sprint[]>(activeRes) : [];
     const sprintLines = client
       ? progress?.sprint_name && progress.sprint_end ? [{ id: projectId, project_id: projectId, name: progress.sprint_name, status: "active" as const, start_date: "", end_date: progress.sprint_end, total: progress.sprint_total, done: progress.sprint_done }] : []
       : active.map((s) => { const own = tasks.filter((t) => t.sprint_id === s.id); return { ...s, total: own.length, done: own.filter((t) => t.status === "done").length }; });
-    const activity = client ? [] : unwrap<Activity[]>(await db.from("activity_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(8));
+    const activity = activityRes ? unwrap<Activity[]>(activityRes) : [];
     const done = percent(progress?.done_tasks ?? 0, progress?.total_tasks ?? 0);
     const overdue = tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date < today).length;
     const late = !!project.deadline && project.deadline < today && project.status !== "completed";
@@ -159,7 +163,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
             <Card title="Progress"><Progress value={done} label="Project completion" />
               {!client && <div className="mt-4"><BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${here}?tab=board` }))} /></div>}
             </Card>
-            {client && <ClientMilestones rows={((await db.rpc("client_milestones", { p_project: projectId })).data ?? []) as ClientMilestone[]} />}
+            {client && <ClientMilestones rows={(milestonesRes?.data ?? []) as ClientMilestone[]} />}
             {client && <Card title="Shared work items" flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>}
             <Card title="Latest open bugs" flush actions={<Link href={`${here}?tab=bugs`} className={textLink}>View all</Link>}><BugLines bugs={openBugs.slice(0, 5)} base={base} empty="No open bugs" names={client ? undefined : names} /></Card>
             {!client && <Card title="Recent activity" flush actions={<Link href={`${here}?tab=activity`} className={textLink}>Timeline</Link>}><ActivityList items={activity} /></Card>}
@@ -170,7 +174,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <Row label="Start date">{fmtDate(project.start_date)}</Row>
               <Row label="Due date">{fmtDate(project.deadline)}</Row>
               <Row label="Created">{fmtDate(project.created_at, ctx.profile.timezone)}</Row>
-              <Row label="Client">{[project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
+              <Row label="Client">{[ctx.members.filter((m) => m.role === "client" && project.member_ids.includes(m.user_id)).map((m) => m.name).join(", "), project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
               {!client && <Row label="Access">{PROJECT_VISIBILITY.find((v) => v.value === project.visibility)?.label}</Row>}
             </dl></Card>
             <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>Manage</Link>}>

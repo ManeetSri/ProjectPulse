@@ -7,19 +7,22 @@ import { useState } from "react";
 import { dateKey, fmtDate, todayIn, addDays } from "@/lib/format";
 import type { Notification } from "@/lib/types";
 import { CATEGORIES, categoryOf, type Category } from "../notification-meta";
+import { useLive } from "../live";
 import { Select, Segmented, Toolbar } from "../toolbar";
 import { Button, Empty, IconButton } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { useWorkspace } from "../workspace-context";
 
-export function NotificationList({ items }: { items: Notification[] }) {
+export function NotificationList({ items: source }: { items: Notification[] }) {
   const ws = useWorkspace();
+  const items = useLive("notifications", source);
   const { run, busy } = useRun();
   const [show, setShow] = useState<"all" | "unread">("all");
   const [category, setCategory] = useState("");
   const zone = ws.profile.timezone;
   const today = todayIn(zone);
-  const read = (id: string) => run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id).select("id")));
+  const seen = (id: string) => ({ table: "notifications", id, patch: { read_at: new Date().toISOString() } });
+  const read = (id: string) => run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).eq("id", id).select("id")), undefined, { optimistic: seen(id) });
   const unread = items.filter((n) => !n.read_at);
   const present = [...new Set(items.map((n) => categoryOf(n.type)))] as Category[];
   const shown = items.filter((n) => (show === "all" || !n.read_at) && (!category || categoryOf(n.type) === category));
@@ -28,7 +31,7 @@ export function NotificationList({ items }: { items: Notification[] }) {
   const dayLabel = (day: string) => (day === today ? "Today" : day === addDays(today, -1) ? "Yesterday" : fmtDate(day));
   return (
     <div className="max-w-3xl">
-      <Toolbar end={<Button disabled={busy || !unread.length} onClick={() => void run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).eq("workspace_id", ws.workspace.id).is("read_at", null).select("id")), "All marked read")}><CheckCheck size={14} />Mark all read</Button>}>
+      <Toolbar end={<Button disabled={busy || !unread.length} onClick={() => void run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).eq("workspace_id", ws.workspace.id).is("read_at", null).select("id")), "All marked read", { optimistic: unread.map((n) => seen(n.id)) })}><CheckCheck size={14} />Mark all read</Button>}>
         <Segmented label="Show" value={show} onChange={setShow} options={[{ value: "all", label: "All", count: items.length }, { value: "unread", label: "Unread", count: unread.length }]} />
         <Select label="Category" value={category} onChange={setCategory} options={present.map((c) => ({ value: c, label: CATEGORIES[c].label }))} />
       </Toolbar>
@@ -49,7 +52,7 @@ export function NotificationList({ items }: { items: Notification[] }) {
                         <p className="text-[11px] text-faint"><TimeAgo value={n.created_at} />{!n.read_at && " · Unread"}</p>
                       </div>
                       {!n.read_at && <IconButton label="Mark read" onClick={() => void read(n.id)}><Check size={15} /></IconButton>}
-                      <IconButton label="Delete notification" danger onClick={() => void run((db) => mustAffect(db.from("notifications").delete().eq("id", n.id).select("id")))}><Trash2 size={14} /></IconButton>
+                      <IconButton label="Delete notification" danger onClick={() => void run((db) => mustAffect(db.from("notifications").delete().eq("id", n.id).select("id")), undefined, { optimistic: { table: "notifications", id: n.id, remove: true } })}><Trash2 size={14} /></IconButton>
                     </li>
                   );
                 })}
