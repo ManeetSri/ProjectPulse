@@ -6,9 +6,12 @@ import { createPortal } from "react-dom";
 import { Button } from "./ui";
 
 type ConfirmOptions = { title: string; body?: string; confirmLabel?: string; danger?: boolean };
+/** A confirmation with a text field. `mustEqual` requires typing that exact text. */
+type PromptOptions = ConfirmOptions & { inputLabel: string; mustEqual?: string };
 type Feedback = {
   toast: (message: string, kind?: "success" | "error") => void;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
+  prompt: (options: PromptOptions) => Promise<string | null>;
 };
 
 const Ctx = createContext<Feedback | null>(null);
@@ -54,9 +57,13 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   }, []);
   const confirm = useCallback<Feedback["confirm"]>((options) => new Promise((resolve) => setPending({ ...options, resolve })), []);
   const answer = (ok: boolean) => { pending?.resolve(ok); setPending(null); };
+  const [asking, setAsking] = useState<(PromptOptions & { resolve: (value: string | null) => void }) | null>(null);
+  const [typed, setTyped] = useState("");
+  const prompt = useCallback<Feedback["prompt"]>((options) => new Promise((resolve) => { setTyped(""); setAsking({ ...options, resolve }); }), []);
+  const reply = (value: string | null) => { asking?.resolve(value); setAsking(null); };
 
   return (
-    <Ctx.Provider value={{ toast, confirm }}>
+    <Ctx.Provider value={{ toast, confirm, prompt }}>
       {children}
       {pending && (
         <Modal title={pending.title} onClose={() => answer(false)}>
@@ -65,6 +72,19 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             <Button onClick={() => answer(false)}>Cancel</Button>
             <Button variant={pending.danger ? "danger" : "primary"} onClick={() => answer(true)}>{pending.confirmLabel ?? "Confirm"}</Button>
           </div>
+        </Modal>
+      )}
+      {asking && (
+        <Modal title={asking.title} onClose={() => reply(null)}>
+          <form onSubmit={(e) => { e.preventDefault(); if (!asking.mustEqual || typed === asking.mustEqual) reply(typed); }}>
+            {asking.body && <p className="mb-3 text-sm text-muted">{asking.body}</p>}
+            <label className="mb-1 block text-xs font-medium text-muted" htmlFor="prompt-input">{asking.inputLabel}</label>
+            <input id="prompt-input" autoFocus className="control" maxLength={500} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <div className="mt-5 flex justify-end gap-2">
+              <Button onClick={() => reply(null)}>Cancel</Button>
+              <Button type="submit" variant={asking.danger ? "danger" : "primary"} disabled={!!asking.mustEqual && typed !== asking.mustEqual}>{asking.confirmLabel ?? "Confirm"}</Button>
+            </div>
+          </form>
         </Modal>
       )}
       {/* popover renders in the top layer, so toasts stay visible above open dialogs */}

@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SPRINT_STATUSES } from "@/lib/constants";
 import { addDays, fmtDate, percent, todayIn } from "@/lib/format";
-import { canManageProject } from "@/lib/permissions";
+import { canManageSprints as canManageProject } from "@/lib/permissions";
 import { sprintSchema } from "@/lib/schemas";
 import type { Project, Sprint, Task } from "@/lib/types";
-import { Modal, useFeedback } from "../feedback";
+import { Modal } from "../feedback";
 import { Form } from "../form";
 import { Button, Card, Empty, Progress, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
+import { useTrash } from "../use-trash";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
 
 function SprintDialog({ projectId, sprint, onClose }: { projectId: string; sprint?: Sprint; onClose: () => void }) {
@@ -42,7 +43,7 @@ function SprintDialog({ projectId, sprint, onClose }: { projectId: string; sprin
 export function SprintActions({ sprint, siblings, afterDelete, small }: { sprint: Sprint; siblings: Sprint[]; afterDelete?: string; small?: boolean }) {
   const { ws } = useLookups();
   const { run, busy } = useRun();
-  const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const router = useRouter();
   const [completing, setCompleting] = useState(false);
   const [carry, setCarry] = useState("");
@@ -57,8 +58,7 @@ export function SprintActions({ sprint, siblings, afterDelete, small }: { sprint
       <DialogButton small={small} label={<><Pencil size={13} />Edit</>} dialog={(close) => <SprintDialog projectId={sprint.project_id} sprint={sprint} onClose={close} />} />
       {sprint.status !== "completed" && (
         <Button small={small} variant="danger" disabled={busy} aria-label={`Delete ${sprint.name}`} onClick={async () => {
-          if (!(await confirm({ title: `Delete ${sprint.name}?`, body: "Its tasks return to the backlog.", confirmLabel: "Delete sprint", danger: true }))) return;
-          const ok = await run((db) => mustAffect(db.from("sprints").delete().eq("id", sprint.id).select("id")), "Sprint deleted");
+          const ok = await trash("sprint", sprint.id, sprint.name, "Its tasks return to the backlog. Restoring the sprint puts back those that are still there.");
           if (ok && afterDelete) router.push(afterDelete);
         }}><Trash2 size={13} /></Button>
       )}

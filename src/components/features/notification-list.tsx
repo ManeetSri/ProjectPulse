@@ -15,7 +15,7 @@ export function NotificationList({ items }: { items: Notification[] }) {
   const unread = items.filter((n) => !n.read_at);
   return (
     <Card flush title={`${unread.length} unread`} actions={
-      <Button small disabled={busy || !unread.length} onClick={() => void run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).is("read_at", null).select("id")), "All marked read")}>Mark all read</Button>
+      <Button small disabled={busy || !unread.length} onClick={() => void run((db) => mustAffect(db.from("notifications").update({ read_at: new Date().toISOString() }).eq("workspace_id", ws.workspace.id).is("read_at", null).select("id")), "All marked read")}>Mark all read</Button>
     }>
       {items.length === 0 ? <Empty title="You're all caught up" /> : (
         <ul className="divide-y divide-line">
@@ -24,7 +24,7 @@ export function NotificationList({ items }: { items: Notification[] }) {
               <div className="min-w-0 flex-1">
                 <Link href={n.link} onClick={() => { if (!n.read_at) void read(n.id); }} className={clsx("text-sm hover:underline", !n.read_at && "font-semibold")}>{n.title}</Link>
                 {n.body && <p className="truncate text-sm text-muted">{n.body}</p>}
-                <p className="text-xs text-muted">{timeAgo(n.created_at)} · {ws.memberships.find((m) => m.workspace.id === n.workspace_id)?.workspace.name}</p>
+                <p className="text-xs text-muted">{timeAgo(n.created_at)}</p>
               </div>
               {!n.read_at && <button type="button" aria-label="Mark read" className="text-muted hover:text-ink" onClick={() => void read(n.id)}><Check size={16} /></button>}
               <button type="button" aria-label="Delete notification" className="text-muted hover:text-danger" onClick={() => void run((db) => mustAffect(db.from("notifications").delete().eq("id", n.id).select("id")))}><Trash2 size={15} /></button>

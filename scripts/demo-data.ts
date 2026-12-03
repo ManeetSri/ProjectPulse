@@ -46,9 +46,9 @@ export function buildDemo(u: Record<DemoUserKey, string>, now = new Date()): Dem
 
   const member = (workspace_id: string, key: DemoUserKey, role: string) => ({ workspace_id, user_id: u[key], role });
   const members = [
-    member(W1, "owner", "admin"), member(W1, "pm", "project_manager"), member(W1, "dev", "developer"),
+    member(W1, "owner", "owner"), member(W1, "pm", "project_manager"), member(W1, "dev", "developer"),
     member(W1, "dev2", "developer"), member(W1, "qa", "qa"), member(W1, "freelancer", "developer"),
-    member(W2, "owner", "admin"), member(W2, "pm", "project_manager"), member(W2, "dev", "developer"),
+    member(W2, "owner", "owner"), member(W2, "pm", "project_manager"), member(W2, "dev", "developer"),
     member(W2, "qa", "qa"), member(W2, "client", "client"), member(W2, "freelancer", "qa"),
   ];
 

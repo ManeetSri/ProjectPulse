@@ -6,16 +6,18 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { MEETING_STATUSES, MEETING_TYPES } from "@/lib/constants";
 import { addDays, dateKey, fmtDate, fmtDateTime, fmtTime, todayIn } from "@/lib/format";
-import { canScheduleMeeting, isAdmin, isClient, isTeam, isWritable, canManageProject } from "@/lib/permissions";
+import { can, canp, canScheduleMeeting, isClient, isTeam, isWritable } from "@/lib/permissions";
 import { actionSchema, noteSchema, nullable } from "@/lib/schemas";
 import { weekOf } from "@/lib/metrics";
-import type { ActionItem, Meeting, MeetingNote, Participant } from "@/lib/types";
+import type { ActionItem, Attachment, Meeting, MeetingNote, Participant } from "@/lib/types";
 import { MeetingDialog } from "../dialogs/meeting-dialog";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { Badge, Button, buttonClass, Card, Empty, Notice, PageHeader, Person, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
+import { useTrash } from "../use-trash";
 import { choices, DialogButton, useLookups } from "../workspace-context";
+import { Files } from "./files";
 import { Row } from "./task-view";
 
 export function MeetingCalendar({ meetings, month }: { meetings: Meeting[]; month: string }) {
@@ -136,7 +138,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
 }) {
   const { ws, nameOf, projectOf } = useLookups();
   const { run, busy } = useRun();
-  const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const [editing, setEditing] = useState<ActionItem | "new" | null>(null);
   const today = todayIn(ws.profile.timezone);
   const people = (projectId: string | null) => {
@@ -157,7 +159,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
             const late = i.status === "open" && i.due_date && i.due_date < today;
             return (
               <li key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                <input type="checkbox" aria-label={`Mark "${i.title}" ${i.status === "done" ? "open" : "done"}`} className="size-4 accent-[var(--accent)]" checked={i.status === "done"} disabled={busy || !isWritable(ws) || !(amend || mine || (showMeeting && isAdmin(ws)))}
+                <input type="checkbox" aria-label={`Mark "${i.title}" ${i.status === "done" ? "open" : "done"}`} className="size-4 accent-[var(--accent)]" checked={i.status === "done"} disabled={busy || !isWritable(ws) || !(amend || mine || (showMeeting && can(ws, "project.access_all") && can(ws, "meeting.manage")))}
                   onChange={(e) => void run((db) => mustAffect(db.from("action_items").update({ status: e.target.checked ? "done" : "open" }).eq("id", i.id).select("id")), e.target.checked ? "Marked done" : "Reopened")} />
                 <div className="min-w-44 flex-1">
                   <p className={clsx("text-sm", i.status === "done" && "text-muted line-through")}>{i.title}</p>
@@ -169,10 +171,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
                 {amend && (
                   <span className="flex gap-1">
                     <button type="button" aria-label="Edit action item" className="text-muted hover:text-ink" onClick={() => setEditing(i)}><Pencil size={14} /></button>
-                    <button type="button" aria-label="Delete action item" className="text-muted hover:text-danger" onClick={async () => {
-                      if (await confirm({ title: "Delete this action item?", confirmLabel: "Delete", danger: true }))
-                        await run((db) => mustAffect(db.from("action_items").delete().eq("id", i.id).select("id")), "Deleted");
-                    }}><Trash2 size={14} /></button>
+                    <button type="button" aria-label="Delete action item" className="text-muted hover:text-danger" onClick={() => void trash("action_item", i.id, "this action item")}><Trash2 size={14} /></button>
                   </span>
                 )}
               </li>
@@ -206,7 +205,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
 function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: string; notes: MeetingNote[]; kind: "minutes" | "decision"; canWrite: boolean; canEditAll: boolean }) {
   const { ws, nameOf } = useLookups();
   const { run } = useRun();
-  const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const [editing, setEditing] = useState<MeetingNote | "new" | null>(null);
   const current = editing && editing !== "new" ? editing : null;
   const list = notes.filter((n) => n.kind === kind);
@@ -223,10 +222,7 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
                 {canWrite && (canEditAll || n.author_id === ws.userId) && (
                   <span className="ml-auto flex gap-2">
                     <button type="button" aria-label="Edit note" className="hover:text-ink" onClick={() => setEditing(n)}><Pencil size={13} /></button>
-                    <button type="button" aria-label="Delete note" className="hover:text-danger" onClick={async () => {
-                      if (await confirm({ title: "Delete this note?", confirmLabel: "Delete", danger: true }))
-                        await run((db) => mustAffect(db.from("meeting_notes").delete().eq("id", n.id).select("id")), "Note deleted");
-                    }}><Trash2 size={13} /></button>
+                    <button type="button" aria-label="Delete note" className="hover:text-danger" onClick={() => void trash("meeting_note", n.id, "this note")}><Trash2 size={13} /></button>
                   </span>
                 )}
               </div>
@@ -255,14 +251,15 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
   );
 }
 
-export function MeetingView({ meeting, participants, notes, actions }: { meeting: Meeting; participants: Participant[]; notes: MeetingNote[]; actions: ActionItem[] }) {
+export function MeetingView({ meeting, participants, notes, actions, files }: { meeting: Meeting; participants: Participant[]; notes: MeetingNote[]; actions: ActionItem[]; files: Attachment[] }) {
   const { ws, nameOf, projectOf } = useLookups();
   const { run, busy } = useRun();
   const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const router = useRouter();
   const mine = participants.find((p) => p.user_id === ws.userId);
-  const canEditMeeting = isWritable(ws) && (isAdmin(ws) || (meeting.organizer_id === ws.userId && isTeam(ws)) || (!!meeting.project_id && canManageProject(ws, meeting.project_id)));
-  const canWrite = canEditMeeting || (isWritable(ws) && isTeam(ws) && !!mine);
+  const canEditMeeting = isWritable(ws) && ((can(ws, "project.access_all") && can(ws, "meeting.manage")) || (meeting.organizer_id === ws.userId && isTeam(ws)) || canp(ws, meeting.project_id, "meeting.manage"));
+  const canWrite = canEditMeeting || (isWritable(ws) && !!mine && (meeting.project_id ? canp(ws, meeting.project_id, "meeting.contribute") : can(ws, "meeting.contribute")));
   const zone = ws.profile.timezone;
   const setStatus = (status: string, message: string) => run((db) => mustAffect(db.from("meetings").update({ status }).eq("id", meeting.id).select("id")), message);
 
@@ -277,8 +274,7 @@ export function MeetingView({ meeting, participants, notes, actions }: { meeting
           {canEditMeeting && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <MeetingDialog meeting={meeting} participantIds={participants.map((p) => p.user_id)} onClose={close} />} />}
           {canEditMeeting && (
             <Button variant="danger" aria-label="Delete meeting" disabled={busy} onClick={async () => {
-              if (!(await confirm({ title: "Delete this meeting?", body: "Its notes, decisions and action items are deleted too.", confirmLabel: "Delete", danger: true }))) return;
-              if (await run((db) => mustAffect(db.from("meetings").delete().eq("id", meeting.id).select("id")), "Meeting deleted")) router.push(`/w/${ws.workspace.id}/meetings`);
+              if (await trash("meeting", meeting.id, meeting.title, "Its notes, decisions, action items and files go with it and come back when restored.")) router.push(`/w/${ws.workspace.id}/meetings`);
             }}><Trash2 size={14} /></Button>
           )}
         </>} />
@@ -299,6 +295,7 @@ export function MeetingView({ meeting, participants, notes, actions }: { meeting
           <Notes meetingId={meeting.id} notes={notes} kind="minutes" canWrite={canWrite} canEditAll={canEditMeeting} />
           <Notes meetingId={meeting.id} notes={notes} kind="decision" canWrite={canWrite} canEditAll={canEditMeeting} />
           <ActionItems items={actions} meetingId={meeting.id} meetingProject={meeting.project_id} canAdd={canWrite} canEditAll={canEditMeeting} />
+          <Files title="Meeting files" place={{ type: "meeting", id: meeting.id, projectId: meeting.project_id, canContribute: canWrite, canEditMeeting }} files={files} />
         </div>
         <div className="space-y-4">
           <Card title="Details"><dl>

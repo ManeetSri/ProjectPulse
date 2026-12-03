@@ -2,7 +2,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { workflow } from "@/lib/constants";
 import type { WorkspaceContext } from "@/lib/data";
-import type { Member } from "@/lib/types";
+import type { Member, Project } from "@/lib/types";
 import { Button } from "./ui";
 
 const Ctx = createContext<WorkspaceContext | null>(null);
@@ -27,11 +27,17 @@ export function useLookups() {
   };
 }
 
-/** Members who can be assigned work on a project: admins and non-client project members. */
+const SEES_ALL = ["owner", "admin"];
+
+/** Who the project is open to (the database re-checks every operation). */
+export const canOpen = (project: Project, m: Member) =>
+  SEES_ALL.includes(m.role) || project.member_ids.includes(m.user_id) || (project.visibility === "workspace" && m.role !== "client");
+
+/** Members who can be assigned work on a project. */
 export function teamOf(ws: WorkspaceContext, projectId: string | null | undefined): Member[] {
   const project = ws.projects.find((p) => p.id === projectId);
   if (!project) return [];
-  return ws.members.filter((m) => m.role !== "client" && (m.role === "admin" || project.member_ids.includes(m.user_id)));
+  return ws.members.filter((m) => m.role !== "client" && canOpen(project, m));
 }
 
 export const choices = (members: Member[], none?: string) => [

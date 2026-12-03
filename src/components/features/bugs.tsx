@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { BUG_COMMENT_REQUIRED, BUG_DONE, BUG_KINDS, BUG_PRIORITIES, BUG_TRANSITIONS, ENVIRONMENTS, optionOf, type Option } from "@/lib/constants";
 import { fmtDate, fmtDateTime, timeAgo } from "@/lib/format";
-import { canManageProject, canTransitionBug, canTriage, editableBugFields, isClient } from "@/lib/permissions";
+import { canp, canTransitionBug, canTriage, editableBugFields, isClient, isWritable } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import type { Activity, Attachment, Bug, Comment, StatusEvent } from "@/lib/types";
 import { BugDialog } from "../dialogs/bug-dialog";
@@ -16,8 +16,10 @@ import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { Avatar, Badge, Button, Card, Empty, PageHeader, Person, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
+import { useTrash } from "../use-trash";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
-import { ActivityList, Attachments, Comments, StatusTimeline } from "./discussion";
+import { ActivityList, Comments, StatusTimeline } from "./discussion";
+import { Files } from "./files";
 import { Row } from "./task-view";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -203,7 +205,7 @@ export function BugView({ bug, comments, attachments, history, activity, related
 }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
   const { run, busy } = useRun();
-  const { confirm } = useFeedback();
+  const { trash, busy: trashing } = useTrash();
   const router = useRouter();
   const [to, setTo] = useState<string | null>(null);
   const f = flow(bug.project_id);
@@ -223,14 +225,9 @@ export function BugView({ bug, comments, attachments, history, activity, related
         description={<span className="inline-flex flex-wrap items-center gap-2">{bug.key}<Status options={BUG_KINDS} value={bug.kind} /><Status options={f.severities} value={bug.severity} /><Status options={f.bugStatuses} value={bug.status} /></span>}
         actions={<>
           {editableBugFields(ws, bug).size > 0 && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <BugDialog bug={bug} onClose={close} />} />}
-          {canManageProject(ws, bug.project_id) && (
-            <Button variant="danger" disabled={busy} aria-label="Delete bug" onClick={async () => {
-              if (!(await confirm({ title: `Delete ${bug.key}?`, body: "Its comments, files and history are removed. Consider Reject or Duplicate instead.", confirmLabel: "Delete bug", danger: true }))) return;
-              const ok = await run(async (db) => {
-                if (attachments.length) await db.storage.from("attachments").remove(attachments.map((a) => a.storage_path));
-                await mustAffect(db.from("bugs").delete().eq("id", bug.id).select("id"));
-              }, "Bug deleted");
-              if (ok) router.push(`${base}/bugs`);
+          {isWritable(ws) && canp(ws, bug.project_id, "bug.delete") && (
+            <Button variant="danger" disabled={busy || trashing} aria-label="Delete bug" onClick={async () => {
+              if (await trash("bug", bug.id, bug.key)) router.push(`${base}/bugs`);
             }}><Trash2 size={14} /></Button>
           )}
         </>} />
@@ -251,7 +248,7 @@ export function BugView({ bug, comments, attachments, history, activity, related
               {!bug.description && !bug.steps && !bug.expected_result && !bug.actual_result && <p className="text-sm text-muted">No details provided.</p>}
             </div>
           </Card>
-          <Attachments target={target} attachments={attachments} />
+          <Files place={{ type: "bug", id: bug.id, projectId: bug.project_id }} files={attachments} />
           <Comments target={target} comments={comments} mentionable={mentionable} />
           {!client && <Card title="Activity"><ActivityList items={activity} /></Card>}
         </div>

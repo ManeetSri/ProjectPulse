@@ -17,7 +17,7 @@ export default async function TaskPage({ params }: { params: Promise<{ workspace
   if (!task) notFound();
   const [comments, attachments, history, activity, bugs, sprint] = await Promise.all([
     db.from("task_comments").select("*").eq("task_id", taskId).order("created_at"),
-    db.from("task_attachments").select("*").eq("task_id", taskId).order("created_at"),
+    db.from("attachments").select("*").eq("entity_type", "task").eq("entity_id", taskId).eq("status", "ready").order("created_at"),
     db.from("task_status_history").select("*").eq("task_id", taskId).order("created_at"),
     db.from("activity_logs").select("*").eq("entity_id", taskId).order("created_at", { ascending: false }).limit(30),
     db.from("bugs").select("id, key, title, status").eq("related_task_id", taskId),

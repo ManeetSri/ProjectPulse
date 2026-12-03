@@ -6,7 +6,7 @@ import { fetchAll, getWorkspace } from "@/lib/data";
 import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { countBy, openedVsClosed, resolution, velocity, weekOf, workload } from "@/lib/metrics";
-import { isClient } from "@/lib/permissions";
+import { can, isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionItem, Bug, Meeting, Sprint, Task } from "@/lib/types";
 
@@ -47,7 +47,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
   for (let w = weekOf(from); w <= to && weeks.length < 60; w = addDays(w, 7)) weeks.push(w);
   const held = meetings.filter((m) => inRange(m.starts_at));
   const items = actions.filter((a) => inRange(a.created_at));
-  const managers = ctx.role === "admin" || ctx.role === "project_manager";
+  const managers = can(ctx, "reports.team");
   const projects = project ? [project] : ctx.projects.filter((p) => p.status !== "archived");
 
   return (

@@ -4,6 +4,7 @@ import { Badge, Card, Empty, PageHeader, Progress, Status, Tabs } from "@/compon
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { fmtDate, percent, todayIn } from "@/lib/format";
+import { can, isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { ProgressRow } from "@/lib/types";
 
@@ -20,10 +21,10 @@ export default async function Projects({ params, searchParams }: { params: Promi
   const today = todayIn(ctx.profile.timezone);
   return (
     <>
-      <PageHeader title="Projects" description={ctx.role === "client" ? "Projects shared with you." : "Projects you can access in this workspace."} actions={<NewProjectButton />} />
+      <PageHeader title="Projects" description={isClient(ctx) ? "Projects shared with you." : "Projects you can access in this workspace."} actions={<NewProjectButton />} />
       <Tabs active={view} items={[["current", "Current"], ["closed", "Completed & archived"], ["all", "All"]].map(([key, label]) => ({ key, label, href: `/w/${workspaceId}/projects?view=${key}` }))} />
       {projects.length === 0 ? (
-        <Card><Empty title="No projects here" hint={ctx.role === "admin" ? "Create a project and add your team." : "Ask a workspace admin to add you to a project."} action={<NewProjectButton />} /></Card>
+        <Card><Empty title="No projects here" hint={can(ctx, "project.create") ? "Create a project and add your team." : "Ask a workspace admin to add you to a project."} action={<NewProjectButton />} /></Card>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {projects.map((p) => {
@@ -33,7 +34,7 @@ export default async function Projects({ params, searchParams }: { params: Promi
               <Link key={p.id} href={`/w/${workspaceId}/projects/${p.id}`} className="card flex flex-col gap-3 p-4 hover:border-accent">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0"><p className="truncate font-semibold">{p.name}</p><p className="text-xs text-muted">{p.key}{p.client_name && ` · ${p.client_name}`}</p></div>
-                  <Status options={PROJECT_STATUSES} value={p.status} />
+                  <span className="flex gap-1">{p.visibility === "workspace" && <Badge tone="info">Workspace-wide</Badge>}<Status options={PROJECT_STATUSES} value={p.status} /></span>
                 </div>
                 <p className="line-clamp-2 flex-1 text-sm text-muted">{p.description || "No description."}</p>
                 <Progress value={percent(row?.done_tasks ?? 0, row?.total_tasks ?? 0)} label={`${p.name} completion`} />

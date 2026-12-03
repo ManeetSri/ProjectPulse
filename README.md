@@ -1,6 +1,6 @@
 # ProjectPulse
 
-Multi-workspace Agile project management: projects, sprints, tasks, bugs, meetings, reports and role-based access.
+Multi-workspace Agile project management: projects, sprints, tasks, bugs, meetings, reports, granular permissions, audit logs, trash and data export. See [docs/security.md](docs/security.md) and [docs/import-architecture.md](docs/import-architecture.md).
 
 **Platform → Users → Workspaces → Projects → Sprints → Tasks / Bugs / Meetings**
 
@@ -42,7 +42,7 @@ Open http://localhost:3000. Without Supabase variables the app shows a setup pag
 |---|---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | yes | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | yes | Publishable (or legacy anon) key |
-| `SUPABASE_SECRET_KEY` | for seeding and push | **no** | Secret (or legacy service_role) key |
+| `SUPABASE_SECRET_KEY` | for seeding, push and file cleanup | **no** | Secret (or legacy service_role) key |
 | `NEXT_PUBLIC_FIREBASE_API_KEY` | push | yes | Firebase web app config |
 | `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | push | yes | " |
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | push | yes | " |
@@ -66,6 +66,19 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…04_security.sql` | Grants and Row Level Security policies |
 | `…05_storage.sql` | Private `attachments` bucket and storage policies |
 | `…06_meeting_record_ownership.sql` | Participants may amend only their own minutes and action items |
+| `…07_permissions_workspaces_projects.sql` | Slugs, logos, Owner role, permission engine, project visibility and project roles |
+| `…08_attachments.sql` | Unified attachments, visibility, private buckets, upload protocol |
+| `…09_audit.sql` | Append-only structured audit log |
+| `…10_soft_delete.sql` | Trash, restore, retention, guarded permanent deletion |
+| `…11_export.sql` | Export jobs and the private `exports` bucket |
+
+### Upgrading a database that already runs migrations 01–06
+
+```bash
+npm run db:bundle -- --from 20261203
+```
+
+Paste `supabase/upgrade.sql` into Supabase → SQL Editor and run it once. It runs in one transaction, so a failure changes nothing. Existing records are kept: each workspace's creator becomes its Owner, slugs are generated, the old permission toggles become role overrides, and existing files move into the new attachment table (the old tables are kept in the `app` schema). **Deploy the new app code together with the upgrade**: neither works with the other's older version.
 
 **Option A — SQL editor (no tools needed).** Build one file, then paste it into Supabase → SQL Editor and run it once on a new project:
 
@@ -104,7 +117,7 @@ For later schema changes, add a new numbered file; do not edit applied migration
 5. Keep **API → Max rows** at its default or higher.
 6. Password reset links must be opened in the same browser that requested them.
 
-Optional scheduled reminders: see `supabase/optional/reminders_cron.sql`.
+Optional scheduled jobs: `supabase/optional/reminders_cron.sql` (reminders) and `supabase/optional/retention_cron.sql` (automatic purge for workspaces that turn it on).
 
 ## 5. Firebase configuration (optional push)
 
@@ -117,7 +130,7 @@ Without these, in-app notifications work and the push panel says it is not set u
 
 ## 6. Demo data
 
-2 workspaces, 3 projects, 7 accounts, 3 sprints, 15 tasks, 10 bugs, 5 meetings.
+2 workspaces, 3 projects, 7 accounts, 3 sprints, 15 tasks, 10 bugs, 5 meetings, 2 files (one internal, one client-visible, on SHOP-BUG-1).
 
 ```bash
 npm run seed
@@ -129,7 +142,7 @@ npm run seed:remove
 
 | Account | Internal Development | Client A |
 |---|---|---|
-| `owner@demo.projectpulse.test` | Admin (owner) | Admin (owner) |
+| `owner@demo.projectpulse.test` | Workspace Owner | Workspace Owner |
 | `pm@demo.projectpulse.test` | Project Manager | Project Manager |
 | `dev@demo.projectpulse.test` | Developer | Developer |
 | `dev2@demo.projectpulse.test` | Developer | — |
@@ -157,11 +170,7 @@ Password: the `DEMO_PASSWORD` variable if set, otherwise `DEFAULT_DEMO_PASSWORD`
 
 ## 8. Security model
 
-- Every table has Row Level Security. The anonymous role can only look up an invitation by its secret token.
-- Field-level rules (who may change which column) and workflow rules are database triggers and functions, so direct API calls are bound by them too.
-- Clients cannot read tasks, sprints, internal comments, internal files, unshared meeting notes or activity logs. They see client-visible tasks through a function returning safe columns only.
-- Files are in a private bucket; downloads use 60-second signed links issued only if the attachment row is visible to the caller.
-- The secret key is used only by the seed script and the server-side push route.
+Summarised in [docs/security.md](docs/security.md): permission engine, row level security by table, file rules, deletion and server routes.
 
 ## 9. Tests
 
@@ -173,30 +182,32 @@ npm test
 npm run typecheck
 ```
 
-Tests run the real migration files on an in-process Postgres (PGlite) with a small stand-in for Supabase's `auth` and `storage` schemas. They cover isolation, roles, invitations, task and bug rules, sprints, client confidentiality, meetings, notifications, storage policies, deletes, demo data and report calculations. They do not replace a smoke test against your real Supabase project.
+Tests run the real migration files on an in-process Postgres (PGlite) with a small stand-in for Supabase's `auth` and `storage` schemas. They cover tenant isolation, the permission engine and escalation attempts, project access, task, bug, sprint and meeting rules, attachment visibility and upload rules, audit entries and immutability, trash, restore and purge, export authorisation and scope, upgrading a populated database, demo data, report maths and export file formats. They do not exercise the real Supabase Storage service (signed URL expiry in particular); smoke-test your project after upgrading.
 
 ## 10. Features
 
-- Multiple workspaces per account with a different role in each; create, edit, archive, delete.
-- Invitations by link, acceptance, role changes, removal, leaving.
-- Projects with client details, members, backlog, workflow settings, activity timeline.
-- Sprints: plan, start, pause, complete with carry-forward, history, burndown, velocity.
-- Tasks: Kanban (drag and drop), table, my tasks, backlog, sprint board, filters, comments, mentions, files, status history.
-- Bugs: full lifecycle with role checks and required comments, list, Kanban, statistics.
-- Meetings: calendar, agenda, list, RSVP, minutes, decisions, action items, client sharing.
-- Role-specific dashboards, reports with date and project filters, global search (⌘K), quick create.
-- In-app notifications with preferences; optional web push.
-- Light and dark themes; responsive layout.
+- Multiple workspaces per account with a different role in each; slug, logo, switcher with search; archive, trash and restore.
+- Six roles (Owner, Admin, Project Manager, Developer, QA, Client), granular permissions with per-workspace overrides, ownership transfer.
+- Invitations by link; removal (deactivation) and restoration of members.
+- Restricted or workspace-wide projects with project roles.
+- Sprints, tasks (Kanban, table, backlog), full bug workflow, meetings with minutes, decisions and action items.
+- Private file storage with visibility levels, preview, upload progress and soft delete.
+- Audit log with filters, old and new values, pagination and CSV / JSON export; activity timelines.
+- Trash with restore, bulk restore, retention settings and guarded permanent deletion.
+- Data export to JSON, CSV or ZIP (with files), scoped by project and category.
+- Dashboards, reports, search, notifications, optional web push, light and dark themes.
 
 ## 11. Known limitations and pending integrations
 
-- **No email delivery** from the app: invitation links are copied and sent by you. Only Supabase's account emails are sent.
-- **No Google Meet, Zoom or Teams integration**: paste a meeting link. No calendar sync.
-- **Reminders** (upcoming meetings, overdue items) are generated when a member opens the workspace, unless you schedule the optional pg_cron job.
-- **Push** is delivered right after in-app actions. Reminders created only by cron are not pushed until some user activity triggers delivery.
-- **Workflows** can be renamed and task columns hidden; custom stages and custom transition rules are not supported.
-- No real-time live updates; pages refresh after your own actions and on navigation (the unread badge polls each minute).
-- Attachments are limited to 10 MB each and a fixed list of file types. Files are removed when you delete a task, bug, project or workspace in the app, but not if rows are deleted directly in the database.
-- Large workspaces are loaded in full for boards and reports; add server-side pagination if you reach many thousands of items.
-- Workspace ownership cannot be transferred from the UI.
-- No export (CSV/PDF), time tracking timers, or two-factor authentication.
+- **No email delivery** from the app: invitation links are copied and sent by you.
+- **No Google Meet, Zoom or Teams integration**: paste a meeting link.
+- **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
+- **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.
+- **Roles** are the six built-in ones; their permissions are customisable, but you cannot create new roles.
+- **Export** runs inside one server request (about 60 seconds on Netlify), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker and **no import** yet.
+- **Audit history** starts when migration 09 is applied; earlier changes only appear in the activity timeline. It is append-only through the API, but a database administrator can still alter it.
+- **Files** are limited to 10 MB and a fixed list of types; contents are not virus-scanned and file type is not verified by inspecting bytes.
+- Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.
+- Archived workspaces are hidden from roles without archive access (by default only Owner and Admin keep it).
+- Large workspaces are loaded in full for boards and reports.
+- No real-time updates, time tracking timers or two-factor authentication.

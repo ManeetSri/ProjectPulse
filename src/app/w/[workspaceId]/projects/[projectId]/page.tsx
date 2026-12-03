@@ -5,6 +5,7 @@ import { NewBugButton } from "@/components/dialogs/bug-dialog";
 import { NewMeetingButton } from "@/components/dialogs/meeting-dialog";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
 import { ActivityList } from "@/components/features/discussion";
+import { Files } from "@/components/features/files";
 import { Backlog, ClientTaskList, EditProjectButton, ProjectConfig, ProjectMembers } from "@/components/features/projects";
 import { SprintList } from "@/components/features/sprints";
 import { FilteredTasks } from "@/components/features/tasks";
@@ -12,11 +13,11 @@ import { BugLines, MeetingLines } from "@/components/lists";
 import { Card, Empty, PageHeader, Progress, Stat, Status, Tabs } from "@/components/ui";
 import { BUG_DONE, PROJECT_STATUSES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
-import { fmtDate, percent, todayIn } from "@/lib/format";
+import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
 import { countBy } from "@/lib/metrics";
-import { canManageProject, isClient } from "@/lib/permissions";
+import { canManageProject, canp, isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Bug, ClientTask, Meeting, ProgressRow, Sprint, Task } from "@/lib/types";
+import type { Activity, Attachment, Bug, ClientTask, Meeting, ProgressRow, Sprint, Task } from "@/lib/types";
 
 export const metadata = { title: "Project" };
 
@@ -27,12 +28,12 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const project = ctx.projects.find((p) => p.id === projectId);
   if (!project) notFound();
   const client = isClient(ctx);
-  const manages = canManageProject(ctx, projectId);
+  const manages = canManageProject(ctx, projectId) || canp(ctx, projectId, "project.manage_access") || canp(ctx, projectId, "project.delete");
   const base = `/w/${workspaceId}`;
   const here = `${base}/projects/${projectId}`;
   const tabs = client
-    ? [["overview", "Overview"], ["bugs", "Bugs & feedback"], ["meetings", "Meetings"]]
-    : [["overview", "Overview"], ["backlog", "Backlog"], ["board", "Board"], ["sprints", "Sprints"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
+    ? [["overview", "Overview"], ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
+    : [["overview", "Overview"], ["backlog", "Backlog"], ["board", "Board"], ["sprints", "Sprints"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
@@ -63,6 +64,31 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   } else if (tab === "meetings") {
     const meetings = unwrap<Meeting[]>(await db.from("meetings").select("*").eq("project_id", projectId).order("starts_at", { ascending: false }));
     body = <Card title="Meetings" flush actions={<NewMeetingButton projectId={projectId} small />}><MeetingLines meetings={meetings} base={base} zone={ctx.profile.timezone} empty="No meetings for this project." /></Card>;
+  } else if (tab === "files") {
+    // Row level security returns only the files this viewer may open.
+    const files = await fetchAll<Attachment>(() => db.from("attachments").select("*").eq("project_id", projectId).eq("status", "ready").order("created_at", { ascending: false }));
+    const own = files.filter((x) => x.entity_type === "project");
+    const linked = files.filter((x) => x.entity_type !== "project");
+    const href = (x: Attachment) => `${base}/${x.entity_type === "task" ? "tasks" : x.entity_type === "bug" ? "bugs" : "meetings"}/${x.entity_id}`;
+    body = (
+      <div className="space-y-4">
+        <Files title="Project files" place={{ type: "project", id: projectId, projectId }} files={own} />
+        <Card title={`On tasks, bugs and meetings (${linked.length})`} flush>
+          {linked.length === 0 ? <Empty title="Nothing attached yet" /> : (
+            <ul className="divide-y divide-line">
+              {linked.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                  <a href={`/api/attachments/${x.id}`} className="min-w-0 truncate font-medium hover:underline">{x.file_name}</a>
+                  <span className="flex items-center gap-3 text-xs text-muted">{fmtBytes(x.size_bytes)}
+                    {client && x.entity_type === "task" ? <span>task</span> : <Link href={href(x)} className="text-accent-text hover:underline">Open {x.entity_type}</Link>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    );
   } else if (tab === "activity") {
     const activity = unwrap<Activity[]>(await db.from("activity_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(100));
     body = <Card title="Project timeline"><ActivityList items={activity} /></Card>;

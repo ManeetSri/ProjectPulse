@@ -1,5 +1,5 @@
 import "server-only";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { cache } from "react";
 import type { Viewer } from "./permissions";
 import { createClient, getUser } from "./supabase/server";
@@ -37,34 +37,48 @@ export const getMemberships = cache(async () => {
   const profile = await requireProfile();
   const db = await createClient();
   const rows = unwrap<{ role: Role; workspaces: Workspace }[]>(
-    await db.from("workspace_members").select("role, workspaces!inner(*)").eq("user_id", profile.id));
+    await db.from("workspace_members").select("role, workspaces!inner(*)").eq("user_id", profile.id).is("deactivated_at", null));
   return rows.map((r) => ({ role: r.role, workspace: r.workspaces })).sort((a, b) => a.workspace.name.localeCompare(b.workspace.name));
 });
+
+export type MembershipSummary = { role: Role; workspace: { id: string; name: string; logo_path: string; archived_at: string | null } };
 
 export type WorkspaceContext = Viewer & {
   profile: Profile;
   members: Member[];
-  memberships: { role: Role; workspace: { id: string; name: string; archived_at: string | null } }[];
+  memberships: MembershipSummary[];
 };
 
-/** Everything a workspace page needs about the viewer. RLS decides which rows come back. */
+type Access = { role: Role; permissions: string[]; projects: Record<string, string[]> };
+type ProjectRow = Project & { project_members: { user_id: string; project_role: string | null }[] };
+type MemberRow = { user_id: string; role: Role; created_at: string; profiles: { full_name: string; email: string; job_title: string } };
+
+/**
+ * Everything a workspace page needs about the viewer. Membership and permissions are asked of
+ * the database on every request; a removed or unauthorised visitor is sent to their workspace list.
+ */
 export const getWorkspace = cache(async (workspaceId: string): Promise<WorkspaceContext> => {
   const profile = await requireProfile();
   const memberships = await getMemberships();
   const current = memberships.find((m) => m.workspace.id === workspaceId);
-  if (!current) notFound();
+  if (!current) redirect("/workspaces?notice=no-access");
   const db = await createClient();
-  const [projectsRes, membersRes] = await Promise.all([
-    db.from("projects").select("*, project_members(user_id)").eq("workspace_id", workspaceId).order("name"),
-    db.from("workspace_members").select("user_id, role, created_at, profiles!inner(full_name, email, job_title)").eq("workspace_id", workspaceId),
+  const [accessRes, projectsRes, membersRes] = await Promise.all([
+    db.rpc("my_access", { p_workspace: workspaceId }),
+    db.from("projects").select("*, project_members(user_id, project_role)").eq("workspace_id", workspaceId).order("name"),
+    db.from("workspace_members").select("user_id, role, created_at, profiles!workspace_members_user_id_fkey!inner(full_name, email, job_title)").eq("workspace_id", workspaceId).is("deactivated_at", null),
   ]);
-  const projects = unwrap<(Project & { project_members: { user_id: string }[] })[]>(projectsRes)
-    .map(({ project_members, ...p }) => ({ ...p, member_ids: project_members.map((m) => m.user_id) }));
-  const members = unwrap<{ user_id: string; role: Role; created_at: string; profiles: { full_name: string; email: string; job_title: string } }[]>(membersRes)
+  const access = unwrap<Access | null>(accessRes);
+  if (!access) redirect("/workspaces?notice=no-access");
+  const projects = unwrap<ProjectRow[]>(projectsRes).map(({ project_members, ...p }) => ({
+    ...p, member_ids: project_members.map((m) => m.user_id), project_roles: Object.fromEntries(project_members.map((m) => [m.user_id, m.project_role])),
+  }));
+  const members = unwrap<MemberRow[]>(membersRes)
     .map((m) => ({ user_id: m.user_id, role: m.role, created_at: m.created_at, name: m.profiles.full_name || m.profiles.email, email: m.profiles.email, job_title: m.profiles.job_title }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
-    userId: profile.id, profile, role: current.role, workspace: current.workspace, projects, members,
-    memberships: memberships.map((m) => ({ role: m.role, workspace: { id: m.workspace.id, name: m.workspace.name, archived_at: m.workspace.archived_at } })),
+    userId: profile.id, profile, role: access.role, workspace: current.workspace, projects, members,
+    permissions: access.permissions, projectPermissions: access.projects,
+    memberships: memberships.map((m) => ({ role: m.role, workspace: { id: m.workspace.id, name: m.workspace.name, logo_path: m.workspace.logo_path, archived_at: m.workspace.archived_at } })),
   };
 });

@@ -2,10 +2,9 @@
 import { Pencil, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
-import { removeFiles } from "@/lib/files";
+import { optionOf, PROJECT_ROLES, PROJECT_VISIBILITY, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate } from "@/lib/format";
-import { canManageProject, isAdmin, isWritable } from "@/lib/permissions";
+import { canManageProject, canp, isWritable } from "@/lib/permissions";
 import type { Project, Sprint, Task } from "@/lib/types";
 import { NewTaskButton } from "../dialogs/task-dialog";
 import { ProjectDialog } from "../dialogs/project-dialog";
@@ -13,6 +12,7 @@ import { useFeedback } from "../feedback";
 import { Button, Card, Person, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { choices, DialogButton, useLookups } from "../workspace-context";
+import { useTrash } from "../use-trash";
 import { TaskFilterBar, TaskTable, useTaskFilter } from "./tasks";
 
 export function EditProjectButton({ project }: { project: Project }) {
@@ -49,44 +49,76 @@ export function ProjectMembers({ project }: { project: Project }) {
   const { run, busy } = useRun();
   const { confirm } = useFeedback();
   const [adding, setAdding] = useState("");
-  const manages = canManageProject(ws, project.id);
+  const [role, setRole] = useState("");
+  const manages = isWritable(ws) && canp(ws, project.id, "project.manage_members");
+  const access = isWritable(ws) && canp(ws, project.id, "project.manage_access");
   const inProject = ws.members.filter((m) => project.member_ids.includes(m.user_id));
   const outside = ws.members.filter((m) => !project.member_ids.includes(m.user_id));
   return (
-    <Card title={`Project members (${inProject.length})`} flush actions={manages && outside.length > 0 && (
-      <div className="flex gap-2">
-        <select aria-label="Person to add" className="control !w-52 !py-1 !text-xs" value={adding} onChange={(e) => setAdding(e.target.value)}>
-          {choices(outside, "Choose a workspace member").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-        </select>
-        <Button small variant="primary" disabled={!adding || busy} onClick={async () => {
-          if (await run((db) => must(db.from("project_members").insert({ project_id: project.id, workspace_id: ws.workspace.id, user_id: adding })), "Member added")) setAdding("");
-        }}>Add</Button>
-      </div>
-    )}>
-      <div className="overflow-x-auto">
-        <table className="table">
-          <thead><tr><th>Name</th><th>Workspace role</th><th>Email</th><th><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {inProject.map((m) => (
-              <tr key={m.user_id}>
-                <td><Person name={m.name} /></td>
-                <td><Status options={ROLES} value={m.role} /></td>
-                <td className="text-muted">{m.email}</td>
-                <td className="text-right">
-                  {manages && (
-                    <button type="button" aria-label={`Remove ${m.name}`} className="text-muted hover:text-danger" onClick={async () => {
-                      if (!(await confirm({ title: `Remove ${m.name} from ${project.name}?`, body: m.role === "admin" ? "As a workspace admin they keep access." : "They lose access to this project and their open work becomes unassigned.", confirmLabel: "Remove", danger: true }))) return;
-                      await run((db) => mustAffect(db.from("project_members").delete().eq("project_id", project.id).eq("user_id", m.user_id).select("user_id")), "Member removed");
-                    }}><X size={15} /></button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="border-t border-line px-4 py-2 text-xs text-muted">Workspace admins can access every project, whether listed here or not.</p>
-    </Card>
+    <div className="space-y-4">
+      <Card title="Who can open this project">
+        <div className="flex flex-wrap items-center gap-3">
+          <select aria-label="Project access" className="control !w-52" disabled={!access || busy} value={project.visibility} onChange={async (e) => {
+            const visibility = e.target.value as Project["visibility"];
+            if (!(await confirm({ title: visibility === "workspace" ? "Open this project to the whole team?" : "Restrict this project to its members?",
+              body: visibility === "workspace" ? "Every internal workspace member can open it. Clients still need to be added." : "People who are not listed below lose access immediately.", confirmLabel: "Change access" }))) return;
+            await run((db) => mustAffect(db.from("projects").update({ visibility }).eq("id", project.id).select("id")), "Access updated");
+          }}>{PROJECT_VISIBILITY.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>
+          <p className="text-sm text-muted">{project.visibility === "workspace" ? "The internal team can open it. Managing it still requires being listed below. Clients only if listed." : "Only the people listed below, plus workspace owners and admins."}</p>
+        </div>
+      </Card>
+      <Card title={`Project members (${inProject.length})`} flush actions={manages && outside.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Person to add" className="control !w-52 !py-1 !text-xs" value={adding} onChange={(e) => setAdding(e.target.value)}>
+            {choices(outside, "Choose a workspace member").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+          {access && (
+            <select aria-label="Project role for the new member" className="control !w-40 !py-1 !text-xs" value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="">Workspace role</option>{PROJECT_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+            </select>
+          )}
+          <Button small variant="primary" disabled={!adding || busy} onClick={async () => {
+            if (await run((db) => must(db.from("project_members").insert({ project_id: project.id, workspace_id: ws.workspace.id, user_id: adding, project_role: role || null })), "Member added")) { setAdding(""); setRole(""); }
+          }}>Add</Button>
+        </div>
+      )}>
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Name</th><th>Workspace role</th><th>Project role</th><th>Email</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {inProject.map((m) => {
+                const current = project.project_roles[m.user_id] ?? "";
+                const unrestricted = ["owner", "admin"].includes(m.role);
+                return (
+                  <tr key={m.user_id}>
+                    <td><Person name={m.name} /></td>
+                    <td><Status options={ROLES} value={m.role} /></td>
+                    <td>
+                      {access && !unrestricted ? (
+                        <select aria-label={`Project role of ${m.name}`} className="control !w-40 !py-1" disabled={busy} value={current}
+                          onChange={(e) => void run((db) => mustAffect(db.from("project_members").update({ project_role: e.target.value || null }).eq("project_id", project.id).eq("user_id", m.user_id).select("user_id")), "Project role updated")}>
+                          <option value="">Workspace role</option>{PROJECT_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                        </select>
+                      ) : <span className="text-sm text-muted">{unrestricted ? "Unrestricted" : current ? optionOf(PROJECT_ROLES, current).label : "Workspace role"}</span>}
+                    </td>
+                    <td className="text-muted">{m.email}</td>
+                    <td className="text-right">
+                      {manages && (
+                        <button type="button" aria-label={`Remove ${m.name}`} className="text-muted hover:text-danger" onClick={async () => {
+                          if (!(await confirm({ title: `Remove ${m.name} from ${project.name}?`, body: unrestricted ? "As an owner or admin they keep access." : "Access ends immediately and their open work becomes unassigned.", confirmLabel: "Remove", danger: true }))) return;
+                          await run((db) => mustAffect(db.from("project_members").delete().eq("project_id", project.id).eq("user_id", m.user_id).select("user_id")), "Member removed");
+                        }}><X size={15} /></button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">A project role can only narrow what someone&apos;s workspace role allows. To bring in an external client, invite them from Team Members.</p>
+      </Card>
+    </div>
   );
 }
 
@@ -94,35 +126,37 @@ export function ProjectConfig({ project }: { project: Project }) {
   const { ws, flow } = useLookups();
   const { run, busy } = useRun();
   const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const router = useRouter();
   const inherited = flow().taskStatuses;
   const [labels, setLabels] = useState<Record<string, string>>(project.settings.taskLabels ?? {});
   const [hidden, setHidden] = useState<string[]>(project.settings.hiddenTaskStatuses ?? ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []);
+  const locked = !canManageProject(ws, project.id);
   const save = (settings: Project["settings"], message: string) => run((db) => mustAffect(db.from("projects").update({ settings }).eq("id", project.id).select("id")), message);
 
   return (
     <div className="space-y-4">
-      <Card title="Task workflow for this project" actions={<Button small disabled={busy || !isWritable(ws)} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
+      <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
         <p className="mb-3 text-sm text-muted">Rename stages or hide ones this project does not use. Backlog and Done are always available.</p>
         <div className="space-y-2">
           {TASK_STATUSES.map((s) => (
             <div key={s.value} className="grid grid-cols-[6.5rem_1fr_auto] items-center gap-3">
               <span className="text-sm text-muted">{s.label}</span>
-              <input aria-label={`Name for ${s.label}`} className="control" maxLength={30} placeholder={inherited.find((i) => i.value === s.value)?.label} value={labels[s.value] ?? ""} onChange={(e) => setLabels({ ...labels, [s.value]: e.target.value })} />
+              <input aria-label={`Name for ${s.label}`} className="control" maxLength={30} disabled={locked} placeholder={inherited.find((i) => i.value === s.value)?.label} value={labels[s.value] ?? ""} onChange={(e) => setLabels({ ...labels, [s.value]: e.target.value })} />
               <label className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" className="size-4 accent-[var(--accent)]" disabled={s.value === "backlog" || s.value === "done"} checked={!hidden.includes(s.value)}
+                <input type="checkbox" className="size-4 accent-[var(--accent)]" disabled={locked || s.value === "backlog" || s.value === "done"} checked={!hidden.includes(s.value)}
                   onChange={(e) => setHidden(e.target.checked ? hidden.filter((h) => h !== s.value) : [...hidden, s.value])} />Shown
               </label>
             </div>
           ))}
         </div>
         <div className="mt-4 flex justify-end">
-          <Button variant="primary" disabled={busy || !isWritable(ws)} onClick={() => void save({ taskLabels: labels, hiddenTaskStatuses: hidden }, "Workflow saved")}>Save workflow</Button>
+          <Button variant="primary" disabled={busy || locked} onClick={() => void save({ taskLabels: labels, hiddenTaskStatuses: hidden }, "Workflow saved")}>Save workflow</Button>
         </div>
       </Card>
       <Card title="Sprint policy">
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--accent)]" checked={project.allow_parallel_sprints} disabled={busy || !isWritable(ws)}
+          <input type="checkbox" className="mt-0.5 size-4 accent-[var(--accent)]" checked={project.allow_parallel_sprints} disabled={busy || locked}
             onChange={(e) => void run((db) => mustAffect(db.from("projects").update({ allow_parallel_sprints: e.target.checked }).eq("id", project.id).select("id")), "Sprint policy saved")} />
           <span>Allow more than one active sprint at the same time<span className="block text-muted">Off by default to prevent overlapping sprints.</span></span>
         </label>
@@ -130,19 +164,16 @@ export function ProjectConfig({ project }: { project: Project }) {
       {isWritable(ws) && (
         <Card title="Archive or delete">
           <div className="flex flex-wrap gap-2">
-            <Button disabled={busy} onClick={async () => {
-              const archived = project.status === "archived";
-              if (!archived && !(await confirm({ title: `Archive ${project.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
-              await run((db) => mustAffect(db.from("projects").update({ status: archived ? "active" : "archived" }).eq("id", project.id).select("id")), archived ? "Project restored" : "Project archived");
-            }}>{project.status === "archived" ? "Restore project" : "Archive project"}</Button>
-            {isAdmin(ws) && (
+            {!locked && (
+              <Button disabled={busy} onClick={async () => {
+                const archived = project.status === "archived";
+                if (!archived && !(await confirm({ title: `Archive ${project.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
+                await run((db) => mustAffect(db.from("projects").update({ status: archived ? "active" : "archived" }).eq("id", project.id).select("id")), archived ? "Project restored" : "Project archived");
+              }}>{project.status === "archived" ? "Restore project" : "Archive project"}</Button>
+            )}
+            {canp(ws, project.id, "project.delete") && (
               <Button variant="danger" disabled={busy} onClick={async () => {
-                if (!(await confirm({ title: `Permanently delete ${project.name}?`, body: "All of its sprints, tasks, bugs, meetings, files and history are deleted. This cannot be undone.", confirmLabel: "Delete forever", danger: true }))) return;
-                const ok = await run(async (db) => {
-                  await removeFiles(db, "project_id", project.id);
-                  await mustAffect(db.from("projects").delete().eq("id", project.id).select("id"));
-                }, "Project deleted");
-                if (ok) router.push(`/w/${ws.workspace.id}/projects`);
+                if (await trash("project", project.id, project.name, "The project and everything in it disappears from views and reports until restored.")) router.push(`/w/${ws.workspace.id}/projects`);
               }}><Trash2 size={14} />Delete project</Button>
             )}
           </div>

@@ -2,7 +2,7 @@
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { canCreateTask, canEdit, canManageProject, editableTaskFields } from "@/lib/permissions";
+import { canCreateTask, canEdit, canp, editableTaskFields } from "@/lib/permissions";
 import { nullable, numberOrNull, parseLabels, taskSchema } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 import type { Sprint, Task } from "@/lib/types";
@@ -27,10 +27,11 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   }, [ws.workspace.id]);
 
   const fields = task ? editableTaskFields(ws, task) : new Set<string>(["*"]);
-  const manages = canManageProject(ws, projectId);
+  const assigns = canp(ws, projectId, "task.assign");
+  const manages = canp(ws, projectId, "task.update_any");
   const lock = (name: string) => !canEdit(fields, name);
   const team = teamOf(ws, projectId);
-  const assignees = task || manages ? team : team.filter((m) => m.user_id === ws.userId);
+  const assignees = task || assigns ? team : team.filter((m) => m.user_id === ws.userId);
   const f = flow(projectId);
 
   const form: Field[] = [

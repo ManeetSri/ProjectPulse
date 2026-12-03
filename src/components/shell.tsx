@@ -1,14 +1,15 @@
 "use client";
 import clsx from "clsx";
 import {
-  BarChart3, Bell, Bug, CalendarDays, CheckSquare, ChevronsLeft, ChevronsRight, FolderKanban, Home, LayoutDashboard,
-  LogOut, Menu, Plus, Search, Settings, Timer, Users, X,
+  BarChart3, Bell, Bug, CalendarDays, Check, CheckSquare, ChevronsLeft, ChevronsRight, ChevronsUpDown, Download, FolderKanban, Home,
+  LayoutDashboard, LayoutGrid, LogOut, Menu, Plus, ScrollText, Search, Settings, Timer, Trash2, Users, X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { timeAgo } from "@/lib/format";
-import { canCreateProject, canCreateTask, canReportBug, canScheduleMeeting, isClient } from "@/lib/permissions";
+import { optionOf, ROLES } from "@/lib/constants";
+import { can, canCreateProject, canCreateTask, canReportBug, canScheduleMeeting, canSeeAudit, isClient, isTeam, type Viewer } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import type { Notification } from "@/lib/types";
 import { BugDialog } from "./dialogs/bug-dialog";
@@ -18,8 +19,10 @@ import { TaskDialog } from "./dialogs/task-dialog";
 import { Modal } from "./feedback";
 import { Avatar, Button } from "./ui";
 import { useWorkspace } from "./workspace-context";
+import { WorkspaceLogo } from "./workspace-logo";
+import { WorkspaceDialog } from "./workspaces";
 
-const NAV = [
+const NAV: { path: string; label: string; icon: typeof Home; team?: boolean; show?: (v: Viewer) => boolean }[] = [
   { path: "overview", label: "Overview", icon: LayoutDashboard },
   { path: "my-work", label: "My Workspace", icon: Home },
   { path: "projects", label: "Projects", icon: FolderKanban },
@@ -29,6 +32,9 @@ const NAV = [
   { path: "meetings", label: "Meetings & Calendar", icon: CalendarDays },
   { path: "reports", label: "Reports & Analytics", icon: BarChart3, team: true },
   { path: "team", label: "Team Members", icon: Users },
+  { path: "audit", label: "Audit Logs", icon: ScrollText, show: canSeeAudit },
+  { path: "trash", label: "Trash", icon: Trash2, show: isTeam },
+  { path: "export", label: "Data Export", icon: Download, show: (v: Viewer) => can(v, "workspace.export") },
   { path: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -64,6 +70,54 @@ function Popover({ button, label, children, wide, onOpen }: { button: ReactNode;
 
 const menuItem = "block w-full px-4 py-2 text-left text-sm hover:bg-surface-2";
 
+/** Current workspace with logo, a searchable list of the others, and workspace actions. */
+function WorkspaceSwitcher({ compact }: { compact: boolean }) {
+  const ws = useWorkspace();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [term, setTerm] = useState("");
+  const close = useCallback(() => { setOpen(false); setTerm(""); }, []);
+  const ref = useDismiss(open, close);
+  const current = ws.workspace;
+  const list = ws.memberships.filter((m) => m.workspace.name.toLowerCase().includes(term.trim().toLowerCase()));
+  const go = (id: string) => { close(); if (id !== current.id) router.push(`/w/${id}/overview`); };
+  const item = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-2";
+  return (
+    <div className="relative" ref={ref}>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Workspace: ${current.name}. Switch workspace`} onClick={() => setOpen(!open)}
+        className={clsx("flex w-full items-center gap-2 rounded-lg border border-white/10 bg-sidebar-active p-1.5 text-left text-white", compact && "justify-center")}>
+        <WorkspaceLogo workspace={current} />
+        {!compact && <><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{current.name}</span><span className="block truncate text-[11px] text-sidebar-text">{optionOf(ROLES, ws.role).label}</span></span><ChevronsUpDown size={14} className="shrink-0" /></>}
+      </button>
+      {open && (
+        <div className="card absolute top-full left-0 z-40 mt-1 w-64 overflow-hidden text-ink shadow-xl">
+          <div className="border-b border-line p-2"><input autoFocus aria-label="Search workspaces" className="control" placeholder="Search workspaces" value={term}
+            onChange={(e) => setTerm(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && list[0]) go(list[0].workspace.id); }} /></div>
+          <ul role="listbox" aria-label="Workspaces" className="max-h-72 overflow-y-auto py-1">
+            {list.map((m) => (
+              <li key={m.workspace.id} role="option" aria-selected={m.workspace.id === current.id}>
+                <button type="button" className={item} onClick={() => go(m.workspace.id)}>
+                  <WorkspaceLogo workspace={m.workspace} size={24} />
+                  <span className="min-w-0 flex-1"><span className="block truncate">{m.workspace.name}</span><span className="block text-xs text-muted">{optionOf(ROLES, m.role).label}{m.workspace.archived_at ? " · archived" : ""}</span></span>
+                  {m.workspace.id === current.id && <Check size={15} className="shrink-0 text-accent-text" aria-label="Current workspace" />}
+                </button>
+              </li>
+            ))}
+            {list.length === 0 && <li className="px-3 py-2 text-sm text-muted">No workspace matches.</li>}
+          </ul>
+          <div className="border-t border-line py-1">
+            <button type="button" className={item} onClick={() => { close(); setCreating(true); }}><Plus size={15} />Create new workspace</button>
+            {(can(ws, "workspace.update") || can(ws, "workspace.archive")) && <Link href={`/w/${current.id}/settings?tab=workspace`} onClick={close} className={item}><Settings size={15} />Manage this workspace</Link>}
+            <Link href="/workspaces" onClick={close} className={item}><LayoutGrid size={15} />All workspaces</Link>
+          </div>
+        </div>
+      )}
+      {creating && <WorkspaceDialog onClose={() => setCreating(false)} />}
+    </div>
+  );
+}
+
 function Notifications({ initialUnread }: { initialUnread: number }) {
   const ws = useWorkspace();
   const router = useRouter();
@@ -72,21 +126,25 @@ function Notifications({ initialUnread }: { initialUnread: number }) {
   useEffect(() => setUnread(initialUnread), [initialUnread]);
 
   const count = useCallback(async () => {
-    const { count: n } = await supabase().from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
+    const db = supabase();
+    // Someone removed while a page is open is moved off it at the next check.
+    const access = await db.rpc("my_access", { p_workspace: ws.workspace.id });
+    if (!access.error && access.data === null) { router.push("/workspaces?notice=no-access"); return; }
+    const { count: n } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", ws.workspace.id).is("read_at", null);
     if (n !== null) setUnread(n);
-  }, []);
+  }, [ws.workspace.id, router]);
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) void count(); }, 60_000);
     return () => clearInterval(timer);
   }, [count]);
 
   const load = async () => {
-    const { data } = await supabase().from("notifications").select("*").order("created_at", { ascending: false }).limit(12);
+    const { data } = await supabase().from("notifications").select("*").eq("workspace_id", ws.workspace.id).order("created_at", { ascending: false }).limit(12);
     setItems((data ?? []) as Notification[]);
     void count();
   };
   const markRead = async (id?: string) => {
-    let q = supabase().from("notifications").update({ read_at: new Date().toISOString() }).is("read_at", null);
+    let q = supabase().from("notifications").update({ read_at: new Date().toISOString() }).eq("workspace_id", ws.workspace.id).is("read_at", null);
     if (id) q = q.eq("id", id);
     await q;
     await load();
@@ -232,18 +290,11 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
         {!compact && <span className="font-semibold text-white">ProjectPulse</span>}
         {mobile && <button type="button" aria-label="Close menu" className="ml-auto p-1 md:hidden" onClick={() => setMobile(false)}><X size={18} /></button>}
       </div>
-      {!compact && (
-        <div className="px-3 pb-2">
-          <label className="mb-1 block text-[11px] font-medium uppercase tracking-wide opacity-70" htmlFor="workspace-switcher">Workspace</label>
-          <select id="workspace-switcher" value={ws.workspace.id} className="w-full rounded-lg border border-white/10 bg-sidebar-active px-2 py-1.5 text-sm text-white"
-            onChange={(e) => router.push(e.target.value === "__manage" ? "/workspaces" : `/w/${e.target.value}/overview`)}>
-            {ws.memberships.map((m) => <option key={m.workspace.id} value={m.workspace.id}>{m.workspace.name}{m.workspace.archived_at ? " (archived)" : ""}</option>)}
-            <option value="__manage">All workspaces…</option>
-          </select>
-        </div>
-      )}
+      <div className={clsx("pb-2", compact ? "px-2" : "px-3")}>
+        <WorkspaceSwitcher compact={compact} />
+      </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2" aria-label="Main">
-        {NAV.filter((n) => !(n.team && isClient(ws))).map((n) => {
+        {NAV.filter((n) => !(n.team && isClient(ws)) && (n.show?.(ws) ?? true)).map((n) => {
           const href = `${base}/${n.path}`;
           const active = pathname === href || pathname.startsWith(`${href}/`) || (n.path === "board" && pathname.startsWith(`${base}/tasks/`));
           return (

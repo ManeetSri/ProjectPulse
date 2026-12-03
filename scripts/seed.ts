@@ -38,9 +38,10 @@ async function remove() {
   // Workspaces created by demo accounts are demo data too.
   const workspaces = check(await db.from("workspaces").select("id, name").in("owner_id", ids), "list workspaces") ?? [];
   for (const w of workspaces) {
-    const files = await Promise.all(["task_attachments", "bug_attachments"].map((t) => db.from(t).select("storage_path").eq("workspace_id", w.id)));
-    const paths = files.flatMap((f) => (f.data ?? []).map((x) => x.storage_path as string));
-    if (paths.length) check(await db.storage.from("attachments").remove(paths), "remove files");
+    const files = check(await db.from("attachments").select("bucket, storage_path").eq("workspace_id", w.id), "list files") ?? [];
+    for (const bucket of new Set(files.map((f) => f.bucket as string))) {
+      check(await db.storage.from(bucket).remove(files.filter((f) => f.bucket === bucket).map((f) => f.storage_path as string)), "remove files");
+    }
     check(await db.from("workspaces").delete().eq("id", w.id), `delete ${w.name}`);
     console.log(`Removed workspace ${w.name}`);
   }
@@ -49,6 +50,23 @@ async function remove() {
     if (error) throw new Error(`delete ${u.email}: ${error.message}`);
   }
   console.log(`Removed ${users.length} demo accounts.`);
+}
+
+/** Two files on a client-reported bug: one internal, one shared with the client. */
+async function demoFiles(ids: Record<DemoUserKey, string>) {
+  const bug = check(await db.from("bugs").select("id, workspace_id, project_id").eq("id", "de300000-0006-4000-8000-000000000007").single(), "find demo bug")!;
+  for (const file of [
+    { name: "internal-debug.log", who: ids.dev, visibility: "project", text: "Demo internal log. Clients must never see this." },
+    { name: "fix-notes-for-client.txt", who: ids.pm, visibility: "client", text: "Demo note shared with the client." },
+  ]) {
+    const path = `${bug.workspace_id}/${bug.project_id}/bug/${bug.id}/${crypto.randomUUID()}_${file.name}`;
+    check(await db.storage.from("bug-attachments").upload(path, new Blob([file.text], { type: "text/plain" }), { contentType: "text/plain" }), "upload demo file");
+    check(await db.from("attachments").insert({
+      workspace_id: bug.workspace_id, project_id: bug.project_id, entity_type: "bug", entity_id: bug.id, bucket: "bug-attachments", storage_path: path,
+      file_name: file.name, mime_type: "text/plain", size_bytes: file.text.length, visibility: file.visibility, status: "ready", uploaded_by: file.who, uploaded_at: new Date().toISOString(),
+    }), "record demo file");
+  }
+  console.log("attachments: 2");
 }
 
 async function seed() {
@@ -68,6 +86,7 @@ async function seed() {
     for (const row of rows) check(await db.from(table).insert(row), `insert into ${table}`);
     console.log(`${table}: ${rows.length}`);
   }
+  await demoFiles(ids);
   console.log("\nDemo accounts (password: DEMO_PASSWORD, or the default in scripts/demo-data.ts):");
   for (const u of DEMO_USERS) console.log(`  ${demoEmail(u.key).padEnd(36)} ${u.job}`);
 }

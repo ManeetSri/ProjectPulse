@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { strFromU8, strToU8, unzipSync } from "fflate";
+import { toCsv } from "../src/lib/csv";
+import { buildExport } from "../src/lib/export-build";
 import { BUG_TRANSITIONS, BUG_STATUSES, workflow } from "../src/lib/constants";
 import { dateKey, zonedToUtc } from "../src/lib/format";
 import { burndown, openedVsClosed, resolution, weekOf } from "../src/lib/metrics";
@@ -62,5 +65,29 @@ describe("rules shared with the database", () => {
   test("post-login redirects stay on this site", () => {
     assert.equal(safeNext("/w/abc"), "/w/abc");
     for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", null]) assert.equal(safeNext(bad), "/");
+  });
+});
+
+describe("export files", () => {
+  const meta = { workspaceId: "w", exportId: "e", exportedAt: "2026-12-03T00:00:00.000Z", options: {} };
+  const data = { tasks: [{ id: "1", title: '=HYPERLINK("x")', labels: ["a", "b"], note: 'say "hi", ok' }], attachments: [{ id: "f1", file_name: "../../evil name.txt" }], _omitted_files: 2 };
+  test("CSV is quoted and formula injection is neutralised", () => {
+    const csv = toCsv(data.tasks);
+    assert.equal(csv, 'id,title,labels,note\r\n1,"\'=HYPERLINK(""x"")","[""a"",""b""]","say ""hi"", ok"\r\n');
+  });
+  test("ZIP holds JSON, CSV, a README, a schema and safely named files", () => {
+    const out = buildExport(data, "zip", meta, [{ id: "f1", fileName: "../../evil name.txt", bytes: strToU8("x") }]);
+    const entries = unzipSync(out.bytes);
+    assert.deepEqual(Object.keys(entries).sort(), ["README.md", "attachments/f1/_.._evil name.txt", "csv/attachments.csv", "csv/tasks.csv", "export.json", "schema.json"]);
+    assert.ok(Object.keys(entries).every((k) => !k.split("/").includes("..")));
+    const doc = JSON.parse(strFromU8(entries["export.json"]));
+    assert.equal(doc.data.tasks[0].id, "1");
+    assert.equal(doc.data._omitted_files, undefined);
+    assert.match(strFromU8(entries["README.md"]), /2 file\(s\) restricted/);
+    assert.deepEqual(out.counts, { tasks: 1, attachments: 1 });
+  });
+  test("JSON and CSV formats", () => {
+    assert.equal(buildExport(data, "json", meta).contentType, "application/json");
+    assert.ok(!Object.keys(unzipSync(buildExport(data, "csv", meta).bytes)).includes("export.json"));
   });
 });

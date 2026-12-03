@@ -1,24 +1,20 @@
 import type { WorkflowSettings } from "./constants";
 
-export type Role = "admin" | "project_manager" | "developer" | "qa" | "client";
+export type Role = "owner" | "admin" | "project_manager" | "developer" | "qa" | "client";
 
 export type Profile = {
   id: string; email: string; full_name: string; job_title: string; timezone: string;
-  theme: "light" | "dark" | "system"; default_workspace_id: string | null; is_demo: boolean;
+  theme: "light" | "dark" | "system"; default_workspace_id: string | null; last_workspace_id: string | null; is_demo: boolean;
 };
 
 export type WorkspaceSettings = {
-  permissions?: {
-    developers_can_create_tasks?: boolean; qa_can_create_tasks?: boolean;
-    pm_can_create_projects?: boolean; clients_can_report_bugs?: boolean;
-  };
   workflow?: WorkflowSettings;
   muted_notifications?: string[];
 };
 
 export type Workspace = {
-  id: string; name: string; description: string; owner_id: string; settings: WorkspaceSettings;
-  is_demo: boolean; archived_at: string | null; created_at: string;
+  id: string; name: string; slug: string; description: string; owner_id: string; settings: WorkspaceSettings;
+  logo_path: string; status: "active" | "archived" | "deleted"; is_demo: boolean; archived_at: string | null; created_at: string;
 };
 
 export type Member = { user_id: string; role: Role; created_at: string; name: string; email: string; job_title: string };
@@ -26,7 +22,7 @@ export type Member = { user_id: string; role: Role; created_at: string; name: st
 export type Project = {
   id: string; workspace_id: string; key: string; name: string; description: string; client_name: string; client_contact: string;
   start_date: string | null; deadline: string | null; status: string; allow_parallel_sprints: boolean;
-  settings: WorkflowSettings; created_at: string; member_ids: string[];
+  settings: WorkflowSettings; visibility: "workspace" | "restricted"; created_at: string; member_ids: string[]; project_roles: Record<string, string | null>;
 };
 
 export type Sprint = {
@@ -62,9 +58,12 @@ export type Comment = {
   is_internal?: boolean; kind?: "comment" | "resolution";
 };
 
+export type AttachmentTarget = "workspace" | "project" | "task" | "bug" | "meeting";
+export type Visibility = "workspace" | "project" | "client" | "private";
 export type Attachment = {
-  id: string; uploaded_by: string | null; file_name: string; storage_path: string; mime_type: string;
-  size_bytes: number; created_at: string; is_internal?: boolean;
+  id: string; workspace_id: string; project_id: string | null; entity_type: AttachmentTarget; entity_id: string; bucket: string;
+  storage_path: string; file_name: string; mime_type: string; size_bytes: number; visibility: Visibility;
+  status: "pending" | "ready"; uploaded_by: string | null; created_at: string; uploaded_at: string | null;
 };
 
 export type StatusEvent = { id: string; from_status: string | null; to_status: string; changed_by: string | null; created_at: string };
@@ -89,3 +88,19 @@ export type Notification = { id: string; workspace_id: string; type: string; tit
 export type Activity = { id: string; project_id: string | null; actor_id: string | null; entity_type: string; entity_id: string | null; summary: string; created_at: string };
 
 export type ProgressRow = { project_id: string; total_tasks: number; done_tasks: number; sprint_name: string | null; sprint_end: string | null; sprint_total: number; sprint_done: number };
+
+export type AuditEntry = {
+  id: string; workspace_id: string; project_id: string | null; actor_id: string | null; actor_label: string; action: string;
+  entity_type: string; entity_id: string | null; old_values: Record<string, unknown> | null; new_values: Record<string, unknown> | null;
+  request_id: string; metadata: { label?: string; client_request_id?: string }; created_at: string;
+};
+export type TrashRow = {
+  type: string; id: string; name: string; project_id: string | null; project_name: string | null; deleted_at: string;
+  deleted_by: string | null; deletion_reason: string | null; blocker: string | null; purge_after: string; can_purge: boolean;
+};
+export type ExportJob = {
+  id: string; format: "json" | "csv" | "zip"; status: "queued" | "running" | "ready" | "failed" | "expired";
+  options: { project_ids: string[]; categories: string[]; include_attachments: boolean; include_archived: boolean; include_deleted: boolean };
+  file_size: number | null; record_counts: Record<string, number> | null; error: string | null; expires_at: string | null;
+  created_at: string; requested_by: string | null;
+};

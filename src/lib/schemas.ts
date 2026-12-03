@@ -19,13 +19,16 @@ export const emailSchema = z.object({ email });
 export const passwordSchema = z.object({ password, confirm: z.string() })
   .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords do not match" });
 
-export const workspaceSchema = z.object({ name: text(2, 80, "Name"), description: optional(1000) });
+export const workspaceSchema = z.object({
+  name: text(2, 80, "Name"), description: optional(1000),
+  slug: z.string().trim().toLowerCase().regex(/^([a-z0-9][a-z0-9-]{1,46}[a-z0-9])?$/, "3–48 lowercase letters, digits or hyphens"),
+});
 export const inviteSchema = z.object({ email, role: z.string().min(1), project_ids: z.array(z.string()) });
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
 const projectFields = {
   name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200),
-  start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(),
+  start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), visibility: z.string().min(1),
 };
 export const projectCreateSchema = z.object({
   ...projectFields,

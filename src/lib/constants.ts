@@ -4,9 +4,33 @@ export type Option = { value: string; label: string; tone: Tone };
 const list = <T extends string>(rows: [T, string, Tone][]) => rows.map(([value, label, tone]) => ({ value, label, tone }));
 
 export const ROLES = list([
-  ["admin", "Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
+  ["owner", "Workspace Owner", "accent"], ["admin", "Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
   ["qa", "QA Engineer", "warning"], ["client", "Client", "success"],
 ]);
+
+/** Mirrors public.roles.rank; used only to decide which controls to show. */
+export const ROLE_RANK: Record<string, number> = { owner: 100, admin: 80, project_manager: 60, developer: 40, qa: 40, client: 10 };
+
+export const PROJECT_ROLES = list([
+  ["project_admin", "Project Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
+  ["qa", "QA", "warning"], ["viewer", "Client / Viewer", "success"],
+]);
+export const PROJECT_VISIBILITY = list([["restricted", "Restricted", "neutral"], ["workspace", "Workspace-wide", "info"]]);
+export const FILE_VISIBILITY = list([
+  ["workspace", "Workspace internal", "neutral"], ["project", "Project members", "neutral"], ["client", "Client visible", "info"], ["private", "Private", "warning"],
+]);
+export const TRASH_TYPES = list([
+  ["project", "Project", "accent"], ["sprint", "Sprint", "info"], ["task", "Task", "neutral"], ["bug", "Bug", "danger"], ["meeting", "Meeting", "success"],
+  ["task_comment", "Task comment", "neutral"], ["bug_comment", "Bug comment", "neutral"], ["meeting_note", "Meeting note", "neutral"],
+  ["action_item", "Action item", "neutral"], ["attachment", "File", "warning"],
+]);
+export const EXPORT_CATEGORIES: { value: string; label: string }[] = [
+  ["workspace", "Workspace details and settings"], ["members", "Members and roles"], ["projects", "Projects"], ["project_members", "Project memberships"],
+  ["sprints", "Sprints"], ["tasks", "Tasks"], ["task_comments", "Task comments"], ["task_status_history", "Task status history"],
+  ["bugs", "Bugs"], ["bug_comments", "Bug comments"], ["bug_status_history", "Bug status history"], ["meetings", "Meetings"],
+  ["meeting_participants", "Meeting participants"], ["meeting_notes", "Meeting notes"], ["action_items", "Action items"],
+  ["activity_logs", "Activity logs"], ["audit_logs", "Audit logs"], ["attachments", "Attachment metadata"],
+].map(([value, label]) => ({ value, label }));
 
 export const PROJECT_STATUSES = list([
   ["planning", "Planning", "info"], ["active", "Active", "accent"], ["on_hold", "On Hold", "warning"],

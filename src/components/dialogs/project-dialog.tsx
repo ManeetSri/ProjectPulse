@@ -1,8 +1,8 @@
 "use client";
 import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { PROJECT_STATUSES } from "@/lib/constants";
-import { canCreateProject } from "@/lib/permissions";
+import { PROJECT_STATUSES, PROJECT_VISIBILITY } from "@/lib/constants";
+import { canCreateProject, canp } from "@/lib/permissions";
 import { nullable, projectCreateSchema, projectEditSchema } from "@/lib/schemas";
 import type { Project } from "@/lib/types";
 import { Modal } from "../feedback";
@@ -23,7 +23,9 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
     { name: "client_contact", label: "Client contact", half: true },
     { name: "start_date", label: "Start date", type: "date", half: true },
     { name: "deadline", label: "Deadline", type: "date", half: true },
-    { name: "status", label: "Status", type: "select", options: PROJECT_STATUSES },
+    { name: "status", label: "Status", type: "select", half: true, options: PROJECT_STATUSES },
+    { name: "visibility", label: "Access", type: "select", half: true, options: PROJECT_VISIBILITY, disabled: !!project && !canp(ws, project.id, "project.manage_access"),
+      help: "Restricted: assigned members only. Workspace-wide: the internal team, never clients." },
     { name: "member_ids", label: "Project members (you are added automatically)", type: "checklist", hidden: !!project, options: choices(ws.members.filter((m) => m.user_id !== ws.userId)) },
     { name: "allow_parallel_sprints", label: "Allow more than one active sprint at the same time", type: "checkbox" },
   ];
@@ -31,7 +33,7 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   const initial = {
     name: project?.name ?? "", key: "", description: project?.description ?? "", client_name: project?.client_name ?? "",
     client_contact: project?.client_contact ?? "", start_date: project?.start_date ?? "", deadline: project?.deadline ?? "",
-    status: project?.status ?? "active", allow_parallel_sprints: project?.allow_parallel_sprints ?? false, member_ids: [] as string[],
+    status: project?.status ?? "active", allow_parallel_sprints: project?.allow_parallel_sprints ?? false, visibility: project?.visibility ?? "restricted", member_ids: [] as string[],
   };
 
   return (

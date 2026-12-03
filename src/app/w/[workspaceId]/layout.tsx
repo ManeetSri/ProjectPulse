@@ -11,11 +11,12 @@ export default async function WorkspaceLayout({ children, params }: { children: 
   const { workspaceId } = await params;
   const ctx = await getWorkspace(workspaceId);
   const db = await createClient();
-  // Creates any due meeting / overdue reminders for this member (de-duplicated in the database).
-  await db.rpc("sync_reminders", { p_workspace: workspaceId });
-  const { count } = await db.from("notifications").select("id", { count: "exact", head: true }).is("read_at", null);
+  // Remember this workspace, and create any due reminders (de-duplicated in the database).
+  await Promise.all([db.rpc("touch_workspace", { p_workspace: workspaceId }), db.rpc("sync_reminders", { p_workspace: workspaceId })]);
+  const { count } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId).is("read_at", null);
+  // The key discards all client state (filters, open dialogs, notification lists) when switching.
   return (
-    <WorkspaceProvider value={ctx}>
+    <WorkspaceProvider key={workspaceId} value={ctx}>
       <ThemeSync theme={ctx.profile.theme} />
       <Shell unread={count ?? 0}>{children}</Shell>
     </WorkspaceProvider>

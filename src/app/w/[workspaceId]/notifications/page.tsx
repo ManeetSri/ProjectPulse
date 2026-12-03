@@ -11,11 +11,11 @@ export default async function Notifications({ params, searchParams }: { params: 
   const { view = "all" } = await searchParams;
   await getWorkspace(workspaceId);
   const db = await createClient();
-  let query = db.from("notifications").select("*").order("created_at", { ascending: false }).limit(200);
+  let query = db.from("notifications").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200);
   if (view === "unread") query = query.is("read_at", null);
   return (
     <>
-      <PageHeader title="Notifications" description="From all your workspaces." />
+      <PageHeader title="Notifications" description="For this workspace." />
       <Tabs active={view} items={[["all", "All"], ["unread", "Unread"]].map(([key, label]) => ({ key, label, href: `/w/${workspaceId}/notifications?view=${key}` }))} />
       <NotificationList items={unwrap<Notification[]>(await query)} />
     </>

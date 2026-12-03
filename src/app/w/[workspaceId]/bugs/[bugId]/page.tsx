@@ -20,7 +20,7 @@ export default async function BugPage({ params }: { params: Promise<{ workspaceI
   const none = Promise.resolve({ data: null, error: null });
   const [comments, attachments, history, activity, task, original] = await Promise.all([
     db.from("bug_comments").select("*").eq("bug_id", bugId).order("created_at"),
-    db.from("bug_attachments").select("*").eq("bug_id", bugId).order("created_at"),
+    db.from("attachments").select("*").eq("entity_type", "bug").eq("entity_id", bugId).eq("status", "ready").order("created_at"),
     db.from("bug_status_history").select("*").eq("bug_id", bugId).order("created_at"),
     db.from("activity_logs").select("*").eq("entity_id", bugId).order("created_at", { ascending: false }).limit(30),
     bug.related_task_id ? db.from("tasks").select("id, key, title").eq("id", bug.related_task_id).maybeSingle() : none,

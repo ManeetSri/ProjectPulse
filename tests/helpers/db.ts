@@ -26,7 +26,7 @@ grant usage on schema auth to anon, authenticated, service_role;
 create schema storage;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (
-  id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets, name text, owner_id text,
+  id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets, name text, owner_id text, metadata jsonb,
   unique (bucket_id, name));
 alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated, service_role;
@@ -35,16 +35,21 @@ grant select, insert, update, delete on storage.objects to anon, authenticated, 
 
 export const MIGRATIONS_DIR = join(import.meta.dirname, "../../supabase/migrations");
 
-export async function createDb() {
-  const db = new PGlite();
-  await db.exec(SUPABASE_SHIM);
-  for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql")).sort()) {
+/** Applies migrations whose file name sorts within [from, before). */
+export async function migrate(db: PGlite, from = "", before = "~") {
+  for (const file of readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith(".sql") && f >= from && f < before).sort()) {
     try {
       await db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
     } catch (e) {
       throw new Error(`Migration ${file} failed: ${(e as Error).message}`);
     }
   }
+}
+
+export async function createDb(before?: string) {
+  const db = new PGlite();
+  await db.exec(SUPABASE_SHIM);
+  await migrate(db, "", before);
   return db;
 }
 

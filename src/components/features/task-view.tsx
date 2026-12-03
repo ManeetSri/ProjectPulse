@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import { todayIn, fmtDate, fmtDateTime } from "@/lib/format";
-import { canEdit, canManageProject, editableTaskFields } from "@/lib/permissions";
+import { canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
 import type { Activity, Attachment, Comment, StatusEvent, Task } from "@/lib/types";
 import { NewBugButton } from "../dialogs/bug-dialog";
 import { TaskDialog } from "../dialogs/task-dialog";
-import { useFeedback } from "../feedback";
 import { Badge, Button, Card, PageHeader, Person, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
+import { useTrash } from "../use-trash";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
-import { ActivityList, Attachments, Comments, StatusTimeline } from "./discussion";
+import { ActivityList, Comments, StatusTimeline } from "./discussion";
+import { Files } from "./files";
 import { isOverdue } from "./tasks";
 
 export function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -30,7 +31,7 @@ export function TaskView({ task, sprint, comments, attachments, history, activit
 }) {
   const { ws, nameOf, flow } = useLookups();
   const { run, busy } = useRun();
-  const { confirm } = useFeedback();
+  const { trash, busy: trashing } = useTrash();
   const router = useRouter();
   const f = flow(task.project_id);
   const fields = editableTaskFields(ws, task);
@@ -47,14 +48,9 @@ export function TaskView({ task, sprint, comments, attachments, history, activit
         actions={<>
           <NewBugButton projectId={task.project_id} taskId={task.id} label="Report bug" variant="secondary" />
           {fields.size > 0 && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <TaskDialog task={task} onClose={close} />} />}
-          {canManageProject(ws, task.project_id) && (
-            <Button variant="danger" disabled={busy} onClick={async () => {
-              if (!(await confirm({ title: `Delete ${task.key}?`, body: "Its comments, files and history are removed. This cannot be undone.", confirmLabel: "Delete task", danger: true }))) return;
-              const ok = await run(async (db) => {
-                if (attachments.length) await db.storage.from("attachments").remove(attachments.map((a) => a.storage_path));
-                await mustAffect(db.from("tasks").delete().eq("id", task.id).select("id"));
-              }, "Task deleted");
-              if (ok) router.push(`${base}/projects/${task.project_id}`);
+          {isWritable(ws) && canp(ws, task.project_id, "task.delete") && (
+            <Button variant="danger" disabled={busy || trashing} onClick={async () => {
+              if (await trash("task", task.id, task.key)) router.push(`${base}/projects/${task.project_id}`);
             }}><Trash2 size={14} />Delete</Button>
           )}
         </>} />
@@ -68,7 +64,7 @@ export function TaskView({ task, sprint, comments, attachments, history, activit
               </ul>
             </Card>
           )}
-          <Attachments target={target} attachments={attachments} />
+          <Files place={{ type: "task", id: task.id, projectId: task.project_id }} files={attachments} />
           <Comments target={target} comments={comments} mentionable={team} />
           <Card title="Activity"><ActivityList items={activity} /></Card>
         </div>

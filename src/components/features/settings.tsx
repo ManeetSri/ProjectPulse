@@ -1,16 +1,19 @@
 "use client";
-import { Check, Minus } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BUG_STATUSES, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
-import { isAdmin, isWritable } from "@/lib/permissions";
+import { useEffect, useRef, useState } from "react";
+import { BUG_STATUSES, NOTIFICATION_TYPES, optionOf, ROLE_RANK, ROLES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
+import { fmtDate } from "@/lib/format";
+import { can, isWritable } from "@/lib/permissions";
 import { enablePush, disablePush, pushConfigured, pushState } from "@/lib/push";
 import { passwordSchema, profileSchema, workspaceSchema, nullable } from "@/lib/schemas";
 import { applyTheme, type Theme } from "@/lib/theme";
-import type { WorkspaceSettings } from "@/lib/types";
+import type { Attachment, WorkspaceSettings } from "@/lib/types";
+import { putObject } from "@/lib/upload";
 import { useFeedback } from "../feedback";
 import { Form } from "../form";
-import { Button, Card, Notice } from "../ui";
+import { Badge, Button, Card, Notice } from "../ui";
+import { WorkspaceLogo } from "../workspace-logo";
+import { Files } from "./files";
 import { friendlyError, must, mustAffect, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
 import { timeZones } from "../dialogs/meeting-dialog";
@@ -128,70 +131,128 @@ function useWorkspaceSettings() {
   const { run, busy } = useRun();
   const save = (settings: WorkspaceSettings, message: string) =>
     run((db) => mustAffect(db.from("workspaces").update({ settings }).eq("id", ws.workspace.id).select("id")), message);
-  return { ws, save, busy, run, locked: !isAdmin(ws) || !isWritable(ws) };
+  return { ws, save, busy, run, locked: !can(ws, "workspace.update") || !isWritable(ws) };
 }
 
-export function WorkspaceProfile() {
-  const { ws, run } = useWorkspaceSettings();
+export function WorkspaceProfile({ files }: { files: Attachment[] }) {
+  const { ws, run, busy } = useWorkspaceSettings();
+  const { toast } = useFeedback();
   const w = ws.workspace;
+  const editable = can(ws, "workspace.update") && isWritable(ws);
+  const picker = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const setLogo = (path: string, message: string) => run((db) => mustAffect(db.from("workspaces").update({ logo_path: path }).eq("id", w.id).select("id")), message);
+  const uploadLogo = async (file: File | undefined) => {
+    if (!file) return;
+    const extension = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[file.type];
+    if (!extension || file.size > 2 * 1024 * 1024) return toast("Choose a PNG, JPG, WebP or GIF image up to 2 MB", "error");
+    setUploading(true);
+    try {
+      const path = `${w.id}/logo/${crypto.randomUUID()}.${extension}`;
+      await putObject("workspace-assets", path, file, file.type);
+      await setLogo(path, "Logo updated");
+    } catch (e) {
+      toast(friendlyError(e), "error");
+    } finally {
+      setUploading(false);
+      if (picker.current) picker.current.value = "";
+    }
+  };
   return (
-    <div className="max-w-xl space-y-4">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Card title="Workspace profile">
-        <Form schema={workspaceSchema} defaults={{ name: w.name, description: w.description }}
-          fields={[{ name: "name", label: "Name", disabled: !isWritable(ws) }, { name: "description", label: "Description", type: "textarea", disabled: !isWritable(ws) }]}
-          onSubmit={(v) => run((db) => mustAffect(db.from("workspaces").update(v).eq("id", w.id).select("id")), "Workspace saved")} />
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <WorkspaceLogo workspace={w} size={56} />
+          {editable && (
+            <>
+              <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => void uploadLogo(e.target.files?.[0])} />
+              <Button small disabled={busy || uploading} onClick={() => picker.current?.click()}>{uploading ? "Uploading…" : w.logo_path ? "Replace logo" : "Upload logo"}</Button>
+              {w.logo_path && <Button small variant="ghost" disabled={busy} onClick={() => void setLogo("", "Logo removed")}>Remove</Button>}
+            </>
+          )}
+        </div>
+        <Form schema={workspaceSchema} defaults={{ name: w.name, slug: w.slug, description: w.description }}
+          fields={[
+            { name: "name", label: "Name", disabled: !editable },
+            { name: "slug", label: "Workspace address (slug)", disabled: !editable, help: "Unique across ProjectPulse." },
+            { name: "description", label: "Description", type: "textarea", disabled: !editable },
+          ]}
+          onSubmit={(v) => run((db) => mustAffect(db.from("workspaces").update({ ...v, slug: v.slug || w.slug }).eq("id", w.id).select("id")), "Workspace saved")} />
+        <p className="mt-3 text-xs break-all text-muted">ID {w.id} · created {fmtDate(w.created_at)} · {w.status === "archived" ? "Archived" : "Active"}</p>
       </Card>
-      <Card title={w.archived_at ? "Restore or delete" : "Archive"}>
-        <p className="mb-3 text-sm text-muted">{w.archived_at ? "Restore to make changes again. Only the owner can delete an archived workspace." : "Archiving makes the workspace read-only. It can be restored."}</p>
-        <WorkspaceActions workspace={{ id: w.id, name: w.name, archived: !!w.archived_at }} isAdmin={isAdmin(ws)} isOwner={w.owner_id === ws.userId} />
-      </Card>
+      <div className="space-y-4">
+        <Files title="Workspace documents" place={{ type: "workspace", id: w.id, projectId: null }} files={files} />
+        <Card title={w.archived_at ? "Restore or delete" : "Archive"}>
+          <p className="mb-3 text-sm text-muted">{w.archived_at ? "Restore to make changes again. An owner can move an archived workspace to trash." : "Archiving makes the workspace read-only. Only roles with archive access can still open it."}</p>
+          <WorkspaceActions workspace={{ id: w.id, name: w.name, archived: !!w.archived_at }} canArchive={can(ws, "workspace.archive")} canDelete={can(ws, "workspace.delete")} />
+        </Card>
+      </div>
     </div>
   );
 }
 
-const MATRIX: [string, boolean[]][] = [
-  // admin, project manager, developer, QA, client
-  ["Manage members, roles and workspace settings", [true, false, false, false, false]],
-  ["Access every project and workspace-wide activity", [true, false, false, false, false]],
-  ["Edit assigned projects, members and sprints", [true, true, false, false, false]],
-  ["Assign tasks and change any field", [true, true, false, false, false]],
-  ["Update progress on assigned tasks", [true, true, true, true, false]],
-  ["Move tasks through review and QA testing", [true, true, false, true, false]],
-  ["Triage, assign, reject and verify bugs", [true, true, false, true, false]],
-  ["Fix bugs assigned to them", [true, true, true, true, false]],
-  ["Schedule meetings", [true, true, false, false, false]],
-  ["See internal notes, comments and team analytics", [true, true, true, true, false]],
-  ["View shared progress and report bugs", [true, true, true, true, true]],
-];
+export type PermissionData = {
+  permissions: { key: string; category: string; description: string; min_rank: number; sort: number }[];
+  defaults: { role: string; permission: string }[];
+  overrides: { role: string; permission: string; allowed: boolean }[];
+  projectRoles: { key: string; label: string; description: string }[];
+};
 
-const TOGGLES = [
-  ["developers_can_create_tasks", "Developers can create tasks", true],
-  ["qa_can_create_tasks", "QA engineers can create tasks", true],
-  ["pm_can_create_projects", "Project managers can create projects", false],
-  ["clients_can_report_bugs", "Clients can submit bugs and feedback", true],
-] as const;
-
-export function RoleSettings() {
-  const { ws, save, busy, locked } = useWorkspaceSettings();
-  const permissions = ws.workspace.settings.permissions ?? {};
+export function RoleSettings({ data }: { data: PermissionData }) {
+  const { ws, run, busy } = useWorkspaceSettings();
+  const { confirm } = useFeedback();
+  const manage = can(ws, "workspace.manage_roles") && isWritable(ws);
+  const columns = ROLES.map((r) => r.value);
+  const categories = [...new Set(data.permissions.map((p) => p.category))];
+  const base = (role: string, permission: string) => role === "owner" || data.defaults.some((d) => d.role === role && d.permission === permission);
+  const override = (role: string, permission: string) => data.overrides.find((o) => o.role === role && o.permission === permission);
+  const set = (role: string, permission: string, allowed: boolean | null, message: string) =>
+    run((db) => must(db.rpc("set_role_permission", { p_workspace: ws.workspace.id, p_role: role, p_permission: permission, p_allowed: allowed })), message);
   return (
     <div className="space-y-4">
-      <Card title="Workspace permissions">
-        <div className="space-y-2">
-          {TOGGLES.map(([key, label, fallback]) => (
-            <label key={key} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className={check} disabled={busy || locked} checked={permissions[key] ?? fallback}
-                onChange={(e) => void save({ ...ws.workspace.settings, permissions: { ...permissions, [key]: e.target.checked } }, "Permission saved")} />{label}
-            </label>
-          ))}
+      <Card title="Role permissions" flush actions={data.overrides.length > 0 && <Badge tone="warning">{data.overrides.length} customised</Badge>}>
+        <p className="border-b border-line px-4 py-2.5 text-sm text-muted">
+          {manage ? "Tick or untick to customise roles ranked below yours. Outlined boxes differ from the default. " : "Only people who manage roles can change these. "}
+          Changes are enforced by the database and recorded in the audit log.
+        </p>
+        <div className="overflow-x-auto">
+          <table className="table">
+            <thead><tr><th>Permission</th>{ROLES.map((r) => <th key={r.value} className="!text-center">{r.label.replace("Workspace ", "")}</th>)}</tr></thead>
+            {categories.map((category) => (
+              <tbody key={category}>
+                <tr><td colSpan={columns.length + 1} className="!bg-surface-2 text-xs font-semibold uppercase tracking-wide text-muted">{category}</td></tr>
+                {data.permissions.filter((p) => p.category === category).map((p) => (
+                  <tr key={p.key}>
+                    <td className="min-w-64">{p.description}<span className="block font-mono text-[11px] text-muted">{p.key}</span></td>
+                    {columns.map((role) => {
+                      const o = override(role, p.key);
+                      const on = role === "owner" || (o ? o.allowed : base(role, p.key));
+                      const possible = role === "owner" || ROLE_RANK[role] >= p.min_rank;
+                      const editable = manage && role !== "owner" && ROLE_RANK[role] < ROLE_RANK[ws.role] && possible && (on || can(ws, p.key));
+                      return (
+                        <td key={role} className="text-center">
+                          {!possible ? <span className="text-muted" title="This role can never hold this permission">—</span> : (
+                            <input type="checkbox" aria-label={`${optionOf(ROLES, role).label}: ${p.description}`} checked={on} disabled={!editable || busy}
+                              className={`size-4 accent-[var(--accent)] ${o ? "outline-2 outline-offset-2 outline-warning" : ""}`}
+                              onChange={async (e) => {
+                                const next = e.target.checked;
+                                if (!(await confirm({ title: `${next ? "Grant" : "Revoke"} for ${optionOf(ROLES, role).label}?`, body: `${p.description}. Applies to everyone with that role in this workspace.`, confirmLabel: next ? "Grant" : "Revoke" }))) return;
+                                await set(role, p.key, next === base(role, p.key) ? null : next, "Permission updated");
+                              }} />
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+          </table>
         </div>
-        <p className="mt-3 text-xs text-muted">Enforced by database policies. Only admins can change them.</p>
       </Card>
-      <Card title="What each role can do" flush>
-        <div className="overflow-x-auto"><table className="table">
-          <thead><tr><th>Capability</th><th>Admin</th><th>PM</th><th>Developer</th><th>QA</th><th>Client</th></tr></thead>
-          <tbody>{MATRIX.map(([label, cells]) => <tr key={label}><td className="min-w-60">{label}</td>{cells.map((on, i) => <td key={i}>{on ? <Check size={16} className="text-success" aria-label="Yes" /> : <Minus size={16} className="text-muted" aria-label="No" />}</td>)}</tr>)}</tbody>
-        </table></div>
+      <Card title="Project roles">
+        <dl className="space-y-1.5 text-sm">{data.projectRoles.map((r) => <div key={r.key} className="flex flex-wrap gap-2"><dt className="w-36 font-medium">{r.label}</dt><dd className="text-muted">{r.description}</dd></div>)}</dl>
+        <p className="mt-3 text-xs text-muted">Project roles are assigned on each project&apos;s Members tab.</p>
       </Card>
     </div>
   );

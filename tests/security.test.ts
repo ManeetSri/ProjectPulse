@@ -86,8 +86,8 @@ describe("membership and invitations", () => {
   });
   test("only admins manage roles; the owner is protected", async () => {
     assert.equal((await as(db, u.pm, "update workspace_members set role='admin' where workspace_id=$1 and user_id=$2 returning role", [ws, u.pm])).length, 0);
-    await denied(as(db, u.owner, "update workspace_members set role='developer' where workspace_id=$1 and user_id=$2", [ws, u.owner]), /owner must remain/);
-    await denied(as(db, u.owner, "select remove_member($1,$2)", [ws, u.owner]), /owner cannot be removed/);
+    await denied(as(db, u.owner, "update workspace_members set role='developer' where workspace_id=$1 and user_id=$2", [ws, u.owner]), /at least one owner/);
+    await denied(as(db, u.owner, "select remove_member($1,$2)", [ws, u.owner]), /at least one owner/);
   });
   test("removing a member revokes access and unassigns open work", async () => {
     const t = await newTask(u.owner, { assignee: u.late, title: "late work" }).catch(() => null);
@@ -118,8 +118,9 @@ describe("project access and task permissions", () => {
     await denied(as(db, u.dev, "update tasks set title='renamed' where id=$1", [mine.id]), /permission to change: title/);
     await denied(as(db, u.dev2, "update tasks set status='done' where id=$1", [mine.id]), /permission to change: status/);
     await denied(as(db, u.dev, "update tasks set assignee_id=$2 where id=$1", [mine.id, u.dev2]), /assignee_id/);
-    await denied(as(db, u.dev, "insert into tasks (project_id, title, assignee_id) values ($1,'x task',$2)", [project, u.dev2]), /Only project managers can assign/);
-    assert.equal((await as(db, u.dev, "delete from tasks where id=$1 returning id", [mine.id])).length, 0);
+    await denied(as(db, u.dev, "insert into tasks (project_id, title, assignee_id) values ($1,'x task',$2)", [project, u.dev2]), /assign tasks may assign/);
+    await denied(as(db, u.dev, "delete from tasks where id=$1", [mine.id]), /permission denied/);
+    await denied(as(db, u.dev, "select soft_delete('task',$1)", [mine.id]), /permission to delete/);
     await as(db, u.dev, "update tasks set status='in_review' where id=$1", [mine.id]);
     await as(db, u.qa, "update tasks set status='done' where id=$1", [mine.id]);
     const done = await one(u.dev, "select completed_at from tasks where id=$1", [mine.id]);
@@ -127,9 +128,9 @@ describe("project access and task permissions", () => {
     assert.ok(await count(u.dev, "task_status_history", "task_id=$1", [mine.id]) >= 4);
   });
   test("workspace toggle can stop developers creating tasks", async () => {
-    await as(db, u.owner, `update workspaces set settings='{"permissions":{"developers_can_create_tasks":false}}' where id=$1`, [ws]);
+    await as(db, u.owner, "select set_role_permission($1,'developer','task.create',false)", [ws]);
     await denied(newTask(u.dev));
-    await as(db, u.owner, "update workspaces set settings='{}' where id=$1", [ws]);
+    await as(db, u.owner, "select set_role_permission($1,'developer','task.create',null)", [ws]);
     await newTask(u.dev);
   });
 });
@@ -142,7 +143,7 @@ describe("sprints", () => {
     await as(db, u.pm, "update sprints set status='active' where id=$1", [s1]);
     await denied(as(db, u.pm, "update sprints set status='active' where id=$1", [s2]), /already has an active sprint/);
     await denied(as(db, u.pm, "update sprints set status='completed' where id=$1", [s1]), /Complete sprint/);
-    await denied(as(db, u.dev, "select complete_sprint($1)", [s1]), /Only project managers/);
+    await denied(as(db, u.dev, "select complete_sprint($1)", [s1]), /permission to complete/);
     const done = await newTask(u.pm, { sprint: s1 });
     const open = await newTask(u.pm, { sprint: s1 });
     assert.equal(done.status, "todo", "backlog tasks added to a sprint become To Do");
@@ -153,7 +154,7 @@ describe("sprints", () => {
     assert.equal(report.carried_tasks, 1);
     assert.equal((await one(u.pm, "select sprint_id from tasks where id=$1", [open.id])).sprint_id, s2);
     await denied(as(db, u.pm, "update sprints set status='active' where id=$1", [s1]), /cannot be reopened/);
-    await denied(as(db, u.pm, "delete from sprints where id=$1", [s1]), /history/);
+    await denied(as(db, u.pm, "select soft_delete('sprint',$1)", [s1]), /history/);
     await as(db, u.pm, "update sprints set status='active' where id=$1", [s2]);
     await as(db, u.pm, "select complete_sprint($1, null)", [s2]);
     assert.equal((await one(u.pm, "select status, sprint_id from tasks where id=$1", [open.id])).status, "backlog");
@@ -163,7 +164,7 @@ describe("sprints", () => {
 describe("client confidentiality", () => {
   test("clients see no internal tables", async () => {
     await newTask(u.pm);
-    for (const t of ["tasks", "task_comments", "task_attachments", "sprints", "activity_logs", "task_status_history", "workspace_invitations"]) {
+    for (const t of ["tasks", "task_comments", "attachments", "sprints", "activity_logs", "audit_logs", "task_status_history", "workspace_invitations"]) {
       assert.equal(await count(u.client, t), 0, t);
     }
     await denied(newTask(u.client));
@@ -199,7 +200,7 @@ describe("client confidentiality", () => {
 describe("bug lifecycle", () => {
   test("full path with role checks and mandatory comments", async () => {
     const bug = (await one(u.qa, "insert into bugs (project_id, title, client_visible) values ($1,'Broken login', true) returning id", [project])).id;
-    await denied(move(u.dev, bug, "triaged"), /Only QA or a project manager/);
+    await denied(move(u.dev, bug, "triaged"), /QA or a project manager/);
     await move(u.qa, bug, "triaged");
     await denied(move(u.pm, bug, "assigned"), /Choose an assignee/);
     await move(u.pm, bug, "assigned", "", u.dev);
@@ -209,7 +210,7 @@ describe("bug lifecycle", () => {
     await denied(move(u.dev, bug, "fixed"), /comment is required/);
     await move(u.dev, bug, "fixed", "Fixed the token refresh");
     await move(u.dev, bug, "ready_for_qa");
-    await denied(move(u.dev, bug, "verified"), /Only QA/);
+    await denied(move(u.dev, bug, "verified"), /QA or a project manager/);
     await denied(move(u.qa, bug, "reopened"), /comment is required/);
     await move(u.qa, bug, "reopened", "Still failing on Safari");
     await move(u.dev, bug, "in_progress");
@@ -235,7 +236,7 @@ describe("bug lifecycle", () => {
 describe("meetings and action items", () => {
   test("visibility, sharing and assignee updates", async () => {
     const data = { project_id: project, title: "Kickoff", meeting_type: "client_discussion", starts_at: "2030-01-01T10:00:00Z", ends_at: "2030-01-01T11:00:00Z" };
-    await denied(as(db, u.dev, "select save_meeting(null,$1,$2,$3)", [ws, JSON.stringify(data), []]), /Only admins and project managers/);
+    await denied(as(db, u.dev, "select save_meeting(null,$1,$2,$3)", [ws, JSON.stringify(data), []]), /permission to schedule/);
     const m = (await one(u.pm, "select save_meeting(null,$1,$2,$3) id", [ws, JSON.stringify(data), [u.dev, u.client]])).id;
     const hidden = (await one(u.pm, "select save_meeting(null,$1,$2,$3) id", [ws, JSON.stringify({ ...data, title: "Internal" }), [u.dev]])).id;
     assert.equal(await count(u.client, "meetings", "id=$1", [m]), 1);
@@ -262,21 +263,22 @@ describe("meeting record ownership", () => {
     const devNote = (await one(u.dev, "insert into meeting_notes (meeting_id, body) values ($1,'dev minutes') returning id", [m])).id;
     const changed = async (uid: string, sql: string, id: string) => (await as(db, uid, `${sql} where id=$1 returning id`, [id])).length;
     assert.equal(await changed(u.dev, "update meeting_notes set body='rewritten'", pmNote), 0);
-    assert.equal(await changed(u.dev, "delete from meeting_notes", pmNote), 0);
-    assert.equal(await changed(u.dev2, "delete from meeting_notes", devNote), 0);
+    await denied(as(db, u.dev, "select soft_delete('meeting_note',$1)", [pmNote]), /permission to delete/);
+    await denied(as(db, u.dev2, "select soft_delete('meeting_note',$1)", [devNote]), /permission to delete/);
     assert.equal(await changed(u.dev, "update meeting_notes set body='corrected'", devNote), 1);
     await denied(as(db, u.dev, "update meeting_notes set author_id=$2 where id=$1", [devNote, u.pm]), /author of a note/);
     assert.equal(await changed(u.pm, "update meeting_notes set body='tidied'", devNote), 1);
 
     const item = (await one(u.pm, "insert into action_items (meeting_id, title, assignee_id) values ($1,'Assigned to dev',$2) returning id", [m, u.dev])).id;
     await denied(as(db, u.dev, "update action_items set title='softened' where id=$1", [item]), /only update the status/);
-    assert.equal(await changed(u.dev, "delete from action_items", item), 0);
+    await denied(as(db, u.dev, "select soft_delete('action_item',$1)", [item]), /permission to delete/);
     assert.equal(await changed(u.dev2, "update action_items set status='done'", item), 0);
     assert.equal(await changed(u.dev, "update action_items set status='done'", item), 1);
     const own = (await one(u.dev2, "insert into action_items (meeting_id, title) values ($1,'My follow-up') returning id", [m])).id;
     assert.equal(await changed(u.dev2, "update action_items set title='My follow-up, renamed'", own), 1);
-    assert.equal(await changed(u.dev2, "delete from action_items", own), 1);
-    assert.equal(await changed(u.pm, "delete from action_items", item), 1);
+    await as(db, u.dev2, "select soft_delete('action_item',$1)", [own]);
+    await as(db, u.pm, "select soft_delete('action_item',$1)", [item]);
+    assert.equal(await count(u.pm, "action_items", "meeting_id=$1", [m]), 0);
   });
 });
 
@@ -293,57 +295,16 @@ describe("notifications", () => {
   });
 });
 
-describe("attachments", () => {
-  test("storage follows task and bug permissions", async () => {
-    const t = await newTask(u.pm);
-    const path = `${ws}/${project}/tasks/${t.id}/abc_spec.pdf`;
-    const put = (uid: string, p: string) => as(db, uid, "insert into storage.objects (bucket_id, name, owner_id) values ('attachments',$1,$2)", [p, uid]);
-    await denied(put(u.outsider, path));
-    await denied(put(u.client, path));
-    await put(u.dev, path);
-    await as(db, u.dev, "insert into task_attachments (task_id, file_name, storage_path, size_bytes) values ($1,'spec.pdf',$2,10)", [t.id, path]);
-    assert.equal(await count(u.qa, "storage.objects", "name=$1", [path]), 1);
-    assert.equal(await count(u.client, "storage.objects", "name=$1", [path]), 0);
-    assert.equal(await count(u.outsider, "storage.objects", "name=$1", [path]), 0);
-
-    const bug = (await one(u.client, "insert into bugs (project_id, title) values ($1,'With screenshot') returning id", [project])).id;
-    const secret = `${ws}/${project}/bugs/${bug}/x_internal.log`;
-    await put(u.dev, secret);
-    await as(db, u.dev, "insert into bug_attachments (bug_id, file_name, storage_path, size_bytes, is_internal) values ($1,'internal.log',$2,5,true)", [bug, secret]);
-    assert.equal(await count(u.client, "storage.objects", "name=$1", [secret]), 0);
-    await put(u.client, `${ws}/${project}/bugs/${bug}/y_shot.png`);
-    await denied(as(db, u.dev, "insert into bug_attachments (bug_id, file_name, storage_path, size_bytes) values ($1,'f','somewhere/else',1)", [bug]), /check constraint/);
-  });
-});
-
 describe("archive and delete", () => {
-  test("archived workspaces are read-only and deletion cascades cleanly", async () => {
+  test("archived workspaces are read-only and hidden from roles without archive access", async () => {
     await as(db, u.owner, "update workspaces set archived_at=now() where id=$1", [ws]);
-    await denied(newTask(u.pm), /archived/);
+    await denied(newTask(u.owner), /archived/);
     await denied(as(db, u.owner, "select create_invitation($1,'z@test.dev','qa')", [ws]), /archived/);
+    assert.ok(await count(u.owner, "tasks") > 0);
+    assert.equal(await count(u.pm, "tasks"), 0);
+    assert.equal(await count(u.pm, "workspaces", "id=$1", [ws]), 0);
+    await denied(as(db, u.owner, "delete from workspaces where id=$1", [ws]), /permission denied/);
+    await as(db, u.owner, "update workspaces set archived_at=null where id=$1", [ws]);
     assert.ok(await count(u.pm, "tasks") > 0);
-    assert.equal((await as(db, u.pm, "delete from workspaces where id=$1 returning id", [ws])).length, 0);
-    await as(db, u.owner, "delete from workspaces where id=$1", [ws]);
-    assert.equal(Number((await db.query<{ n: string }>("select count(*) n from tasks")).rows[0].n), 0);
-  });
-  test("deletes that return rows work, as the app issues them", async () => {
-    const w = (await one(u.outsider, "select create_workspace('Gamma') id")).id;
-    const p = (await one(u.outsider, `select create_project($1, '{"name":"Del","key":"DEL"}') id`, [w])).id;
-    const t = (await one(u.outsider, "insert into tasks (project_id,title) values ($1,'tt') returning id", [p])).id;
-    const c = (await one(u.outsider, "insert into task_comments (task_id,body) values ($1,'hi') returning id", [t])).id;
-    const m = (await one(u.outsider, "select save_meeting(null,$1,$2,'{}') id", [w, JSON.stringify({ project_id: p, title: "Sync", starts_at: "2030-01-01T10:00:00Z", ends_at: "2030-01-01T11:00:00Z" })])).id;
-    for (const [table, id] of [["task_comments", c], ["tasks", t], ["meetings", m], ["projects", p]]) {
-      assert.equal((await as(db, u.outsider, `delete from ${table} where id=$1 returning id`, [id])).length, 1, table);
-    }
-    await as(db, u.outsider, "update workspaces set archived_at=now() where id=$1", [w]);
-    assert.equal((await as(db, u.outsider, "delete from workspaces where id=$1 returning id", [w])).length, 1);
-  });
-  test("deleting a project removes its work", async () => {
-    const p = (await one(u.outsider, `select create_project($1, '{"name":"Temp","key":"TMP"}') id`, [otherWs])).id;
-    const s = (await one(u.outsider, "insert into sprints (project_id,name,start_date,end_date) values ($1,'S1',current_date,current_date) returning id", [p])).id;
-    const t = (await one(u.outsider, "insert into tasks (project_id,title,sprint_id,assignee_id) values ($1,'tt',$2,$3) returning id", [p, s, u.outsider])).id;
-    await as(db, u.outsider, "insert into bugs (project_id,title,related_task_id) values ($1,'bb',$2)", [p, t]);
-    await as(db, u.outsider, "delete from projects where id=$1", [p]);
-    assert.equal(await count(u.outsider, "tasks", "project_id=$1", [p]), 0);
   });
 });

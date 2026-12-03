@@ -10,7 +10,7 @@ import { BUG_DONE, ROLES, optionOf } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { fmtDate, fmtDateTime, percent, todayIn } from "@/lib/format";
 import { workload } from "@/lib/metrics";
-import { isClient } from "@/lib/permissions";
+import { can, isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity, Bug, Meeting, ProgressRow, StatusEvent, Task } from "@/lib/types";
 
@@ -24,7 +24,7 @@ export default async function Overview({ params }: { params: Promise<{ workspace
   const zone = ctx.profile.timezone;
   const today = todayIn(zone);
   const client = isClient(ctx);
-  const personal = ctx.role === "developer" || ctx.role === "qa";
+  const personal = !client && !can(ctx, "reports.team");
 
   const [progressRes, bugs, meetingsRes] = await Promise.all([
     db.rpc("project_progress", { p_workspace: workspaceId }),

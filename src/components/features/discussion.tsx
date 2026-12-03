@@ -1,13 +1,12 @@
 "use client";
-import { Paperclip, Trash2, Upload, X } from "lucide-react";
-import { useRef, useState } from "react";
-import { ATTACHMENT_MAX_BYTES } from "@/lib/constants";
-import { fmtBytes, fmtDateTime, timeAgo } from "@/lib/format";
+import { Trash2 } from "lucide-react";
+import { useState } from "react";
+import { fmtDateTime, timeAgo } from "@/lib/format";
 import { canManageProject, isClient, isWritable } from "@/lib/permissions";
-import type { Activity, Attachment, Comment, StatusEvent } from "@/lib/types";
-import { useFeedback } from "../feedback";
+import type { Activity, Comment, StatusEvent } from "@/lib/types";
 import { Avatar, Badge, Button, Card, Empty } from "../ui";
-import { must, mustAffect, useRun } from "../use-run";
+import { must, useRun } from "../use-run";
+import { useTrash } from "../use-trash";
 import { useLookups, useWorkspace } from "../workspace-context";
 
 type Kind = "task" | "bug";
@@ -16,7 +15,7 @@ type Target = { kind: Kind; entityId: string; projectId: string };
 export function Comments({ target, comments, mentionable }: { target: Target; comments: Comment[]; mentionable: { user_id: string; name: string }[] }) {
   const { ws, nameOf } = useLookups();
   const { run, busy } = useRun();
-  const { confirm } = useFeedback();
+  const { trash } = useTrash();
   const [body, setBody] = useState("");
   const [mentions, setMentions] = useState<string[]>([]);
   const client = isClient(ws);
@@ -48,10 +47,8 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
                   {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
                   {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
                   {isWritable(ws) && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
-                    <button type="button" className="ml-auto text-muted hover:text-danger" aria-label="Delete comment" onClick={async () => {
-                      if (await confirm({ title: "Delete this comment?", confirmLabel: "Delete", danger: true }))
-                        await run((db) => mustAffect(db.from(table).delete().eq("id", c.id).select("id")), "Comment deleted");
-                    }}><Trash2 size={14} /></button>
+                    <button type="button" className="ml-auto text-muted hover:text-danger" aria-label="Delete comment"
+                      onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={14} /></button>
                   )}
                 </div>
                 <p className="mt-0.5 text-sm break-words whitespace-pre-wrap">{c.body}</p>
@@ -85,80 +82,6 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
             <Button variant="primary" small className="ml-auto" disabled={busy || !body.trim()} onClick={() => void submit()}>Comment</Button>
           </div>
         </div>
-      )}
-    </Card>
-  );
-}
-
-const MIME_BY_EXTENSION: Record<string, string> = { log: "text/plain", txt: "text/plain", md: "text/markdown", csv: "text/csv", json: "application/json", zip: "application/zip" };
-
-export function Attachments({ target, attachments }: { target: Target; attachments: Attachment[] }) {
-  const { ws, nameOf } = useLookups();
-  const { run, busy } = useRun();
-  const { confirm, toast } = useFeedback();
-  const input = useRef<HTMLInputElement>(null);
-  const client = isClient(ws);
-  const [internal, setInternal] = useState(false);
-  const table = `${target.kind}_attachments`;
-
-  const upload = async (files: File[]) => {
-    for (const file of files) {
-      if (file.size > ATTACHMENT_MAX_BYTES) { toast(`${file.name} is larger than 10 MB`, "error"); continue; }
-      const safe = file.name.replace(/[^\w.\-]+/g, "_").slice(-120);
-      const path = `${ws.workspace.id}/${target.projectId}/${target.kind}s/${target.entityId}/${crypto.randomUUID()}_${safe}`;
-      const type = MIME_BY_EXTENSION[safe.split(".").pop()?.toLowerCase() ?? ""] ?? (file.type || "application/octet-stream");
-      await run(async (db) => {
-        const bucket = db.storage.from("attachments");
-        // Storage reads the type from the file itself and ignores the contentType option, so re-label it.
-        const { error } = await bucket.upload(path, new File([file], safe, { type }), { contentType: type });
-        if (error) throw new Error(/mime type/i.test(error.message) ? `${file.name}: this file type is not allowed` : error.message);
-        const row: Record<string, unknown> = { [`${target.kind}_id`]: target.entityId, file_name: file.name.slice(-200), storage_path: path, mime_type: type, size_bytes: file.size };
-        if (target.kind === "bug") row.is_internal = client ? false : internal;
-        try {
-          await must(db.from(table).insert(row).select("id"));
-        } catch (e) {
-          await bucket.remove([path]);
-          throw e;
-        }
-      }, `Uploaded ${file.name}`);
-    }
-    if (input.current) input.current.value = "";
-  };
-
-  return (
-    <Card title={`Attachments (${attachments.length})`} actions={isWritable(ws) && (
-      <div className="flex items-center gap-3">
-        {target.kind === "bug" && !client && (
-          <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="size-4 accent-[var(--accent)]" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal</label>
-        )}
-        <input ref={input} type="file" multiple hidden onChange={(e) => void upload([...(e.target.files ?? [])])} />
-        <Button small disabled={busy} onClick={() => input.current?.click()}><Upload size={13} />{busy ? "Working…" : "Upload"}</Button>
-      </div>
-    )}>
-      {attachments.length === 0 ? <p className="text-sm text-muted">No files. Up to 10 MB each: images, video, PDF, Office, text and zip.</p> : (
-        <ul className="divide-y divide-line">
-          {attachments.map((a) => (
-            <li key={a.id} className="flex items-center gap-2 py-2 first:pt-0 last:pb-0">
-              <Paperclip size={14} className="shrink-0 text-muted" />
-              <div className="min-w-0 flex-1">
-                <a href={`/api/attachments/${target.kind}/${a.id}`} className="block truncate text-sm font-medium hover:underline">{a.file_name}</a>
-                <p className="text-xs text-muted">{fmtBytes(a.size_bytes)} · {nameOf(a.uploaded_by) ?? "System"} · {timeAgo(a.created_at)}</p>
-              </div>
-              {target.kind === "bug" && !client && a.is_internal && <Badge tone="warning">Internal</Badge>}
-              {isWritable(ws) && (a.uploaded_by === ws.userId || canManageProject(ws, target.projectId)) && (
-                <button type="button" className="text-muted hover:text-danger" aria-label={`Delete ${a.file_name}`} onClick={async () => {
-                  if (!(await confirm({ title: `Delete ${a.file_name}?`, confirmLabel: "Delete", danger: true }))) return;
-                  await run(async (db) => {
-                    // Remove the object first: storage permissions are checked against the attachment row.
-                    const { error } = await db.storage.from("attachments").remove([a.storage_path]);
-                    if (error) throw error;
-                    await mustAffect(db.from(table).delete().eq("id", a.id).select("id"));
-                  }, "File deleted");
-                }}><X size={15} /></button>
-              )}
-            </li>
-          ))}
-        </ul>
       )}
     </Card>
   );

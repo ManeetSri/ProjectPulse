@@ -1,0 +1,50 @@
+# Security model
+
+Every rule below is enforced in Postgres (row level security, triggers and `security definer` functions) or Supabase Storage policies. The interface only hides what the database would refuse.
+
+## Permission engine
+
+`my_access(workspace)` tells the app what to show; `app.role_has`, `app.has_perm` and `app.has_project_perm` decide.
+
+1. **Membership first.** `app.role_of` is null for non-members, removed members, trashed workspaces, and archived workspaces unless the role holds `workspace.view_archived`.
+2. **Role permissions.** Defaults in `role_permissions`, per-workspace overrides in `workspace_role_permissions`. The owner holds everything. Each permission has a minimum role rank that no override can go below (clients can never receive internal or management permissions).
+3. **Project access.** `project.access_all` (owner, admin), or an explicit `project_members` row, or workspace-wide visibility for the internal team. Workspace-wide access never grants permissions flagged `requires_assignment`, and never admits clients.
+4. **Project role.** Can only narrow what the workspace role allows.
+
+Escalation guards: only owners grant or revoke ownership; nobody changes someone ranked above them or grants a higher role than their own; overrides apply only to roles below the editor's, and only with permissions the editor holds; a workspace always keeps one active owner.
+
+## Row level security by table
+
+| Tables | Read | Write |
+|---|---|---|
+| workspaces | members | `workspace.update` / `workspace.archive`; delete only through trash functions |
+| workspace_members | team; clients see people they share work with | role changes with `workspace.manage_roles`; removal and restore through functions |
+| workspace_invitations | `workspace.manage_members` | functions; revoke |
+| permission catalogue, overrides | signed-in / members | `set_role_permission` only |
+| projects, project_members | `project.view` | `project.update`, `project.manage_members`, `project.manage_access` |
+| sprints, tasks, comments, history | `internal.view` (team) and not deleted | per-field rules in triggers |
+| bugs, bug comments | team, or the client who reported it / client-visible; internal comments team only | workflow only through `transition_bug` |
+| meetings, notes, action items | invited or project team; clients see shared records only | organiser / managers; participants amend only their own |
+| attachments, attachment_access | parent record **and** visibility | upload protocol functions only |
+| audit_logs | `audit.view`, or `audit.view_project` for that project | database triggers only; updates, deletes and truncation raise for every role |
+| retention_settings | team | `set_retention` |
+| export_jobs | `workspace.export` | export functions only |
+| notifications, preferences, push tokens | the owner of the row | the owner of the row |
+
+The anonymous role has no table privileges and can execute only `get_invitation`.
+
+## Files
+
+- All buckets are private: `workspace-assets`, `project-attachments`, `task-attachments`, `bug-attachments`, `meeting-attachments`, `exports`, and `attachments` (files uploaded before this version).
+- Uploads: `begin_upload` validates permission, type, extension, size and visibility and reserves a unique path; storage accepts only that path from that user; `finalize_upload` confirms it. No update policy exists, so nothing can be overwritten.
+- Downloads: the app route asks for a 60-second signed URL; storage issues it only if the caller passes the attachment's parent and visibility checks.
+- Visibility: *Workspace internal* (workspace documents), *Project members*, *Client visible*, *Private* (uploader plus named people, not even owners). Team uploads default to the most restrictive option; only people with `attachments.manage` (or bug triage, on bugs) can expose a file to clients.
+- A signed URL already issued stays usable until it expires (60 seconds), even if access is revoked in that interval.
+
+## Deletion
+
+API users have no `DELETE` privilege on important records. `soft_delete` / `restore_record` check one rule (`app.can_trash`). `purge_record` and `purge_workspace` additionally need `records.purge` (or ownership), an elapsed recovery window and typed confirmation. Queued files are removed by the server with the secret key, after reading the queue as the user.
+
+## Server routes
+
+Routes under `src/app/api` act with the caller's session, so policies apply. The secret key is used in two places only: push delivery and removal of queued files. State-changing routes reject cross-origin requests.
