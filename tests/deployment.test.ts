@@ -12,7 +12,9 @@ describe("deployment configuration", () => {
   test("Netlify configuration is gone and Vercel's is minimal", () => {
     assert.ok(!existsSync(join(root, "netlify.toml")));
     const vercel = JSON.parse(read("vercel.json"));
-    assert.deepEqual(Object.keys(vercel).sort(), ["$schema", "crons"]);
+    assert.deepEqual(Object.keys(vercel).sort(), ["$schema", "crons", "framework"]);
+    // A project imported before the app was on the branch keeps the "Other" preset and serves only public/.
+    assert.equal(vercel.framework, "nextjs");
     for (const cron of vercel.crons) {
       assert.ok(existsSync(join(root, "src/app", cron.path, "route.ts")), cron.path);
       // The free plan refuses anything more frequent than daily at deploy time.

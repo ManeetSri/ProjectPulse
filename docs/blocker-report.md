@@ -2,6 +2,8 @@
 
 Date: 3 December 2026. Nothing was deployed, no account was created or connected, and no real email or push message was sent. Migration 14 was applied to the live database by the owner after the first version of this report.
 
+**Update, 3 December 2026, afternoon:** the owner created the Vercel project and merged the app into `main`. At 14:52 IST `https://project-pulse-ten-iota.vercel.app` served only the files in `public/`: `favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, the two icons tried and the service worker returned 200, while `/`, `/login`, `/signup`, `/dashboard`, `/manifest.webmanifest` and `/api/cron/deliver` returned 404. The likely cause is a framework preset of **Other**, fixed in the project when it was imported before `main` held the app. `vercel.json` now sets `"framework": "nextjs"`; the fix is not yet deployed. Firebase variables are now present in the local settings file and the private key parses; no push message has been sent.
+
 ## Blockers
 
 | Blocker | Implementation | Verification | Status |
@@ -11,7 +13,7 @@ Date: 3 December 2026. Nothing was deployed, no account was created or connected
 | Email templates | One layout built from the dashboard's colours and mark; 15 application samples and 5 Supabase templates, each with plain text | Rendered in the browser, light and dark; no horizontal overflow at 320, 375 and 760 px for all 20; long names and missing values checked. Real mail clients not tested | **PASS** (rendered review) |
 | Supabase SMTP | Exact values and generated templates documented; the script can test the SMTP login | No authentication email sent | **BLOCKED** |
 | Firebase push | Registration, refresh, cleanup, worker, server sending, test button | Unit tests only, including the real worker file in a simulated worker scope. In the browser the worker registered at `/`, and the app reports push as not set up | **BLOCKED** (Firebase project) |
-| Vercel migration | Netlify configuration removed, Vercel configuration added, large download streamed | Local production build, route and asset checks. Not deployed | **BLOCKED** (deployment) |
+| Vercel migration | Netlify configuration removed, Vercel configuration added and now selects Next.js, large download streamed | Local production build. The live deployment serves only static files (see the update above) | **FAIL** (fix awaiting deployment) |
 | Signup | Template, redirect and clearer messages | Not run | **BLOCKED** (real mailbox) |
 | Password reset | Template, session cleanup | Not run | **BLOCKED** (real mailbox) |
 | Invitation acceptance | Brevo email, delivery status | Database rules tested automatically; email path not run | **BLOCKED** (real mailbox) |
@@ -117,14 +119,14 @@ A free project with a web app, a Web Push key pair and a service account: [setup
 2. Set up Brevo and prove delivery with `npm run email:send`.
 3. Set Supabase custom SMTP, templates, security notices and redirect URLs.
 4. Create the Firebase project and add its variables.
-5. Decide about the Vercel Hobby terms, push to GitHub, create the Vercel project, add variables, deploy.
+5. Decide about the Vercel Hobby terms. Deploy the `vercel.json` fix to `main`, with the variables saved in Vercel, and re-test the live site.
 6. Create the Brevo webhook (`npm run email:webhook -- --confirm`).
 7. Run [mailbox-tests.md](mailbox-tests.md) with your mailboxes.
 8. Run the [screen reader checklist](screen-reader-report.md#manual-checklist).
 
 ## 11. Remaining problems and limits
 
-- Nothing external is proven: delivery, push, deployment and the screen reader pass are all open.
+- Nothing external is proven: delivery, push, a working deployment and the screen reader pass are all open.
 - Firebase has deprecated the web registration-token API the app uses, with no removal date. Moving to Installation IDs needs `firebase-admin` 14.1 or later.
 - Brevo only rejects a repeated send for about 30 minutes. The outbox's unique key is the main protection; a send accepted but never recorded could repeat after that window.
 - Notification email needs `SUPABASE_SECRET_KEY`. It goes out when someone uses the app, or at the daily scheduled run.
