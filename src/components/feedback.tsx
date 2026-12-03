@@ -1,15 +1,21 @@
 "use client";
+import { useIsClient } from "@/lib/client-store";
 import clsx from "clsx";
-import { AlertCircle, CheckCircle2, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2, X } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { armSound, play } from "@/lib/sound";
+import { addToast, DURATION, updateToast, type Toast, type ToastAction, type ToastKind } from "@/lib/toasts";
 import { Button, IconButton } from "./ui";
 
 type ConfirmOptions = { title: string; body?: string; confirmLabel?: string; danger?: boolean };
 /** A confirmation with a text field. `mustEqual` requires typing that exact text. */
 type PromptOptions = ConfirmOptions & { inputLabel: string; mustEqual?: string };
 type Feedback = {
-  toast: (message: string, kind?: "success" | "error") => void;
+  /** Shows a message and returns its id, so work in progress can be updated when it ends. */
+  toast: (message: string, kind?: ToastKind, action?: ToastAction) => number;
+  updateToast: (id: number, message: string, kind: ToastKind, action?: ToastAction) => void;
+  dismissToast: (id: number) => void;
   confirm: (options: ConfirmOptions) => Promise<boolean>;
   prompt: (options: PromptOptions) => Promise<string | null>;
 };
@@ -61,11 +67,10 @@ type ModalProps = {
 
 export function Modal({ title, label, onClose, children, wide, description, variant = "dialog", actions }: ModalProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useIsClient();
   const [asking, setAsking] = useState(false);
   const dirty = useRef(false);
   const pressed = useRef<EventTarget | null>(null);
-  useEffect(() => setMounted(true), []);
   useEffect(() => {
     const dialog = ref.current;
     if (!mounted || !dialog) return;
@@ -121,21 +126,29 @@ export function Modal({ title, label, onClose, children, wide, description, vari
   );
 }
 
-type Toast = { id: number; message: string; kind: string };
-
 export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [pending, setPending] = useState<(ConfirmOptions & { resolve: (ok: boolean) => void }) | null>(null);
   const next = useRef(0);
   const [announcement, setAnnouncement] = useState<Announcement>(null);
+  const spoken = useRef(0);
 
-  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
-  const toast = useCallback<Feedback["toast"]>((message, kind = "success") => {
+  const announce = useCallback((text: string, kind: ToastKind) => {
+    setAnnouncement({ id: ++spoken.current, text, urgent: kind === "error" });
+    if (kind === "error") play("error");
+  }, []);
+  const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const toast = useCallback<Feedback["toast"]>((message, kind = "success", action) => {
     const id = ++next.current;
-    setToasts((t) => [...t.slice(-3), { id, message, kind }]);
-    setAnnouncement({ id, text: message, urgent: kind === "error" });
-    setTimeout(() => dismiss(id), kind === "error" ? 7000 : 3500);
-  }, [dismiss]);
+    setToasts((t) => addToast(t, { id, message, kind, action }));
+    announce(message, kind);
+    return id;
+  }, [announce]);
+  const change = useCallback<Feedback["updateToast"]>((id, message, kind, action) => {
+    setToasts((t) => updateToast(t, id, { message, kind, action }));
+    announce(message, kind);
+  }, [announce]);
+  useEffect(() => armSound(), []);
   const confirm = useCallback<Feedback["confirm"]>((options) => new Promise((resolve) => setPending({ ...options, resolve })), []);
   const answer = (ok: boolean) => { pending?.resolve(ok); setPending(null); };
   const [asking, setAsking] = useState<(PromptOptions & { resolve: (value: string | null) => void }) | null>(null);
@@ -144,7 +157,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const reply = (value: string | null) => { asking?.resolve(value); setAsking(null); };
 
   return (
-    <Ctx.Provider value={{ toast, confirm, prompt }}>
+    <Ctx.Provider value={{ toast, updateToast: change, dismissToast, confirm, prompt }}>
     <AnnounceCtx.Provider value={announcement}>
       {children}
       {pending && (
@@ -170,7 +183,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         </Modal>
       )}
       {/* popover renders in the top layer, so toasts stay visible above open dialogs */}
-      <Toasts items={toasts} dismiss={dismiss} />
+      <Toasts items={toasts} dismiss={dismissToast} />
       <LiveRegion />
     </AnnounceCtx.Provider>
     </Ctx.Provider>
@@ -179,23 +192,53 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
 
 function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const ids = items.map((t) => t.id).join();
   useEffect(() => {
     const el = ref.current;
     if (!el?.showPopover) return;
+    // Re-shown when the set changes, which puts the stack above any dialog opened since.
     if (el.matches(":popover-open")) el.hidePopover();
-    if (items.length) el.showPopover();
-  }, [items]);
+    if (ids) el.showPopover();
+  }, [ids]);
   return (
-    <div ref={ref} popover="manual" className="fixed inset-auto right-4 bottom-4 m-0 w-88 max-w-[calc(100vw-2rem)] border-0 bg-transparent p-0">
+    <div ref={ref} popover="manual" className="fixed inset-auto right-4 bottom-4 m-0 w-88 max-w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0">
       <div className="flex flex-col gap-2">
-        {items.map((t) => (
-          <div key={t.id} className="anim-pop flex items-start gap-2.5 rounded-lg border border-line-strong bg-elevated py-2.5 pr-2 pl-3 text-[13px] text-ink shadow-pop">
-            {t.kind === "error" ? <AlertCircle size={16} className="mt-0.5 shrink-0 text-danger" aria-label="Error" role="img" /> : <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-success" aria-label="Success" role="img" />}
-            <p className="min-w-0 flex-1 break-words">{t.message}</p>
-            <IconButton label="Dismiss" className="!size-6" onClick={() => dismiss(t.id)}><X size={13} /></IconButton>
-          </div>
-        ))}
+        {items.map((t) => <ToastCard key={t.id} toast={t} dismiss={dismiss} />)}
       </div>
+    </div>
+  );
+}
+
+const TOAST_STYLE: Record<ToastKind, { icon: typeof Info; tone: string; name: string }> = {
+  success: { icon: CheckCircle2, tone: "text-success", name: "Success" },
+  error: { icon: AlertCircle, tone: "text-danger", name: "Error" },
+  warning: { icon: AlertTriangle, tone: "text-warning", name: "Warning" },
+  info: { icon: Info, tone: "text-info", name: "Information" },
+  loading: { icon: Loader2, tone: "animate-spin text-muted", name: "In progress" },
+};
+
+function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => void }) {
+  const [held, setHeld] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const duration = DURATION[toast.kind];
+  const close = useCallback(() => { setLeaving(true); setTimeout(() => dismiss(toast.id), 160); }, [dismiss, toast.id]);
+  // Pointing at or tabbing into a message keeps it there while it is being read.
+  useEffect(() => {
+    if (held || duration === null) return;
+    const timer = setTimeout(close, duration);
+    return () => clearTimeout(timer);
+  }, [held, duration, close, toast.round]);
+  const { icon: Icon, tone, name } = TOAST_STYLE[toast.kind];
+  return (
+    <div onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}
+      className={clsx("flex items-start gap-2.5 rounded-lg border bg-elevated py-2.5 pr-2 pl-3 text-[13px] text-ink shadow-pop", leaving ? "toast-out" : "toast-in",
+        toast.kind === "error" ? "border-danger-line" : toast.kind === "warning" ? "border-warning-line" : "border-line-strong")}>
+      <Icon size={16} className={clsx("mt-0.5 shrink-0", tone, toast.kind === "success" && "success-pop")} aria-label={name} role="img" />
+      <div className="min-w-0 flex-1">
+        <p className="break-words">{toast.message}</p>
+        {toast.action && <button type="button" className="mt-1 text-xs font-semibold text-accent-text hover:underline" onClick={() => { close(); toast.action!.run(); }}>{toast.action.label}</button>}
+      </div>
+      <IconButton label="Dismiss" className="!size-6" onClick={close}><X size={13} /></IconButton>
     </div>
   );
 }

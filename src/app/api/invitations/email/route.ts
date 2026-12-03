@@ -12,8 +12,7 @@ import { createClient } from "@/lib/supabase/server";
  * Emails one open invitation. The caller must hold the link's token and be allowed to read the
  * invitation, which row level security limits to people who manage that workspace's members.
  * Recipient, workspace and role come from the database, never from the request. With the secret
- * key the attempt is also recorded in the outbox, which prevents double sends and receives
- * Brevo's delivery events.
+ * key the attempt is also recorded in the outbox, which prevents double sends.
  */
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
@@ -66,10 +65,9 @@ export async function POST(request: NextRequest) {
     role: roleLabel(invitation.role), projects: (projects ?? []).map((p) => p.name),
     url: `${appBaseUrl(process.env, request.nextUrl.origin)}/invite/${token}`, expires: fmtDate(invitation.expires_at, profile?.timezone),
   });
-  const accepted = result.ok || Boolean(result.duplicate);
   if (admin && tracked) {
-    await admin.from("email_outbox").update({ status: accepted ? "accepted" : "failed", provider_id: result.ok ? result.id : null, error: result.ok ? null : result.error.slice(0, 300), updated_at: new Date().toISOString() }).eq("dedupe_key", dedupe);
-    if (accepted) await admin.from("workspace_invitations").update({ email_status: "accepted" }).eq("id", invitation.id);
+    await admin.from("email_outbox").update({ status: result.ok ? "accepted" : "failed", provider_id: result.ok ? result.id : null, error: result.ok ? null : result.error.slice(0, 300), updated_at: new Date().toISOString() }).eq("dedupe_key", dedupe);
+    if (result.ok) await admin.from("workspace_invitations").update({ email_status: "accepted" }).eq("id", invitation.id);
   }
-  return record(result.ok || result.duplicate ? null : result.error);
+  return record(result.ok ? null : result.error);
 }

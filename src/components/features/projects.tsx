@@ -1,10 +1,11 @@
 "use client";
+import { useStored } from "@/lib/client-store";
 import { TimeAgo } from "../time-ago";
 import clsx from "clsx";
 import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { optionOf, PROJECT_ROLES, PROJECT_STATUSES, PROJECT_VISIBILITY, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageProject, canp, isClient, isWritable } from "@/lib/permissions";
@@ -18,7 +19,7 @@ import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
 import { AvatarGroup, Badge, Button, buttonClass, Card, Empty, IconButton, Level, Person, Progress, rowLink, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
-import { choices, DialogButton, useLookups } from "../workspace-context";
+import { choices, DialogButton, useLookups, clientsOf } from "../workspace-context";
 import { useTrash } from "../use-trash";
 import { TaskTable, useTaskFilters, type SprintName } from "./tasks";
 
@@ -71,13 +72,12 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
   const base = `/w/${ws.workspace.id}`;
   const today = todayIn(ws.profile.timezone);
   const client = isClient(ws);
-  const [view, setView] = useState<"grid" | "list">("list");
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState("");
   const [manager, setManager] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("name");
-  useEffect(() => setView(localStorage.getItem("pp-project-view") === "grid" ? "grid" : "list"), []);
-  const choose = (v: "grid" | "list") => { setView(v); localStorage.setItem("pp-project-view", v); };
+  const [savedView, choose] = useStored("pp-project-view");
+  const view = savedView === "grid" ? "grid" : "list";
   const managers = [...new Map(rows.flatMap((r) => r.managerIds.map((id, i) => [id, r.managers[i]] as const)))];
   const q = term.trim().toLowerCase();
   const shown = rows
@@ -182,7 +182,8 @@ export function ProjectMembers({ project }: { project: Project }) {
   const manages = isWritable(ws) && canp(ws, project.id, "project.manage_members");
   const access = isWritable(ws) && canp(ws, project.id, "project.manage_access");
   const inProject = ws.members.filter((m) => project.member_ids.includes(m.user_id));
-  const outside = ws.members.filter((m) => !project.member_ids.includes(m.user_id));
+  const taken = clientsOf(project, ws.members).length > 0;
+  const outside = ws.members.filter((m) => !project.member_ids.includes(m.user_id) && !(taken && m.role === "client"));
   const shown = inProject.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(term.trim().toLowerCase()));
   const unrestricted = (r: string) => ["owner", "admin"].includes(r);
 
@@ -239,7 +240,7 @@ export function ProjectMembers({ project }: { project: Project }) {
           <SearchInput value={term} onChange={setTerm} placeholder="Search project members" />
         </Toolbar>
         <DataTable label="Project members" rows={shown} columns={columns} rowKey={(m) => m.user_id} />
-        <p className="mt-2 text-xs text-muted">A project role can only narrow what someone&apos;s workspace role allows. To bring in an external client, invite them from the Invitations page.</p>
+        <p className="mt-2 text-xs text-muted">A project role can only narrow what someone&apos;s workspace role allows. A project has at most one client: choose them under Edit project, or invite them from the Invitations page.</p>
       </div>
     </div>
   );

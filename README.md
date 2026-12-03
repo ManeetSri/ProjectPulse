@@ -7,8 +7,8 @@ Multi-workspace Agile project management: projects, sprints, tasks, bugs, meetin
 | Concern | Service (free plan) |
 |---|---|
 | Database, authentication, file storage | Supabase (Postgres + Row Level Security) |
-| Hosting (Next.js) | Vercel (Hobby: personal or non-commercial use only) |
-| Transactional and sign-in email (optional) | Brevo |
+| Hosting (Next.js) | Netlify (Vercel kept as a fallback) |
+| Transactional and sign-in email (optional) | Gmail API |
 | Browser push notifications (optional) | Firebase Cloud Messaging |
 
 Firebase Cloud Storage is deliberately not used: it requires the paid Blaze plan. Files live in Supabase Storage.
@@ -19,7 +19,7 @@ Stack: Next.js 16, TypeScript, Tailwind CSS 4, Supabase, Recharts, React Hook Fo
 
 ## 1. Local setup
 
-Requires Node.js 20.19 or newer (22 recommended; Supabase has deprecated Node 20).
+Requires **Node.js 24.12 or newer** (the Firebase packages require it; `.nvmrc` is set to 24). Older versions may still run with warnings, but are not supported.
 
 ```bash
 npm install
@@ -39,7 +39,7 @@ Open http://localhost:3000. Without Supabase variables the app shows a setup pag
 
 ## 2. Environment variables
 
-[`.env.example`](.env.example) lists every variable with an explanation, and [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md) shows which belong to local, preview and production environments. Only the Supabase URL and publishable key are required. `NEXT_PUBLIC_*` values are built into the browser bundle, so rebuild after changing them and never put a secret behind that prefix.
+[`.env.example`](.env.example) lists every variable with an explanation, and the [setup guide](docs/netlify-and-gmail-setup.md#environment-variables) says which are secrets. Only the Supabase URL and publishable key are required. `NEXT_PUBLIC_*` values are built into the browser bundle, so rebuild after changing them and never put a secret behind that prefix.
 
 ## 3. Database migrations
 
@@ -61,6 +61,15 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…12_planning.sql` | Task types, story points, subtasks, milestones |
 | `…13_personal.sql` | Profile pictures, last active, saved views, dashboard preferences, task import |
 | `…14_email_delivery.sql` | Email outbox, delivery status, suppression, email preferences |
+| `…15_meeting_invites_client.sql` | Meeting invitations with per-person status; one client per project |
+
+### Upgrading a database that already runs migrations 01–14
+
+```bash
+npm run db:bundle -- --from 20261206
+```
+
+Paste `supabase/upgrade.sql` into Supabase → SQL Editor and run it once. It only adds. Until it is run, meeting invitation email is not sent and a project's client cannot be chosen.
 
 ### Upgrading a database that already runs migrations 01–13
 
@@ -114,7 +123,7 @@ For later schema changes, add a new numbered file; do not edit applied migration
 
 1. Create a project at supabase.com and apply the migrations.
 2. **Project Settings → API**: copy the URL, publishable key and secret key into `.env.local`.
-3. Set the Site URL, redirect URLs, custom SMTP (Brevo) and email templates as described in [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md), section 3. Without custom SMTP, Supabase delivers only to your own organisation's members.
+3. Set the Site URL, redirect URLs and the Send Email hook as described in the [setup guide](docs/netlify-and-gmail-setup.md#4-sign-up-password-reset-and-email-change). Without the hook, Supabase delivers only to your own organisation's members.
 4. Keep **API → Max rows** at its default or higher.
 5. Confirmation and password reset links must be opened in the same browser that requested them.
 
@@ -122,7 +131,7 @@ Optional scheduled jobs: `supabase/optional/reminders_cron.sql` (reminders) and 
 
 ## 5. Email and push (optional)
 
-Brevo sends invitations and notification email; Supabase Auth sends sign-up, reset and email-change messages through Brevo's SMTP. Firebase Cloud Messaging provides web push. Setup for both is in [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md). Without them, invitations are shared as links and notifications appear in the app.
+The Gmail API sends invitations, meeting invitations with calendar files, notification email and (through Supabase's Send Email hook) sign-up, reset and email-change messages. Firebase Cloud Messaging provides web push. Setup is in the [setup guide](docs/netlify-and-gmail-setup.md). Without them, invitations are shared as links and notifications appear in the app.
 
 ```bash
 npm run email:preview
@@ -157,15 +166,15 @@ Password: the `DEMO_PASSWORD` variable if set, otherwise `DEFAULT_DEMO_PASSWORD`
 
 `seed:remove` deletes every workspace owned by a demo account, including ones you created while signed in as one.
 
-## 7. Deploy to Vercel
+## 7. Deploy to Netlify
 
-Follow [docs/vercel-and-email-setup.md](docs/vercel-and-email-setup.md), section 5. Framework defaults apply; `vercel.json` only schedules the daily delivery run.
+Follow [docs/netlify-and-gmail-setup.md](docs/netlify-and-gmail-setup.md), section 2. `netlify.toml` sets the build, `.nvmrc` selects Node 24, and `netlify/functions/daily-delivery.mts` runs the daily delivery. `vercel.json` is kept so the Vercel deployment can serve as a fallback until Netlify is verified.
 
 ### Free plan limits to watch (check current pricing pages)
 
 - **Supabase**: about 500 MB database and 1 GB files; projects pause after a week without activity; no backups.
-- **Vercel Hobby**: personal or non-commercial use only; functions run up to 300 seconds; request and non-streamed response bodies are limited to 4.5 MB; scheduled calls at most daily.
-- **Brevo**: a daily sending allowance (about 300 at time of writing).
+- **Netlify**: 300 credits a month, 15 per production deploy; all sites pause when they run out; server functions run in Ohio for up to 60 seconds.
+- **Gmail**: about 500 recipients a day on a personal account.
 - **Firebase**: Cloud Messaging is free.
 
 ## 8. Security model
@@ -182,15 +191,20 @@ npm test
 npm run typecheck
 ```
 
+```bash
+npm run lint
+```
+
 Tests run the real migration files on an in-process Postgres (PGlite) with a small stand-in for Supabase's `auth` and `storage` schemas. They cover tenant isolation, the permission engine and escalation attempts, project access, task, bug, sprint and meeting rules, attachment visibility and upload rules, audit entries and immutability, trash, restore and purge, export authorisation and scope, upgrading a populated database, demo data, report maths and export file formats. They do not exercise the real Supabase Storage service (signed URL expiry in particular); smoke-test your project after upgrading.
 
 ## 10. Features
 
 - Multiple workspaces per account with a different role in each; slug, logo, switcher with search; archive, trash and restore.
 - Six roles (Owner, Admin, Project Manager, Developer, QA, Client), granular permissions with per-workspace overrides, ownership transfer.
-- Invitations by link; removal (deactivation) and restoration of members.
+- Invitations by link and email; removal (deactivation) and restoration of members. One client per project.
 - Restricted or workspace-wide projects with project roles.
-- Sprints, tasks (Kanban, table, backlog), full bug workflow, meetings with minutes, decisions and action items.
+- Sprints, tasks (Kanban, table, backlog), full bug workflow, meetings with email invitations, calendar files, minutes, decisions and action items.
+- Changes appear immediately and are undone if saving fails; optional quiet sounds.
 - Private file storage with visibility levels, preview, upload progress and soft delete.
 - Audit log with filters, old and new values, pagination and CSV / JSON export; activity timelines.
 - Trash with restore, bulk restore, retention settings and guarded permanent deletion.
@@ -199,7 +213,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 
 ## 11. Known limitations and pending integrations
 
-- **No email delivery** from the app: invitation links are copied and sent by you.
+- **Email** needs the Gmail setup. Gmail reports bounces to the sender's inbox, so the app shows "accepted", not "delivered".
 - **No Google Meet, Zoom or Teams integration**: paste a meeting link.
 - **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
 - **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.
@@ -210,4 +224,4 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.
 - Archived workspaces are hidden from roles without archive access (by default only Owner and Admin keep it).
 - Large workspaces are loaded in full for boards and reports.
-- No real-time updates, time tracking timers or two-factor authentication.
+- No live push of other people's changes (a returning tab re-reads after 30 seconds), no time tracking timers or two-factor authentication.

@@ -1,6 +1,6 @@
 "use client";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { applyTheme, type Theme } from "@/lib/theme";
 import { Menu } from "../menu";
 import { Segmented } from "../toolbar";
@@ -14,7 +14,8 @@ export function useTheme() {
   const ws = useWorkspace();
   const { run } = useRun();
   const [theme, setTheme] = useState<Theme>(ws.profile.theme);
-  useEffect(() => setTheme(ws.profile.theme), [ws.profile.theme]);
+  const [saved, setSaved] = useState(ws.profile.theme);
+  if (saved !== ws.profile.theme) { setSaved(ws.profile.theme); setTheme(ws.profile.theme); }
   const choose = (next: Theme) => {
     if (next === theme) return;
     setTheme(next);

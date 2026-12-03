@@ -8,6 +8,7 @@ import { meetingSchema, nullable } from "@/lib/schemas";
 import type { Meeting } from "@/lib/types";
 import { Modal } from "../feedback";
 import { Form, type Field } from "../form";
+import { useMeetingInvites } from "../meeting-invites";
 import { must, useRun } from "../use-run";
 import { canOpen, choices, DialogButton, useLookups } from "../workspace-context";
 
@@ -19,6 +20,7 @@ export const timeZones = () => {
 export function MeetingDialog({ meeting, participantIds, projectId, date, onClose }: { meeting?: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
   const { ws } = useLookups();
   const { run } = useRun();
+  const invite = useMeetingInvites();
   const router = useRouter();
   const zone = safeZone(meeting?.timezone ?? ws.profile.timezone);
   const projects = ws.projects.filter((p) => canp(ws, p.id, "meeting.create"));
@@ -67,18 +69,26 @@ export function MeetingDialog({ meeting, participantIds, projectId, date, onClos
           // Drop people who were ticked before the project changed and cannot access it.
           const participants = (v.participants as string[]).filter((id) =>
             ws.members.some((m) => m.user_id === id && (!project || canOpen(project, m))));
-          const ok = await run(async (db) => {
-            const id = await must<string>(db.rpc("save_meeting", {
-              p_meeting: meeting?.id ?? null, p_workspace: ws.workspace.id, p_participants: participants,
-              p_data: {
-                title: v.title, meeting_type: v.meeting_type, project_id: nullable(v.project_id), description: v.description,
-                starts_at: zonedToUtc(v.date, v.start_time, v.timezone), ends_at: zonedToUtc(v.date, v.end_time, v.timezone),
-                timezone: v.timezone, meeting_url: v.meeting_url, agenda: v.agenda, status: v.status,
-              },
-            }));
+          const data = {
+            title: v.title, meeting_type: v.meeting_type, project_id: nullable(v.project_id), description: v.description,
+            starts_at: zonedToUtc(v.date, v.start_time, v.timezone), ends_at: zonedToUtc(v.date, v.end_time, v.timezone),
+            timezone: v.timezone, meeting_url: v.meeting_url, agenda: v.agenda, status: v.status,
+          };
+          let saved = "";
+          const ok = await run(async (db, apply) => {
+            const id = await must<string>(db.rpc("save_meeting", { p_meeting: meeting?.id ?? null, p_workspace: ws.workspace.id, p_participants: participants, p_data: data }));
+            saved = id;
+            const organizer = meeting?.organizer_id ?? ws.userId;
+            apply([
+              meeting ? { table: "meetings", id, patch: data } : { table: "meetings", id, insert: { ...data, id, workspace_id: ws.workspace.id, organizer_id: organizer, status: "scheduled" } },
+              ...[organizer, ...participants].map((user_id) => ({ table: "attendance", id: `${id}:${user_id}`, insert: { meeting_id: id, user_id, response: user_id === organizer ? "accepted" : "pending" } })),
+            ]);
             if (!meeting) router.push(`/w/${ws.workspace.id}/meetings/${id}`);
-          }, meeting ? "Meeting updated" : "Meeting scheduled");
-          if (ok) onClose();
+          }, meeting ? "Meeting updated" : "Meeting scheduled", { sound: "success" });
+          if (!ok) return;
+          onClose();
+          // The meeting is saved either way; the invitations report their own outcome.
+          void invite(saved, data.status === "cancelled" ? "cancel" : meeting ? "update" : "new");
         }} />
     </Modal>
   );

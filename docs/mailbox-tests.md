@@ -1,10 +1,10 @@
 # Real-mailbox test plan
 
-**Status: BLOCKED.** Not run. It needs a verified Brevo sender, Supabase custom SMTP, and mailboxes that you provide. Do not replace any step with a mocked link.
+**Status: BLOCKED.** Not run. It needs the Gmail sender, the Supabase Send Email hook on a deployed address, and mailboxes that you provide. Do not replace any step with a mocked link.
 
 ## Preparation
 
-- Sections 1–3 of [vercel-and-email-setup.md](vercel-and-email-setup.md) done; `npm run email:send` delivered a message.
+- Sections 1–4 of [netlify-and-gmail-setup.md](netlify-and-gmail-setup.md) done; `npm run email:send` delivered a message.
 - Two mailboxes you control and have never used here, **A** and **B**, plus a third address **C** for the email change. Real providers, not disposable ones.
 - A workspace created only for this test, for example "QA mailbox". No production data.
 - Run it on the address in `APP_BASE_URL`. Open every link in the same browser that started the action, using a separate browser profile per person.
@@ -43,7 +43,7 @@ Record date, address used (masked), result and a screenshot for each step. Never
 |---|---|---|---|
 | 3.1 | In the QA workspace invite B as Developer with one project | Dialog says the email service accepted it | |
 | 3.2 | Open B's message | Workspace, inviter, role, project and expiry are correct | |
-| 3.3 | Invitation list | **Accepted**, then **Delivered** once the webhook is set up | |
+| 3.3 | Invitation list | **Accepted** (Gmail took it; delivery is confirmed by reading B's mailbox) | |
 | 3.4 | Before accepting, open the workspace address as B | Refused | |
 | 3.5 | Open the link, create B's account, confirm it, accept | B joins as Developer and sees only that project | |
 | 3.6 | Open the same link again | "Already been used" | |
@@ -70,11 +70,21 @@ Record date, address used (masked), result and a screenshot for each step. Never
 
 If a confirmation opened on another device shows "invalid or opened in a different browser", note it: Supabase may still have recorded that confirmation.
 
-## 5. Delivery failures
+## 5. Meeting invitations (A schedules, B attends)
 
 | # | Step | Expected | Result |
 |---|---|---|---|
-| 5.1 | Invite a non-existent mailbox at a real provider | List shows **Bounced** after the webhook | |
-| 5.2 | Invite it again | Refused: it bounced earlier | |
+| 5.1 | Schedule a meeting with B | Meeting appears at once; message says the invitation email was accepted | |
+| 5.2 | Open B's message | Title, agenda, time in B's zone, length, project, organiser, join link; calendar file | |
+| 5.3 | Add it to a calendar | Correct time and title | |
+| 5.4 | Change the time | One "updated" message; the calendar entry moves, with no duplicate | |
+| 5.5 | Save again without changes | No new message | |
+| 5.6 | Cancel the meeting | One cancellation; the calendar entry is removed or struck | |
+| 5.7 | Schedule with email switched off in the settings | Meeting saved; message says no email was sent | |
 
-To allow an address again, delete its row from `email_suppressions` in the Supabase SQL editor.
+## 6. Delivery failures
+
+| # | Step | Expected | Result |
+|---|---|---|---|
+| 6.1 | Invite a non-existent mailbox at a real provider | List shows **Accepted**; a bounce arrives in the sender's inbox | |
+| 6.2 | Revoke Gmail access in the Google account, then invite | List shows the failure and asks to authorise again | |

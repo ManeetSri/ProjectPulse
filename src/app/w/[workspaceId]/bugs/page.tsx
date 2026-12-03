@@ -4,7 +4,7 @@ import { NewBugButton } from "@/components/dialogs/bug-dialog";
 import { BugTracker, type RelatedTask } from "@/components/features/bugs";
 import { Metrics, PageHeader, Tabs } from "@/components/ui";
 import { BUG_DONE, BUG_SCOPES, ENVIRONMENTS, workflow } from "@/lib/constants";
-import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
+import { fetchAll, inBatches, unwrap, withWorkspace } from "@/lib/data";
 import { countBy, resolution } from "@/lib/metrics";
 import { isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -18,13 +18,11 @@ export default async function Bugs({ params, searchParams }: { params: Promise<{
   // "kanban" is accepted so older links keep working.
   const view = wanted === "board" || wanted === "kanban" ? "board" : wanted === "stats" ? "stats" : "list";
   const scope = BUG_SCOPES.some(([k]) => k === requested) ? requested : "open";
-  const ctx = await getWorkspace(workspaceId);
   const db = await createClient();
-  const bugs = await fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false }));
+  const [ctx, bugs] = await withWorkspace(workspaceId, () => fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false })));
   const open = bugs.filter((b) => !BUG_DONE.includes(b.status));
   const linked = [...new Set(bugs.map((b) => b.related_task_id).filter((id): id is string => !!id))];
-  const related: RelatedTask[] = [];
-  if (!isClient(ctx)) for (let i = 0; i < linked.length; i += 100) related.push(...unwrap<RelatedTask[]>(await db.from("tasks").select("id, key, title").in("id", linked.slice(i, i + 100))));
+  const related = isClient(ctx) ? [] : await inBatches(linked, async (ids) => unwrap<RelatedTask[]>(await db.from("tasks").select("id, key, title").in("id", ids)));
   const flow = workflow(ctx.workspace.settings.workflow);
   const rate = resolution(bugs);
   const base = `/w/${workspaceId}/bugs`;

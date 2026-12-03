@@ -9,6 +9,7 @@ import { supabase } from "@/lib/supabase/client";
 import type { Sprint, Task } from "@/lib/types";
 import { Modal } from "../feedback";
 import { Form, type Field } from "../form";
+import { taskChange } from "../features/tasks";
 import { must, mustAffect, useRun } from "../use-run";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
 
@@ -100,17 +101,18 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
               labels: parseLabels(v.labels), client_visible: v.client_visible,
               ...(ws.upToDate ? { type: v.type, story_points: numberOrNull(v.story_points), parent_id: nullable(v.parent_id), milestone_id: nullable(v.milestone_id) } : {}),
             };
-            const ok = await run(async (db) => {
+            // Send only changed fields so field-level permissions are not tripped by untouched values.
+            const changes = task ? Object.fromEntries(Object.entries(row).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify((task as unknown as Record<string, unknown>)[k]))) : {};
+            const ok = await run(async (db, apply) => {
               if (!task) {
-                const created = await must<{ id: string }>(db.from("tasks").insert({ ...row, project_id: projectChoice }).select("id").single());
+                const created = await must<Task>(db.from("tasks").insert({ ...row, project_id: projectChoice }).select("*").single());
+                apply({ table: "tasks", id: created.id, insert: created });
                 // A subtask is added from its parent, which should stay on screen.
                 if (!defaults?.parent_id) router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
                 return;
               }
-              // Send only changed fields so field-level permissions are not tripped by untouched values.
-              const changes = Object.fromEntries(Object.entries(row).filter(([k, val]) => JSON.stringify(val) !== JSON.stringify((task as unknown as Record<string, unknown>)[k])));
               if (Object.keys(changes).length) await mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id"));
-            }, task ? "Task updated" : "Task created");
+            }, task ? "Task updated" : "Task created", task ? taskChange(task.id, changes) : { sound: "success" });
             if (ok) onClose();
           }} />
       )}

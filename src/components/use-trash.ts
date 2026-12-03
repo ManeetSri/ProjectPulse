@@ -12,7 +12,7 @@ export function useTrash() {
       inputLabel: "Reason (optional)", confirmLabel: "Move to trash", danger: true,
     });
     if (reason === null) return false;
-    return run((db) => must(db.rpc("soft_delete", { p_type: type, p_id: id, p_reason: reason })), "Moved to trash");
+    return run((db) => must(db.rpc("soft_delete", { p_type: type, p_id: id, p_reason: reason })), "Moved to trash", { optimistic: { table: `${type}s`, id, remove: true } });
   }
   return { trash, busy };
 }

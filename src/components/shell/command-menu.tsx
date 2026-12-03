@@ -28,17 +28,19 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const { items: creatable, create } = useCreate();
   const [term, setTerm] = useState("");
-  const [remote, setRemote] = useState<Remote | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<{ query: string; results: Remote } | null>(null);
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   // Strip characters that have meaning inside a PostgREST filter expression.
   const query = term.replace(/[,()*%\\:"]/g, " ").trim();
 
+  // Earlier results stay on screen while the next search runs.
+  const remote = query.length < 2 ? null : found?.results ?? null;
+  const loading = query.length >= 2 && found?.query !== query;
+
   useEffect(() => {
-    if (query.length < 2) { setRemote(null); setLoading(false); return; }
+    if (query.length < 2) return;
     let live = true;
-    setLoading(true);
     const timer = setTimeout(async () => {
       const db = supabase(), id = ws.workspace.id;
       const [tasks, bugs, meetings] = await Promise.all([
@@ -47,8 +49,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
         db.from("meetings").select("id, title, status, starts_at").eq("workspace_id", id).ilike("title", `%${query}%`).order("starts_at", { ascending: false }).limit(5),
       ]);
       if (!live) return;
-      setRemote({ tasks: tasks.data ?? [], bugs: bugs.data ?? [], meetings: meetings.data ?? [], error: !!(tasks.error || bugs.error || meetings.error) });
-      setLoading(false);
+      setFound({ query, results: { tasks: tasks.data ?? [], bugs: bugs.data ?? [], meetings: meetings.data ?? [], error: !!(tasks.error || bugs.error || meetings.error) } });
     }, 220);
     return () => { live = false; clearTimeout(timer); };
   }, [query, ws]);
@@ -72,7 +73,6 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
     return out;
   }, [term, remote, ws, creatable, create, onClose, router]);
 
-  useEffect(() => setActive(0), [term]);
   useEffect(() => { list.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" }); }, [active]);
   const at = Math.min(active, Math.max(0, results.length - 1));
 
@@ -81,7 +81,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       <div className="sticky top-0 z-10 flex items-center gap-2.5 border-b border-line bg-surface px-3.5">
         <Search size={16} className="shrink-0 text-faint" aria-hidden />
         <input autoFocus role="combobox" aria-expanded aria-controls="command-results" aria-activedescendant={results[at] ? `cmd-${at}` : undefined} aria-label="Search this workspace"
-          className="h-12 w-full bg-transparent text-sm outline-none" placeholder="Search projects, tasks, bugs, meetings, people…" value={term} onChange={(e) => setTerm(e.target.value)}
+          className="h-12 w-full bg-transparent text-sm outline-none" placeholder="Search projects, tasks, bugs, meetings, people…" value={term} onChange={(e) => { setTerm(e.target.value); setActive(0); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((at + (e.key === "ArrowDown" ? 1 : -1) + results.length) % Math.max(1, results.length)); }
             if (e.key === "Enter") { e.preventDefault(); results[at]?.run(); }

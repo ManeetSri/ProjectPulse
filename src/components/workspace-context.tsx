@@ -38,6 +38,10 @@ const SEES_ALL = ["owner", "admin"];
 export const canOpen = (project: Project, m: Member) =>
   SEES_ALL.includes(m.role) || project.member_ids.includes(m.user_id) || (project.visibility === "workspace" && m.role !== "client");
 
+/** The client on a project. The database allows one; older data may still hold several. */
+export const clientsOf = (project: Project, members: Member[]) =>
+  members.filter((m) => project.member_ids.includes(m.user_id) && (m.role === "client" || project.project_roles[m.user_id] === "client"));
+
 /** Members who can be assigned work on a project. */
 export function teamOf(ws: WorkspaceContext, projectId: string | null | undefined): Member[] {
   const project = ws.projects.find((p) => p.id === projectId);

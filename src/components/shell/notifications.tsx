@@ -4,10 +4,12 @@ import clsx from "clsx";
 import { Bell, BellOff } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { play } from "@/lib/sound";
 import { supabase } from "@/lib/supabase/client";
 import type { Notification } from "@/lib/types";
+import { useFeedback } from "../feedback";
 import { Popover } from "../menu";
 import { CATEGORIES, categoryOf } from "../notification-meta";
 import { Segmented } from "../toolbar";
@@ -21,7 +23,11 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const [items, setItems] = useState<Notification[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<"all" | "unread">("all");
-  useEffect(() => setUnread(initialUnread), [initialUnread]);
+  const known = useRef<number | null>(initialUnread);
+  const { toast } = useFeedback();
+  const [fromServer, setFromServer] = useState(initialUnread);
+  if (fromServer !== initialUnread) { setFromServer(initialUnread); setUnread(initialUnread); }
+  useEffect(() => { known.current = initialUnread; }, [initialUnread]);
 
   const count = useCallback(async () => {
     const db = supabase();
@@ -29,8 +35,12 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     const access = await db.rpc("my_access", { p_workspace: ws.workspace.id });
     if (!access.error && access.data === null) { router.push("/workspaces?notice=no-access"); return; }
     const { count: n } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", ws.workspace.id).is("read_at", null);
-    if (n !== null) setUnread(n);
-  }, [ws.workspace.id, router]);
+    if (n === null) return;
+    // A gentle tone only when something new has arrived since the last check.
+    if (known.current !== null && n > known.current) { play("notify"); toast(n - known.current === 1 ? "You have a new notification" : `You have ${n - known.current} new notifications`, "info"); }
+    known.current = n;
+    setUnread(n);
+  }, [ws.workspace.id, router, toast]);
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) void count(); }, 60_000);
     return () => clearInterval(timer);
@@ -48,7 +58,13 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const markRead = async (id?: string) => {
     let q = supabase().from("notifications").update({ read_at: new Date().toISOString() }).eq("workspace_id", ws.workspace.id).is("read_at", null);
     if (id) q = q.eq("id", id);
-    await q;
+    // The bell answers at once; the saved state replaces this a moment later.
+    const read_at = new Date().toISOString();
+    setItems((list) => list?.map((n) => (!id || n.id === id ? { ...n, read_at: n.read_at ?? read_at } : n)) ?? null);
+    setUnread((n) => (id ? Math.max(0, n - 1) : 0));
+    known.current = null;
+    const { error } = await q;
+    if (error) toast("Could not mark as read. Please try again.", "error");
     await load(filter);
     router.refresh();
   };

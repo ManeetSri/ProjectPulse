@@ -14,6 +14,8 @@ import { DataTable, type Column } from "../data-table";
 import { MeetingDialog, NewMeetingButton } from "../dialogs/meeting-dialog";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
+import { useLive, useLiveOne } from "../live";
+import { useMeetingInvites } from "../meeting-invites";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Segmented, Select, Toolbar, type FilterDef } from "../toolbar";
 import { AvatarGroup, Badge, Button, buttonClass, Card, Empty, IconButton, iconButtonClass, Person, Row, rowLink, Status, textLink } from "../ui";
@@ -30,8 +32,12 @@ function useCanEditMeeting() {
   return (m: Meeting) => isWritable(ws) && ((can(ws, "project.access_all") && can(ws, "meeting.manage")) || (m.organizer_id === ws.userId && isTeam(ws)) || canp(ws, m.project_id, "meeting.manage"));
 }
 
+const cancelled = (id: string) => ({ optimistic: { table: "meetings", id, patch: { status: "cancelled" } } });
+const attendanceId = (a: Pick<Participant, "meeting_id" | "user_id">) => `${a.meeting_id}:${a.user_id}`;
+
 function MeetingMenu({ meeting, participantIds }: { meeting: Meeting; participantIds: string[] }) {
   const { ws } = useLookups();
+  const invite = useMeetingInvites();
   const { run } = useRun();
   const { confirm } = useFeedback();
   const { trash } = useTrash();
@@ -43,8 +49,9 @@ function MeetingMenu({ meeting, participantIds }: { meeting: Meeting; participan
   if (editable) {
     items.push({ label: "Edit", icon: Pencil, onSelect: () => setEditing(true) });
     if (meeting.status === "scheduled") items.push({ label: "Cancel meeting", onSelect: async () => {
-      if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true }))
-        await run((db) => mustAffect(db.from("meetings").update({ status: "cancelled" }).eq("id", meeting.id).select("id")), "Meeting cancelled");
+      if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true })) {
+        if (await run((db) => mustAffect(db.from("meetings").update({ status: "cancelled" }).eq("id", meeting.id).select("id")), "Meeting cancelled", cancelled(meeting.id))) void invite(meeting.id, "cancel");
+      }
     } });
     items.push({ type: "separator" }, { label: "Delete", icon: Trash2, danger: true, onSelect: () => void trash("meeting", meeting.id, meeting.title, "Its notes, decisions, action items and files go with it and come back when restored.") });
   }
@@ -56,8 +63,11 @@ function MeetingMenu({ meeting, participantIds }: { meeting: Meeting; participan
   );
 }
 
-export function MeetingTable({ meetings, attendance, newestFirst }: { meetings: Meeting[]; attendance: Attendance[]; newestFirst?: boolean }) {
+export function MeetingTable({ meetings: source, attendance: invited, newestFirst, show = "all" }: { meetings: Meeting[]; attendance: Attendance[]; newestFirst?: boolean; show?: "upcoming" | "past" | "all" }) {
   const { ws, projectOf, nameOf } = useLookups();
+  const upcoming = (m: Meeting) => m.status === "scheduled" && m.ends_at >= new Date().toISOString();
+  const meetings = useLive("meetings", source, (m) => show === "all" || upcoming(m) === (show === "upcoming"));
+  const attendance = useLive("attendance", invited, () => true, attendanceId);
   const zone = ws.profile.timezone;
   const base = `/w/${ws.workspace.id}`;
   const [term, setTerm] = useState("");
@@ -113,8 +123,10 @@ export type CalendarView = "month" | "week" | "day" | "agenda";
 
 const longDate = (day: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
-export function Calendar({ meetings, attendance, view, date }: { meetings: Meeting[]; attendance: Attendance[]; view: CalendarView; date: string }) {
+export function Calendar({ meetings: source, attendance: invited, view, date }: { meetings: Meeting[]; attendance: Attendance[]; view: CalendarView; date: string }) {
   const { ws, projectOf, nameOf } = useLookups();
+  const meetings = useLive("meetings", source, () => true);
+  const attendance = useLive("attendance", invited, () => true, attendanceId);
   const router = useRouter();
   const zone = ws.profile.timezone;
   const today = todayIn(zone);
@@ -237,6 +249,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
   items: ActionItem[]; canAdd?: boolean; canEditAll?: boolean; meetingId?: string; meetingProject?: string | null; showMeeting?: boolean; titles?: Record<string, string>;
 }) {
   const { ws, nameOf, projectOf } = useLookups();
+  const rows = useLive("action_items", items, (i) => i.meeting_id === meetingId);
   const { run, busy } = useRun();
   const { trash } = useTrash();
   const [editing, setEditing] = useState<ActionItem | "new" | null>(null);
@@ -248,11 +261,11 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
   const current = editing && editing !== "new" ? editing : null;
 
   return (
-    <Card flush title={`Action items (${items.filter((i) => i.status === "open").length} open)`}
+    <Card flush title={`Action items (${rows.filter((i) => i.status === "open").length} open)`}
       actions={canAdd && meetingId && <Button small onClick={() => setEditing("new")}><Plus size={13} />Add</Button>}>
-      {items.length === 0 ? <Empty compact icon={ListChecks} title="No action items" /> : (
+      {rows.length === 0 ? <Empty compact icon={ListChecks} title="No action items" /> : (
         <ul className="divide-y divide-line">
-          {items.map((i) => {
+          {rows.map((i) => {
             const mine = i.assignee_id === ws.userId;
             // Participants amend only what they created; whoever runs the meeting may amend everything.
             const amend = !!canAdd && (!!canEditAll || i.created_by === ws.userId);
@@ -260,7 +273,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
             return (
               <li key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
                 <input type="checkbox" aria-label={`Mark "${i.title}" ${i.status === "done" ? "open" : "done"}`} className="check" checked={i.status === "done"} disabled={busy || !isWritable(ws) || !(amend || mine || (showMeeting && can(ws, "project.access_all") && can(ws, "meeting.manage")))}
-                  onChange={(e) => void run((db) => mustAffect(db.from("action_items").update({ status: e.target.checked ? "done" : "open" }).eq("id", i.id).select("id")), e.target.checked ? "Marked done" : "Reopened")} />
+                  onChange={(e) => { const status = e.target.checked ? "done" : "open"; void run((db) => mustAffect(db.from("action_items").update({ status }).eq("id", i.id).select("id")), status === "done" ? "Marked done" : "Reopened", { optimistic: { table: "action_items", id: i.id, patch: { status } }, sound: status === "done" ? "complete" : undefined }); }} />
                 <div className="min-w-44 flex-1">
                   <p className={clsx("text-[13px]", i.status === "done" && "text-muted line-through")}>{i.title}</p>
                   {showMeeting && <Link href={`/w/${ws.workspace.id}/meetings/${i.meeting_id}`} className="text-[11px] text-faint hover:underline">{titles?.[i.meeting_id] ?? "Open meeting"}</Link>}
@@ -291,9 +304,11 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
             ]}
             onSubmit={async (v) => {
               const row = { title: v.title, assignee_id: nullable(v.assignee_id), due_date: nullable(v.due_date), shared_with_client: v.shared_with_client };
-              const ok = await run((db) => current
-                ? mustAffect(db.from("action_items").update(row).eq("id", current.id).select("id"))
-                : must(db.from("action_items").insert({ ...row, meeting_id: meetingId, workspace_id: ws.workspace.id }).select("id")), "Action item saved");
+              const ok = await run(async (db, apply) => {
+                if (current) return mustAffect(db.from("action_items").update(row).eq("id", current.id).select("id"));
+                const created = await must<ActionItem>(db.from("action_items").insert({ ...row, meeting_id: meetingId, workspace_id: ws.workspace.id }).select("*").single());
+                apply({ table: "action_items", id: created.id, insert: created });
+              }, "Action item saved", { optimistic: current ? { table: "action_items", id: current.id, patch: row } : undefined });
               if (ok) setEditing(null);
             }} />
         </Modal>
@@ -308,7 +323,7 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
   const { trash } = useTrash();
   const [editing, setEditing] = useState<MeetingNote | "new" | null>(null);
   const current = editing && editing !== "new" ? editing : null;
-  const list = notes.filter((n) => n.kind === kind);
+  const list = useLive("meeting_notes", notes, (n) => n.meeting_id === meetingId).filter((n) => n.kind === kind);
   const title = kind === "minutes" ? "Minutes of meeting" : "Decisions";
   return (
     <Card title={title} flush actions={canWrite && <Button small onClick={() => setEditing("new")}><Plus size={13} />Add</Button>}>
@@ -340,9 +355,12 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
               { name: "shared_with_client", label: "Share with client participants", type: "checkbox" },
             ]}
             onSubmit={async (v) => {
-              const ok = await run((db) => current
-                ? mustAffect(db.from("meeting_notes").update({ body: v.body, shared_with_client: v.shared_with_client }).eq("id", current.id).select("id"))
-                : must(db.from("meeting_notes").insert({ ...v, meeting_id: meetingId, workspace_id: ws.workspace.id }).select("id")), "Saved");
+              const changes = { body: v.body, shared_with_client: v.shared_with_client };
+              const ok = await run(async (db, apply) => {
+                if (current) return mustAffect(db.from("meeting_notes").update(changes).eq("id", current.id).select("id"));
+                const created = await must<MeetingNote>(db.from("meeting_notes").insert({ ...v, meeting_id: meetingId, workspace_id: ws.workspace.id }).select("*").single());
+                apply({ table: "meeting_notes", id: created.id, insert: created });
+              }, "Saved", { optimistic: current ? { table: "meeting_notes", id: current.id, patch: changes } : undefined });
               if (ok) setEditing(null);
             }} />
         </Modal>
@@ -351,8 +369,23 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
   );
 }
 
-export function MeetingView({ meeting, participants, notes, actions, files }: { meeting: Meeting; participants: Participant[]; notes: MeetingNote[]; actions: ActionItem[]; files: Attachment[] }) {
+export type MeetingEmail = { user_id: string; method: "REQUEST" | "CANCEL"; status: "queued" | "sending" | "sent" | "failed" | "skipped"; error: string | null };
+
+/** What happened to one person's invitation email. "Emailed" means the mail service accepted it. */
+function EmailState({ email }: { email: MeetingEmail }) {
+  const what = email.method === "CANCEL" ? "Cancellation" : "Invitation";
+  const [tone, label] = email.status === "sent" ? ["success" as const, `${what} emailed`]
+    : email.status === "failed" ? ["danger" as const, "Email failed"]
+    : email.status === "skipped" ? ["neutral" as const, "Not emailed"]
+    : ["info" as const, "Email waiting"];
+  return <p className={clsx("text-[11px]", tone === "danger" ? "text-danger" : "text-faint")} title={email.error ?? undefined}>{label}{email.error && email.status !== "sent" ? `: ${email.error}` : ""}</p>;
+}
+
+export function MeetingView({ meeting: source, participants: invited, notes, actions, files, invitations = [] }: { meeting: Meeting; participants: Participant[]; notes: MeetingNote[]; actions: ActionItem[]; files: Attachment[]; invitations?: MeetingEmail[] }) {
   const { ws, nameOf, projectOf } = useLookups();
+  const meeting = useLiveOne("meetings", source);
+  const participants = useLive("attendance", invited, (p) => p.meeting_id === source.id, attendanceId);
+  const invite = useMeetingInvites();
   const { run, busy } = useRun();
   const { confirm } = useFeedback();
   const { trash } = useTrash();
@@ -361,7 +394,7 @@ export function MeetingView({ meeting, participants, notes, actions, files }: { 
   const canEditMeeting = useCanEditMeeting()(meeting);
   const canWrite = canEditMeeting || (isWritable(ws) && !!mine && (meeting.project_id ? canp(ws, meeting.project_id, "meeting.contribute") : can(ws, "meeting.contribute")));
   const zone = ws.profile.timezone;
-  const setStatus = (status: string, message: string) => run((db) => mustAffect(db.from("meetings").update({ status }).eq("id", meeting.id).select("id")), message);
+  const setStatus = (status: string, message: string) => run((db) => mustAffect(db.from("meetings").update({ status }).eq("id", meeting.id).select("id")), message, { optimistic: { table: "meetings", id: meeting.id, patch: { status } } });
 
   return (
     <>
@@ -374,7 +407,7 @@ export function MeetingView({ meeting, participants, notes, actions, files }: { 
         <div className="flex flex-wrap gap-2">
           {meeting.meeting_url && meeting.status === "scheduled" && <a className={buttonClass("primary")} href={meeting.meeting_url} target="_blank" rel="noopener noreferrer"><Video size={14} />Join meeting</a>}
           {canEditMeeting && meeting.status === "scheduled" && <Button disabled={busy} onClick={() => void setStatus("completed", "Meeting marked completed")}>Mark completed</Button>}
-          {canEditMeeting && meeting.status === "scheduled" && <Button disabled={busy} onClick={async () => { if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true })) await setStatus("cancelled", "Meeting cancelled"); }}>Cancel meeting</Button>}
+          {canEditMeeting && meeting.status === "scheduled" && <Button disabled={busy} onClick={async () => { if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true }) && await setStatus("cancelled", "Meeting cancelled")) void invite(meeting.id, "cancel"); }}>Cancel meeting</Button>}
           {canEditMeeting && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <MeetingDialog meeting={meeting} participantIds={participants.map((p) => p.user_id)} onClose={close} />} />}
           {canEditMeeting && (
             <Button variant="danger" aria-label="Delete meeting" title="Delete meeting" disabled={busy} onClick={async () => {
@@ -387,7 +420,7 @@ export function MeetingView({ meeting, participants, notes, actions, files }: { 
         <div className="card mb-4 flex flex-wrap items-center gap-2 px-4 py-2.5">
           <p className="mr-auto text-[13px]">Your response: <strong className="capitalize">{mine.response}</strong></p>
           {(["accepted", "declined"] as const).filter((r) => r !== mine.response).map((r) => (
-            <Button key={r} small variant={r === "accepted" ? "primary" : "secondary"} disabled={busy} onClick={() => void run((db) => mustAffect(db.from("meeting_participants").update({ response: r }).eq("meeting_id", meeting.id).eq("user_id", ws.userId).select("user_id")), "Response saved")}>{r === "accepted" ? "Accept" : "Decline"}</Button>
+            <Button key={r} small variant={r === "accepted" ? "primary" : "secondary"} disabled={busy} onClick={() => void run((db) => mustAffect(db.from("meeting_participants").update({ response: r }).eq("meeting_id", meeting.id).eq("user_id", ws.userId).select("user_id")), "Response saved", { optimistic: { table: "attendance", id: attendanceId(mine), patch: { response: r } } })}>{r === "accepted" ? "Accept" : "Decline"}</Button>
           ))}
         </div>
       )}
@@ -411,10 +444,17 @@ export function MeetingView({ meeting, participants, notes, actions, files }: { 
             {meeting.timezone !== zone && <Row label="Meeting zone">{fmtTime(meeting.starts_at, meeting.timezone)} – {fmtTime(meeting.ends_at, meeting.timezone)} ({meeting.timezone})</Row>}
             <Row label="Link">{meeting.meeting_url ? <a className="break-all text-accent-text hover:underline" href={meeting.meeting_url} target="_blank" rel="noopener noreferrer">{meeting.meeting_url}</a> : <span className="text-faint">—</span>}</Row>
           </dl></Card>
-          <Card title={`Participants (${participants.length})`} flush>
-            <ul className="divide-y divide-line">{participants.map((p) => (
-              <li key={p.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={nameOf(p.user_id)} /><Badge dot tone={p.response === "accepted" ? "success" : p.response === "declined" ? "danger" : "neutral"}>{p.response}</Badge></li>
-            ))}</ul>
+          <Card title={`Participants (${participants.length})`} flush
+            actions={canEditMeeting && invitations.some((i) => i.status === "failed" || i.status === "queued") && <Button small onClick={() => void invite(meeting.id, "retry")}>{invitations.some((i) => i.status === "failed") ? "Retry email" : "Send now"}</Button>}>
+            <ul className="divide-y divide-line">{participants.map((p) => {
+              const email = invitations.find((i) => i.user_id === p.user_id);
+              return (
+                <li key={p.user_id} className="px-4 py-2 text-[13px]">
+                  <div className="flex items-center justify-between gap-2"><Person name={nameOf(p.user_id)} /><Badge dot tone={p.response === "accepted" ? "success" : p.response === "declined" ? "danger" : "neutral"}>{p.response}</Badge></div>
+                  {email && <EmailState email={email} />}
+                </li>
+              );
+            })}</ul>
           </Card>
           {!canScheduleMeeting(ws) && !canWrite && !isClient(ws) && <p className="text-xs text-muted">Only the organizer, project managers and admins can change this meeting.</p>}
         </aside>

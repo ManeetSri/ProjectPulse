@@ -1,8 +1,12 @@
 # Final blocker report
 
+> Superseded by the [stabilization report](stabilization-report.md). Brevo has since been replaced by the Gmail API and the hosting target is Netlify; this page records the earlier state.
+
 Date: 3 December 2026. Nothing was deployed, no account was created or connected, and no real email or push message was sent. Migration 14 was applied to the live database by the owner after the first version of this report.
 
-**Update, 3 December 2026, afternoon:** the owner created the Vercel project and merged the app into `main`. At 14:52 IST `https://project-pulse-ten-iota.vercel.app` served only the files in `public/`: `favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, the two icons tried and the service worker returned 200, while `/`, `/login`, `/signup`, `/dashboard`, `/manifest.webmanifest` and `/api/cron/deliver` returned 404. The likely cause is a framework preset of **Other**, fixed in the project when it was imported before `main` held the app. `vercel.json` now sets `"framework": "nextjs"`; the fix is not yet deployed. Firebase variables are now present in the local settings file and the private key parses; no push message has been sent.
+**Update, 3 December 2026, afternoon:** the owner created the Vercel project and merged the app into `main`. At 14:52 IST `https://project-pulse-ten-iota.vercel.app` served only the files in `public/`: `favicon.ico`, `favicon.svg`, `apple-touch-icon.png`, the two icons tried and the service worker returned 200, while `/`, `/login`, `/signup`, `/dashboard`, `/manifest.webmanifest` and `/api/cron/deliver` returned 404. The likely cause is a framework preset of **Other**, fixed in the project when it was imported before `main` held the app. `vercel.json` now sets `"framework": "nextjs"`. Firebase variables are now present in the local settings file and the private key parses; no push message has been sent.
+
+**Second update, 3 December 2026:** the fix and the Vercel settings were deployed. On the live address `/login`, `/signup`, `/forgot-password`, the favicons, a 192 px icon, the manifest and the service worker returned 200; `/` and `/dashboard` redirected to sign-in; the scheduled route and the three signed-in API routes returned 401 without credentials; the unconfigured webhook returned 503. The scripts loaded by the public pages use the same Supabase project as the local settings and contain none of the Supabase secret key, the Firebase service account address, the demo password or a private key. The project held no accounts at that time. Signed-in features, downloads and exports have not been tested on the live site.
 
 ## Blockers
 
@@ -13,7 +17,7 @@ Date: 3 December 2026. Nothing was deployed, no account was created or connected
 | Email templates | One layout built from the dashboard's colours and mark; 15 application samples and 5 Supabase templates, each with plain text | Rendered in the browser, light and dark; no horizontal overflow at 320, 375 and 760 px for all 20; long names and missing values checked. Real mail clients not tested | **PASS** (rendered review) |
 | Supabase SMTP | Exact values and generated templates documented; the script can test the SMTP login | No authentication email sent | **BLOCKED** |
 | Firebase push | Registration, refresh, cleanup, worker, server sending, test button | Unit tests only, including the real worker file in a simulated worker scope. In the browser the worker registered at `/`, and the app reports push as not set up | **BLOCKED** (Firebase project) |
-| Vercel migration | Netlify configuration removed, Vercel configuration added and now selects Next.js, large download streamed | Local production build. The live deployment serves only static files (see the update above) | **FAIL** (fix awaiting deployment) |
+| Vercel migration | Netlify configuration removed, Vercel configuration added and now selects Next.js, large download streamed | Local production build; live public pages, assets and signed-out route checks (see the second update). Signed-in features not yet tested live | **PASS** (deployment and public checks) |
 | Signup | Template, redirect and clearer messages | Not run | **BLOCKED** (real mailbox) |
 | Password reset | Template, session cleanup | Not run | **BLOCKED** (real mailbox) |
 | Invitation acceptance | Brevo email, delivery status | Database rules tested automatically; email path not run | **BLOCKED** (real mailbox) |
@@ -21,7 +25,7 @@ Date: 3 December 2026. Nothing was deployed, no account was created or connected
 | Screen reader | Code-level fixes and a checklist | No VoiceOver or NVDA session | **BLOCKED** (manual session) |
 | Favicon | The existing green "P" mark as ICO, SVG, 16, 32, 180, 192, 512, maskable and badge images, with a web app manifest | All URLs return 200 on the production build; page head links to them; sizes tested; images inspected. Look at your own tab and bookmark once to confirm | **PASS** |
 
-Related documents: [setup guide](vercel-and-email-setup.md), [mailbox tests](mailbox-tests.md), [screen reader report](screen-reader-report.md).
+Related documents: setup guide (since replaced), [mailbox tests](mailbox-tests.md), [screen reader report](screen-reader-report.md).
 
 ## 1. Files
 
@@ -57,7 +61,7 @@ Related documents: [setup guide](vercel-and-email-setup.md), [mailbox tests](mai
 
 ## 3. Environment variables
 
-Listed with explanations in [`.env.example`](../.env.example), and by environment in the [setup guide](vercel-and-email-setup.md#environment-variables).
+Listed with explanations in [`.env.example`](../.env.example), and by environment in the [setup guide](netlify-and-gmail-setup.md#environment-variables).
 
 - Required: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
 - Server: `SUPABASE_SECRET_KEY`, `APP_BASE_URL`, `NEXT_PUBLIC_SITE_URL`, `CRON_SECRET`
@@ -67,7 +71,7 @@ Listed with explanations in [`.env.example`](../.env.example), and by environmen
 
 ## 4. Brevo dashboard
 
-[Setup guide, section 2](vercel-and-email-setup.md#2-brevo): add and verify a sender, create an API key, create an SMTP key, confirm transactional sending is activated, review authorised IPs, then run `npm run email:check` and `npm run email:send -- <address>`.
+[Setup guide, section 2](netlify-and-gmail-setup.md#2-brevo): add and verify a sender, create an API key, create an SMTP key, confirm transactional sending is activated, review authorised IPs, then run `npm run email:check` and `npm run email:send -- <address>`.
 
 ## 5. Can the sender work without a custom domain?
 
@@ -75,11 +79,11 @@ Listed with explanations in [`.env.example`](../.env.example), and by environmen
 
 ## 6. Supabase SMTP values
 
-Host `smtp-relay.brevo.com`; port `587` (STARTTLS) or `465` (SSL/TLS); username: the Login on Brevo's SMTP tab; password: an SMTP key (not the API key); sender: the verified address; sender name `ProjectPulse`. Templates and URL settings are in the [setup guide, section 3](vercel-and-email-setup.md#3-supabase-auth).
+Host `smtp-relay.brevo.com`; port `587` (STARTTLS) or `465` (SSL/TLS); username: the Login on Brevo's SMTP tab; password: an SMTP key (not the API key); sender: the verified address; sender name `ProjectPulse`. Templates and URL settings are in the [setup guide, section 3](netlify-and-gmail-setup.md#3-supabase-auth).
 
 ## 7. Firebase
 
-A free project with a web app, a Web Push key pair and a service account: [setup guide, section 4](vercel-and-email-setup.md#4-firebase-web-push). No service account file is stored in the repository.
+A free project with a web app, a Web Push key pair and a service account: [setup guide, section 4](netlify-and-gmail-setup.md#4-firebase-web-push). No service account file is stored in the repository.
 
 | Push scenario | Evidence so far | Real device |
 |---|---|---|
@@ -96,7 +100,7 @@ A free project with a web app, a Web Push key pair and a service account: [setup
 
 ## 8. Vercel
 
-[Setup guide, section 5](vercel-and-email-setup.md#5-vercel). The free Hobby plan is limited by Vercel's terms to personal or non-commercial use; check that before using it for a commercial product.
+[Setup guide, section 5](netlify-and-gmail-setup.md#5-vercel). The free Hobby plan is limited by Vercel's terms to personal or non-commercial use; check that before using it for a commercial product.
 
 ## 9. Tests run
 
@@ -119,14 +123,14 @@ A free project with a web app, a Web Push key pair and a service account: [setup
 2. Set up Brevo and prove delivery with `npm run email:send`.
 3. Set Supabase custom SMTP, templates, security notices and redirect URLs.
 4. Create the Firebase project and add its variables.
-5. Decide about the Vercel Hobby terms. Deploy the `vercel.json` fix to `main`, with the variables saved in Vercel, and re-test the live site.
+5. Decide about the Vercel Hobby terms. Create an owner account and test the signed-in features, downloads and exports on the live site.
 6. Create the Brevo webhook (`npm run email:webhook -- --confirm`).
 7. Run [mailbox-tests.md](mailbox-tests.md) with your mailboxes.
 8. Run the [screen reader checklist](screen-reader-report.md#manual-checklist).
 
 ## 11. Remaining problems and limits
 
-- Nothing external is proven: delivery, push, a working deployment and the screen reader pass are all open.
+- Delivery, push, the signed-in live checks and the screen reader pass are all open.
 - Firebase has deprecated the web registration-token API the app uses, with no removal date. Moving to Installation IDs needs `firebase-admin` 14.1 or later.
 - Brevo only rejects a repeated send for about 30 minutes. The outbox's unique key is the main protection; a send accepted but never recorded could repeat after that window.
 - Notification email needs `SUPABASE_SECRET_KEY`. It goes out when someone uses the app, or at the daily scheduled run.

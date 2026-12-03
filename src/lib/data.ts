@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { isUuid } from "./ids";
 import type { Viewer } from "./permissions";
 import { createClient, getUser } from "./supabase/server";
 import type { Member, Profile, Project, Role, Workspace } from "./types";
@@ -12,17 +13,35 @@ export function unwrap<T>(result: { data: unknown; error: { message: string } | 
 }
 
 /**
+ * Starts a page's own queries without waiting for the workspace checks to finish. Row Level
+ * Security applies to those queries regardless, and a visitor without access is still redirected.
+ */
+export async function withWorkspace<T>(workspaceId: string, load: () => Promise<T>) {
+  if (!isUuid(workspaceId)) await getWorkspace(workspaceId);
+  return Promise.all([getWorkspace(workspaceId), load()]);
+}
+
+/**
  * Reads every matching row. The API caps each response (1,000 rows by default), so anything
  * that totals or lists records pages through until nothing is left.
  */
 export async function fetchAll<T>(query: () => { order: (column: string) => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> } }) {
   const rows: T[] = [];
   for (;;) {
-    const page = unwrap<T[]>(await query().order("id").range(rows.length, rows.length + 999));
-    if (page.length === 0) return rows;
+    const page = unwrap<T[]>(await query().order("id").range(rows.length, rows.length + PAGE - 1));
     rows.push(...page);
+    // A short page is the last one, so most lists need a single request.
+    if (page.length < PAGE) return rows;
   }
 }
+/** Looks up many ids a hundred at a time (to keep request addresses short), all batches at once. */
+export async function inBatches<T>(ids: string[], load: (batch: string[]) => Promise<T[]>) {
+  const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
+  return (await Promise.all(batches.map(load))).flat();
+}
+
+/** Kept below the API's own cap (1,000 rows by default) so a short page always means the end. */
+const PAGE = 500;
 
 export const requireProfile = cache(async () => {
   const user = await getUser();
@@ -34,10 +53,11 @@ export const requireProfile = cache(async () => {
 });
 
 export const getMemberships = cache(async () => {
-  const profile = await requireProfile();
+  const user = await getUser();
+  if (!user) redirect("/login");
   const db = await createClient();
   const rows = unwrap<{ role: Role; workspaces: Workspace }[]>(
-    await db.from("workspace_members").select("role, workspaces!inner(*)").eq("user_id", profile.id).is("deactivated_at", null));
+    await db.from("workspace_members").select("role, workspaces!inner(*)").eq("user_id", user.id).is("deactivated_at", null));
   return rows.map((r) => ({ role: r.role, workspace: r.workspaces })).sort((a, b) => a.workspace.name.localeCompare(b.workspace.name));
 });
 
@@ -60,19 +80,21 @@ type MemberRow = { user_id: string; role: Role; created_at: string; profiles: { 
  * the database on every request; a removed or unauthorised visitor is sent to their workspace list.
  */
 export const getWorkspace = cache(async (workspaceId: string): Promise<WorkspaceContext> => {
-  const profile = await requireProfile();
-  const memberships = await getMemberships();
-  const current = memberships.find((m) => m.workspace.id === workspaceId);
-  if (!current) redirect("/workspaces?notice=no-access");
+  if (!isUuid(workspaceId)) redirect("/workspaces?notice=no-access");
   const db = await createClient();
-  const [accessRes, projectsRes, membersRes, activityRes] = await Promise.all([
+  // Asked together: Row Level Security returns nothing for a workspace the viewer is not in,
+  // and the membership check below still turns them away before anything is shown.
+  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes] = await Promise.all([
+    requireProfile(),
+    getMemberships(),
     db.rpc("my_access", { p_workspace: workspaceId }),
     db.from("projects").select("*, project_members(user_id, project_role)").eq("workspace_id", workspaceId).order("name"),
     db.from("workspace_members").select("user_id, role, created_at, profiles!workspace_members_user_id_fkey!inner(*)").eq("workspace_id", workspaceId).is("deactivated_at", null),
     db.from("member_activity").select("user_id, last_active_at").eq("workspace_id", workspaceId),
   ]);
+  const current = memberships.find((m) => m.workspace.id === workspaceId);
   const access = unwrap<Access | null>(accessRes);
-  if (!access) redirect("/workspaces?notice=no-access");
+  if (!current || !access) redirect("/workspaces?notice=no-access");
   const projects = unwrap<ProjectRow[]>(projectsRes).map(({ project_members, ...p }) => ({
     ...p, member_ids: project_members.map((m) => m.user_id), project_roles: Object.fromEntries(project_members.map((m) => [m.user_id, m.project_role])),
   }));

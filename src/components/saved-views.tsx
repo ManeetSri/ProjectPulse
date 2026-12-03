@@ -19,23 +19,23 @@ export function SavedViews({ page, current, apply }: { page: "tasks" | "bugs"; c
   const [active, setActive] = useState("");
   const applied = useRef(false);
   const latest = useRef(apply);
-  latest.current = apply;
+  useEffect(() => { latest.current = apply; });
 
-  const load = useCallback(async () => {
+  const read = useCallback(async () => {
     const { data, error } = await supabase().from("saved_views").select("id, name, config, is_default").eq("workspace_id", ws.workspace.id).eq("page", page).order("name");
-    if (error) return null;
-    setViews(data as SavedView[]);
-    return data as SavedView[];
+    return error ? null : (data as SavedView[]);
   }, [ws.workspace.id, page]);
+  const load = useCallback(async () => { const list = await read(); if (list) setViews(list); }, [read]);
 
   useEffect(() => {
     if (!ws.upToDate) return;
-    void load().then((list) => {
+    void read().then((list) => {
+      if (list) setViews(list);
       const preferred = list?.find((v) => v.is_default);
       if (preferred && !applied.current) { latest.current(preferred.config); setActive(preferred.id); }
       applied.current = true;
     });
-  }, [load, ws.upToDate]);
+  }, [read, ws.upToDate]);
   if (!ws.upToDate) return null;
 
   const change = async (work: PromiseLike<{ error: { message: string; code?: string } | null }>, done: string) => {

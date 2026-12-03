@@ -1,10 +1,12 @@
 "use client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { flushDeliveries } from "@/lib/delivery-flush";
+import type { Change } from "@/lib/overlay";
+import { play, type Sound } from "@/lib/sound";
 import { useFeedback } from "./feedback";
+import { useMutate } from "./live";
 
 type Result<T> = PromiseLike<{ data: T | null; error: { message: string; code?: string } | null }>;
 
@@ -32,28 +34,34 @@ export async function mustAffect(query: Result<unknown>) {
   if (!Array.isArray(rows) || rows.length === 0) throw new Error("You don't have permission to do that.");
 }
 
+export type RunOptions = {
+  /** Shown at once and undone automatically if the write fails. */
+  optimistic?: Change | Change[];
+  sound?: Sound;
+};
+
 /** Runs a mutation as the signed-in user, reports the outcome and refreshes server data. */
 export function useRun() {
   const { toast } = useFeedback();
-  const router = useRouter();
+  const mutate = useMutate();
   const [saving, setSaving] = useState(false);
-  const [refreshing, startTransition] = useTransition();
+  const running = useRef(0);
 
-  async function run(action: (db: SupabaseClient) => Promise<unknown>, success?: string): Promise<boolean> {
+  async function run(action: (db: SupabaseClient, apply: (change: Change | Change[]) => void) => Promise<unknown>, success?: string, options?: RunOptions): Promise<boolean> {
+    running.current++;
     setSaving(true);
     try {
-      await action(supabase());
+      await mutate((apply) => action(supabase(), apply), options?.optimistic);
       if (success) toast(success);
-      startTransition(() => router.refresh());
+      if (options?.sound) play(options.sound);
       flushDeliveries();
       return true;
     } catch (e) {
       toast(friendlyError(e), "error");
-      startTransition(() => router.refresh());
       return false;
     } finally {
-      setSaving(false);
+      if (--running.current === 0) setSaving(false);
     }
   }
-  return { run, busy: saving || refreshing };
+  return { run, busy: saving };
 }

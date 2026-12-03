@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { appBaseUrl } from "../app-url";
 import { EMAIL_DEFAULTS } from "../constants";
-import type { SendResult } from "./brevo";
+import type { SendResult } from "./gmail";
 import { composeEmail, linkTarget, type EmailRecords, type QueuedEmail } from "./compose";
 import type { RenderedEmail } from "./layout";
 
@@ -83,9 +83,9 @@ export async function runQueue(db: SupabaseClient, deliver: Deliver): Promise<Di
         continue;
       }
       const result = await deliver(row.kind, `outbox/${row.id}`, composed.to, composed.mail, composed.toName);
-      if (result.ok || result.duplicate) {
+      if (result.ok) {
         summary.accepted++;
-        await finish({ status: "accepted", to_email: composed.to, provider_id: result.ok ? result.id : null, error: null });
+        await finish({ status: "accepted", to_email: composed.to, provider_id: result.id, error: null });
       } else if (result.retryable) await retry(result.error);
       else {
         summary.failed++;

@@ -69,6 +69,7 @@ function Preview({ file, onClose }: { file: Attachment; onClose: () => void }) {
 function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; onClose: () => void }) {
   const { ws } = useLookups();
   const { run, busy } = useRun();
+  const { confirm } = useFeedback();
   const [visibility, setVisibility] = useState<string>(file.visibility);
   const [people, setPeople] = useState<string[]>([]);
   const project = ws.projects.find((p) => p.id === file.project_id);
@@ -96,7 +97,7 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" disabled={busy} onClick={async () => {
-          if (visibility === "client" && file.visibility !== "client" && !window.confirm("Share this file with clients?")) return;
+          if (visibility === "client" && file.visibility !== "client" && !(await confirm({ title: "Share this file with clients?", body: "Clients who can open this record will be able to download it.", confirmLabel: "Share" }))) return;
           if (await run((db) => must(db.rpc("set_attachment_visibility", { p_id: file.id, p_visibility: visibility, p_user_ids: people })), "Visibility updated")) onClose();
         }}>Save</Button>
       </div>

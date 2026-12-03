@@ -23,6 +23,7 @@ import { Avatar, Badge, Button, buttonClass, Card, Empty, iconButtonClass, Level
 import { must, mustAffect, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
+import { useLive, useLiveOne } from "../live";
 import { Files } from "./files";
 import { HistoryPanel } from "./history-panel";
 
@@ -65,10 +66,10 @@ function TransitionDialog({ bug, to, onClose }: { bug: Bug; to: string; onClose:
             { name: "share", label: "Show this comment to clients who can see the bug", type: "checkbox" },
           ]}
           onSubmit={async (v) => {
+            const assignee = v.assignee && v.assignee !== bug.assignee_id ? v.assignee : null;
             const ok = await run((db) => must(db.rpc("transition_bug", {
-              p_bug: bug.id, p_to: to, p_comment: v.comment, p_assignee: v.assignee && v.assignee !== bug.assignee_id ? v.assignee : null,
-              p_duplicate_of: v.duplicate_of || null, p_share: v.share,
-            })), `${bug.key} is now ${target}`);
+              p_bug: bug.id, p_to: to, p_comment: v.comment, p_assignee: assignee, p_duplicate_of: v.duplicate_of || null, p_share: v.share,
+            })), `${bug.key} is now ${target}`, { optimistic: { table: "bugs", id: bug.id, patch: { status: to, ...(assignee ? { assignee_id: assignee } : {}) } }, sound: "success" });
             if (ok) onClose();
           }} />
       )}
@@ -155,8 +156,9 @@ function BugColumn({ status, bugs, allowed }: { status: Option; bugs: Bug[]; all
 
 export type RelatedTask = { id: string; key: string; title: string };
 
-export function BugTracker({ bugs, view, scope, initialProject, related = [] }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string; related?: RelatedTask[] }) {
+export function BugTracker({ bugs: source, view, scope, initialProject, related = [] }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string; related?: RelatedTask[] }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
+  const bugs = useLive("bugs", source, () => true);
   const { toast } = useFeedback();
   const client = isClient(ws);
   const zone = ws.profile.timezone;
@@ -296,11 +298,12 @@ function Lifecycle({ bug, labels }: { bug: Bug; labels: Option[] }) {
   );
 }
 
-export function BugView({ bug, comments, attachments, history, activity, relatedTask, original }: {
+export function BugView({ bug: source, comments, attachments, history, activity, relatedTask, original }: {
   bug: Bug; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[]; activity: Activity[];
   relatedTask: { id: string; key: string; title: string } | null; original: { id: string; key: string; title: string } | null;
 }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
+  const bug = useLiveOne("bugs", source);
   const { run, busy } = useRun();
   const [to, setTo] = useState<string | null>(null);
   const f = flow(bug.project_id);
@@ -314,7 +317,7 @@ export function BugView({ bug, comments, attachments, history, activity, related
   const mentionable = [...teamOf(ws, bug.project_id), ...ws.members.filter((m) => m.role === "client" && m.user_id === bug.reporter_id)];
   const checks = history.filter((h) => ["verified", "reopened"].includes(h.to_status));
   const resolution = comments.filter((c) => c.kind === "resolution");
-  const patch = (changes: Partial<Bug>, message: string) => void run((db) => mustAffect(db.from("bugs").update(changes).eq("id", bug.id).select("id")), message);
+  const patch = (changes: Partial<Bug>, message: string) => void run((db) => mustAffect(db.from("bugs").update(changes).eq("id", bug.id).select("id")), message, { optimistic: { table: "bugs", id: bug.id, patch: changes } });
   const select = (key: "severity" | "priority" | "environment", label: string, options: Option[]) => (
     <select aria-label={label} className="control" disabled={busy} value={bug[key]} onChange={(e) => patch({ [key]: e.target.value }, `${label} updated`)}>
       {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

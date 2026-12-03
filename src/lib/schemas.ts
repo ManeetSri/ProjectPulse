@@ -29,7 +29,7 @@ export const inviteSchema = z.object({ email, role: z.string().min(1), project_i
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
 const projectFields = {
-  name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200),
+  name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_user: z.string(),
   start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), visibility: z.string().min(1),
 };
 export const projectCreateSchema = z.object({

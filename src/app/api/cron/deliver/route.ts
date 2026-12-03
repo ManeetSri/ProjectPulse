@@ -9,8 +9,8 @@ export const dynamic = "force-dynamic";
 const digest = (v: string) => createHash("sha256").update(v).digest();
 
 /**
- * Scheduled run (vercel.json): creates due reminders, then delivers anything waiting, including
- * retries. Vercel sends the CRON_SECRET variable as a bearer token.
+ * Daily run (netlify/functions on Netlify, vercel.json on Vercel): creates due reminders, then
+ * delivers anything waiting, including retries. The caller sends CRON_SECRET as a bearer token.
  */
 export async function GET(request: NextRequest) {
   const secret = process.env.CRON_SECRET?.trim();

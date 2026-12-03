@@ -1,22 +1,24 @@
 "use client";
+import { useStored } from "@/lib/client-store";
 import { TimeAgo } from "../time-ago";
 import { closestCorners, DndContext, DragOverlay, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import clsx from "clsx";
 import { CalendarDays, CheckSquare, CornerDownRight, ListTodo, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, SquareKanban, Table2, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES, type Option } from "@/lib/constants";
 import { addDays, fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
 import type { Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
+import { useLive } from "../live";
 import { SavedViews } from "../saved-views";
 import { TaskDialog } from "../dialogs/task-dialog";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Segmented, Toolbar, type FilterDef } from "../toolbar";
 import { Avatar, Badge, Empty, iconButtonClass, Level, Person, rowLink, Status, Tabs, TypeTag } from "../ui";
-import { mustAffect, useRun } from "../use-run";
+import { mustAffect, useRun, type RunOptions } from "../use-run";
 import { useTrash } from "../use-trash";
 import { choices, useLookups } from "../workspace-context";
 
@@ -24,6 +26,12 @@ export const isOverdue = (t: Pick<Task, "due_date" | "status">, today: string) =
 const priorityRank = (value: string) => TASK_PRIORITIES.findIndex((p) => p.value === value);
 
 export type SprintName = { id: string; name: string; project_id: string; status: string };
+
+/** Shows a task edit at once, with the sound that suits it. */
+export const taskChange = (id: string, changes: Partial<Task>): RunOptions => ({
+  optimistic: { table: "tasks", id, patch: changes },
+  sound: changes.status === "done" ? "complete" : changes.status ? "success" : undefined,
+});
 
 export function DueDate({ task, today }: { task: Pick<Task, "due_date" | "status">; today: string }) {
   if (!task.due_date) return <span className="text-faint">—</span>;
@@ -41,7 +49,7 @@ export function TaskMenu({ task, trigger, triggerClass, afterDelete }: { task: T
   const [editing, setEditing] = useState(false);
   const fields = editableTaskFields(ws, task);
   const f = flow(task.project_id);
-  const patch = (changes: Partial<Task>, message: string) => void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message);
+  const patch = (changes: Partial<Task>, message: string) => void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), message, taskChange(task.id, changes));
   const items: MenuItem[] = [{ label: "Open task", icon: SquareArrowOutUpRight, onSelect: () => router.push(`/w/${ws.workspace.id}/tasks/${task.id}`) }];
   if (fields.size) items.push({ label: "Edit", icon: Pencil, onSelect: () => setEditing(true) });
   if (canEdit(fields, "assignee_id") && task.assignee_id !== ws.userId) items.push({ label: "Assign to me", icon: UserCheck, onSelect: () => patch({ assignee_id: ws.userId }, `${task.key} assigned to you`) });
@@ -66,6 +74,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
   tasks: Task[]; showProject?: boolean; compact?: boolean; sprints?: SprintName[]; empty?: ReactNode; emptyHint?: string; rowAction?: (t: Task) => ReactNode; pageSize?: number; keepOrder?: boolean;
 }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
+  const rows = useLive("tasks", tasks);
   const today = todayIn(ws.profile.timezone);
   const base = `/w/${ws.workspace.id}`;
   const href = (t: Task) => `${base}/tasks/${t.id}`;
@@ -93,7 +102,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right whitespace-nowrap", cell: (t) => <span className="inline-flex items-center gap-1">{rowAction?.(t)}<TaskMenu task={t} /></span> },
   ];
   return (
-    <DataTable label="Tasks" rows={tasks} columns={columns} rowKey={(t) => t.id} href={href} pageSize={pageSize ?? (compact ? 8 : 25)} initialSort={keepOrder ? undefined : { key: "due" }}
+    <DataTable label="Tasks" rows={rows} columns={columns} rowKey={(t) => t.id} href={href} pageSize={pageSize ?? (compact ? 8 : 25)} initialSort={keepOrder ? undefined : { key: "due" }}
       empty={empty ?? <Empty icon={ListTodo} title="No tasks" hint={emptyHint ?? "Nothing matches these filters."} />}
       card={(t) => (
         <div className="flex items-start gap-2">
@@ -111,8 +120,9 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
 export type TaskValues = Record<"project" | "sprint" | "type" | "status" | "priority" | "assignee" | "reporter" | "due" | "label", string>;
 const NONE: TaskValues = { project: "", sprint: "", type: "", status: "", priority: "", assignee: "", reporter: "", due: "", label: "" };
 
-export function useTaskFilters(tasks: Task[], { sprints, hide = [], initial }: { sprints?: SprintName[]; hide?: (keyof TaskValues)[]; initial?: Partial<TaskValues> } = {}) {
+export function useTaskFilters(source: Task[], { sprints, hide = [], initial, accept }: { sprints?: SprintName[]; hide?: (keyof TaskValues)[]; initial?: Partial<TaskValues>; /** Which newly created tasks belong in this list. */ accept?: (t: Task) => boolean } = {}) {
   const { ws, flow } = useLookups();
+  const tasks = useLive("tasks", source, accept);
   const [term, setTerm] = useState("");
   const [values, setValues] = useState<TaskValues>({ ...NONE, ...initial });
   const f = flow(values.project);
@@ -207,10 +217,9 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { t
   const { ws, flow } = useLookups();
   const { run } = useRun();
   const today = todayIn(ws.profile.timezone);
-  const [items, setItems] = useState(tasks);
+  const items = useLive("tasks", tasks);
   const [dragging, setDragging] = useState<Task | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
-  useEffect(() => setItems(tasks), [tasks]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
@@ -224,10 +233,8 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { t
   const movable = (t: Task) => canEdit(editableTaskFields(ws, t), "status");
   const move = async (task: Task, status: string) => {
     if (task.status === status) return;
-    const position = Date.now() / 1000;
-    setItems((list) => list.map((t) => (t.id === task.id ? { ...t, status, position } : t)));
-    const ok = await run((db) => mustAffect(db.from("tasks").update({ status, position }).eq("id", task.id).select("id")));
-    if (!ok) setItems(tasks);
+    const changes = { status, position: Date.now() / 1000 };
+    await run((db) => mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id")), undefined, taskChange(task.id, changes));
   };
   const drop = ({ active, over }: DragEndEvent) => {
     setDragging(null);
@@ -249,14 +256,19 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { t
         })}
       </div>
       <p className="text-[11px] text-faint">Drag a card, or use its menu, to change status. Only moves your role allows are saved.</p>
-      <DragOverlay>{dragging && <div className={clsx(cardClass, "border-accent shadow-pop")}><CardBody task={dragging} today={today} /></div>}</DragOverlay>
+      <DragOverlay>{dragging && <div className={clsx(cardClass, "drag-lift border-accent shadow-pop")}><CardBody task={dragging} today={today} /></div>}</DragOverlay>
       {adding && <TaskDialog defaults={{ project_id: projectId || undefined, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
     </DndContext>
   );
 }
 
-export function FilteredBoard({ tasks, sprints, projectId, sprintId, includeBacklog }: { tasks: Task[]; sprints?: SprintName[]; projectId?: string; sprintId?: string; includeBacklog?: boolean }) {
-  const { filtered, values, bar } = useTaskFilters(tasks, { sprints, hide: ["status", ...(projectId ? ["project" as const] : [])] });
+export function FilteredBoard({ tasks, sprints, projectId, sprintId, includeBacklog, mine, within }: {
+  tasks: Task[]; sprints?: SprintName[]; projectId?: string; sprintId?: string; includeBacklog?: boolean;
+  /** Limits which newly created tasks join this board: those of one person, or of these sprints. */
+  mine?: string; within?: string[];
+}) {
+  const accept = (t: Task) => (!projectId || t.project_id === projectId) && (!sprintId || t.sprint_id === sprintId) && (!mine || t.assignee_id === mine) && (!within || within.includes(t.sprint_id ?? ""));
+  const { filtered, values, bar } = useTaskFilters(tasks, { sprints, accept, hide: ["status", ...(projectId ? ["project" as const] : [])] });
   return (
     <>
       {bar()}
@@ -281,12 +293,12 @@ const SCOPE_EMPTY: Record<string, string> = {
 };
 
 /** The full task list with scopes, filters and a list/board switch. */
-export function TaskExplorer({ tasks, sprints, scope, path }: { tasks: Task[]; sprints: SprintName[]; scope: string; path: string }) {
+export function TaskExplorer({ tasks: source, sprints, scope, path }: { tasks: Task[]; sprints: SprintName[]; scope: string; path: string }) {
   const { ws } = useLookups();
+  const tasks = useLive("tasks", source, () => true);
   const today = todayIn(ws.profile.timezone);
-  const [view, setView] = useState<"list" | "board">("list");
-  useEffect(() => setView(localStorage.getItem("pp-task-view") === "board" ? "board" : "list"), []);
-  const choose = (v: "list" | "board") => { setView(v); localStorage.setItem("pp-task-view", v); };
+  const [savedView, choose] = useStored("pp-task-view");
+  const view = savedView === "board" ? "board" : "list";
   const scoped = useMemo(() => tasks.filter((t) => inScope(t, scope, ws.userId, today)), [tasks, scope, ws.userId, today]);
   const { filtered, values, bar, snapshot, restore } = useTaskFilters(scoped, { sprints });
   const base = `/w/${ws.workspace.id}`;

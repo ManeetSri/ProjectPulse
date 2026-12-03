@@ -18,7 +18,8 @@ export function projectRows(projects: Project[], members: Member[], progress: Pr
       return role ? ["project_admin", "project_manager"].includes(role) : m.role === "project_manager";
     });
     return {
-      id: p.id, name: p.name, key: p.key, description: p.description, client: p.client_name, status: p.status, visibility: p.visibility,
+      id: p.id, name: p.name, key: p.key, description: p.description, status: p.status, visibility: p.visibility,
+      client: p.client_name || members.find((m) => m.role === "client" && p.member_ids.includes(m.user_id))?.name || "",
       start: p.start_date, due: p.deadline, updated: p.updated_at ?? p.created_at,
       done: row?.done_tasks ?? 0, total: row?.total_tasks ?? 0,
       team: team.map((m) => m.name), managers: managers.map((m) => m.name), managerIds: managers.map((m) => m.user_id),

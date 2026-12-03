@@ -53,6 +53,8 @@ export async function createDb(before?: string) {
   return db;
 }
 
+// Rows come straight from arbitrary test queries, so their shape cannot be known here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
 /** Run SQL exactly as the REST API would for a signed-in user (or anon when uid is null). */

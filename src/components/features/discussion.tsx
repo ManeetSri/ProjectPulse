@@ -1,11 +1,13 @@
 "use client";
 import { TimeAgo } from "../time-ago";
+import clsx from "clsx";
 import { History, MessageSquare, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { fmtDateTime } from "@/lib/format";
 import { canManageProject, isClient, isWritable } from "@/lib/permissions";
 import type { Activity, Comment, StatusEvent } from "@/lib/types";
+import { useLive } from "../live";
 import { Avatar, Badge, Button, Empty, IconButton } from "../ui";
 import { must, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
@@ -14,8 +16,10 @@ import { useLookups } from "../workspace-context";
 type Kind = "task" | "bug";
 type Target = { kind: Kind; entityId: string; projectId: string };
 
-export function Comments({ target, comments, mentionable }: { target: Target; comments: Comment[]; mentionable: { user_id: string; name: string }[] }) {
+export function Comments({ target, comments: source, mentionable }: { target: Target; comments: Comment[]; mentionable: { user_id: string; name: string }[] }) {
   const { ws, nameOf } = useLookups();
+  const table = `${target.kind}_comments`;
+  const comments = useLive(table, source, (c) => (c as Comment & Record<string, unknown>)[`${target.kind}_id`] === target.entityId);
   const { run, busy } = useRun();
   const { trash } = useTrash();
   const [body, setBody] = useState("");
@@ -23,15 +27,22 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
   const client = isClient(ws);
   const hasVisibility = target.kind === "bug" && !client;
   const [internal, setInternal] = useState(true);
-  const table = `${target.kind}_comments`;
 
   const submit = async () => {
     const text = body.trim();
     if (!text) return;
     const row: Record<string, unknown> = { [`${target.kind}_id`]: target.entityId, body: text, mentions: mentions.filter((id) => text.includes(`@${nameOf(id)}`)) };
     if (target.kind === "bug") row.is_internal = client ? false : internal;
-    const ok = await run((db) => must(db.from(table).insert(row).select("id")), "Comment added");
-    if (ok) { setBody(""); setMentions([]); }
+    // Shown and cleared straight away; the words come back if the comment is not saved.
+    const draft = { body, mentions };
+    const id = `pending-${Date.now()}`;
+    setBody("");
+    setMentions([]);
+    const ok = await run((db) => must(db.from(table).insert(row).select("id")), "Comment added", {
+      optimistic: { table, id, insert: { ...row, id, author_id: ws.userId, created_at: new Date().toISOString(), pending: true } },
+      sound: "success",
+    });
+    if (!ok) { setBody((now) => now || draft.body); setMentions((now) => (now.length ? now : draft.mentions)); }
   };
 
   return (
@@ -41,15 +52,15 @@ export function Comments({ target, comments, mentionable }: { target: Target; co
           {comments.map((c) => {
             const name = nameOf(c.author_id) ?? "System";
             return (
-              <li key={c.id} className="flex gap-2.5 px-4 py-3">
+              <li key={c.id} className={clsx("flex gap-2.5 px-4 py-3", c.id.startsWith("pending-") && "opacity-60")}>
                 <Avatar name={name} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[13px] font-medium">{name}</span>
-                    <span className="text-[11px] text-faint"><TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} /></span>
+                    <span className="text-[11px] text-faint">{c.id.startsWith("pending-") ? "Sending…" : <TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} />}</span>
                     {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
                     {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
-                    {isWritable(ws) && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
+                    {isWritable(ws) && !c.id.startsWith("pending-") && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
                       <IconButton label="Delete comment" danger className="ml-auto !size-6" onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={13} /></IconButton>
                     )}
                   </div>

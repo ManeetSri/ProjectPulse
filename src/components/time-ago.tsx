@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useIsClient } from "@/lib/client-store";
 import { timeAgo } from "@/lib/format";
 
 /**
@@ -7,7 +7,6 @@ import { timeAgo } from "@/lib/format";
  * The difference is expected here; the browser's value replaces it after load.
  */
 export function TimeAgo({ value, title }: { value: string; title?: string }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useIsClient();
   return <time key={mounted ? "browser" : "server"} dateTime={value} title={title} suppressHydrationWarning>{timeAgo(value)}</time>;
 }
