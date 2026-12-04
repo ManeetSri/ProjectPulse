@@ -10,15 +10,15 @@ import type { Meeting } from "@/lib/types";
 import { RequestMeetingButton } from "../features/meeting-requests";
 import { Modal } from "../feedback";
 import { Form, type Field } from "../form";
-import { GoogleMeetingDialog } from "./google-meeting-dialog";
+import { ZoomMeetingDialog } from "./zoom-meeting-dialog";
 import { useMeetingInvites } from "../meeting-invites";
 import { must, useRun } from "../use-run";
 import { canOpen, choices, DialogButton, useLookups } from "../workspace-context";
 
-/** New meetings, and Google ones, go through Google Meet. Older meetings keep the form they were made with. */
+/** New meetings go through Zoom. Older ones with a pasted link keep the form they were made with. */
 export function MeetingDialog({ meeting, participantIds, projectId, date, onClose }: { meeting?: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
-  if (meeting && meeting.provider !== "google_meet") return <PastedLinkDialog meeting={meeting} participantIds={participantIds} onClose={onClose} />;
-  return <GoogleMeetingDialog meeting={meeting} projectId={projectId} date={date} onClose={onClose} />;
+  if (meeting && meeting.provider !== "zoom") return <PastedLinkDialog meeting={meeting} participantIds={participantIds} onClose={onClose} />;
+  return <ZoomMeetingDialog meeting={meeting} projectId={projectId} date={date} onClose={onClose} />;
 }
 
 function PastedLinkDialog({ meeting, participantIds, projectId, date, onClose }: { meeting: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
@@ -47,7 +47,7 @@ function PastedLinkDialog({ meeting, participantIds, projectId, date, onClose }:
         return choices(ws.members.filter((m) => m.user_id !== (meeting?.organizer_id ?? ws.userId) && (!project || canOpen(project, m))));
       },
     },
-    { name: "meeting_url", label: "Meeting link", type: "url", placeholder: "https://meet.google.com/… (Google Meet, Zoom or Teams)", help: "Paste a link you created in your meeting tool." },
+    { name: "meeting_url", label: "Meeting link", type: "url", placeholder: "https://zoom.us/j/… or another meeting link", help: "Paste a link you created in your meeting tool." },
     { name: "agenda", label: "Agenda", type: "textarea" },
     { name: "description", label: "Description", type: "textarea", rows: 2 },
     { name: "status", label: "Status", type: "select", options: MEETING_STATUSES, hidden: !meeting },

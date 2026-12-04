@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AssistButton } from "@/components/ai/assist";
-import type { SyncDetail } from "@/components/features/meeting-google";
+import type { SyncDetail } from "@/components/features/meeting-zoom";
 import { MeetingView, type MeetingEmail } from "@/components/features/meetings";
 import { Crumbs } from "@/components/shell/crumbs";
 import { getWorkspace, unwrap } from "@/lib/data";

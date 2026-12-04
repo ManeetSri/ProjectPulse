@@ -199,7 +199,14 @@ const MEETING_COPY: Record<MeetingMessage, { prefix: string; eyebrow: string; to
   removed: { prefix: "Removed from", eyebrow: "Meeting", tone: "neutral", text: "You're no longer on the participant list. The attached file removes it from your calendar." },
 };
 
-export function meetingInvitation(c: Meeting & { change: MeetingMessage }): RenderedEmail {
+const ZOOM_COPY: Record<MeetingMessage, string> = {
+  invited: "You're invited to a Zoom meeting. The attached file adds it to your calendar.",
+  updated: "Something changed. The attached file updates your calendar.",
+  cancelled: "This meeting is off. The attached file removes it from your calendar.",
+  removed: "You're no longer invited. The attached file removes it from your calendar.",
+};
+
+export function meetingInvitation(c: Meeting & { change: MeetingMessage; /** Invited by address, with no account. */ guest?: boolean; dates?: string[]; zoom?: boolean }): RenderedEmail {
   const copy = MEETING_COPY[c.change];
   const live = c.change === "invited" || c.change === "updated";
   return renderEmail({
@@ -208,11 +215,11 @@ export function meetingInvitation(c: Meeting & { change: MeetingMessage }): Rend
     tone: copy.tone,
     title: c.meeting,
     greeting: hello(c.recipientName),
-    paragraphs: [[copy.text], ...(live ? meetingText(c) : [])],
+    paragraphs: [[c.zoom ? ZOOM_COPY[c.change] : copy.text], ...(live ? meetingText(c) : []), ...(c.dates && c.dates.length > 1 ? [[{ strong: live ? "Dates: " : "Dates affected: " }, attendeeList(c.dates)!]] : [])],
     details: live ? meetingDetails(c) : meetingDetails({ ...c, location: null }),
-    cta: { label: live ? "View and reply" : "Open ProjectPulse", url: c.url },
-    note: "Times are shown in the time zone set in your profile.",
-    ...noticeFooter(c),
+    cta: c.guest ? (live && c.location ? { label: "Join with Zoom", url: c.location } : undefined) : { label: live ? "View and reply" : "Open ProjectPulse", url: c.url },
+    note: c.guest ? "Times are shown in the meeting's time zone." : "Times are shown in the time zone set in your profile.",
+    ...(c.guest ? { reason: `You're getting this because ${c.organiser ?? "someone"} added your address to this meeting in ProjectPulse.` } : noticeFooter(c)),
   });
 }
 

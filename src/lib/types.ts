@@ -86,7 +86,7 @@ export type Meeting = {
   starts_at: string; ends_at: string; timezone: string; organizer_id: string | null; agenda: string; meeting_url: string;
   status: "scheduled" | "completed" | "cancelled";
   /** Absent before the database update; older meetings are "manual" with a pasted link. */
-  provider?: "manual" | "google_meet"; series_id?: string | null; series_rule?: import("./meetings").Rule | null; is_exception?: boolean;
+  provider?: "manual" | "google_meet" | "zoom"; series_id?: string | null; series_rule?: import("./meetings").Rule | null; is_exception?: boolean;
   sync_status?: "none" | "pending" | "synced" | "failed";
 };
 
@@ -97,7 +97,7 @@ export type MeetingRequest = {
   reviewer_id: string | null; response: string; proposed_date: string | null; proposed_time: string | null; meeting_id: string | null; created_at: string; updated_at: string;
 };
 
-export type GoogleStatus = { state: "connected" | "disconnected" | "reconnect_required"; can_manage: boolean; account_email: string | null; connected_at: string | null; last_success_at: string | null; last_error: string | null };
+export type ZoomStatus = { state: "connected" | "disconnected" | "reconnect_required"; can_manage: boolean; account_email: string | null; connected_at: string | null; last_success_at: string | null; last_error: string | null };
 
 export type Participant = { meeting_id: string; user_id: string; response: "pending" | "accepted" | "declined" };
 

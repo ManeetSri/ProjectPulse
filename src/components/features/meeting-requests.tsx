@@ -11,7 +11,7 @@ import { meetingRequestSchema } from "@/lib/schemas";
 import { timeZones } from "@/lib/timezones";
 import type { MeetingRequest } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
-import { GoogleMeetingDialog } from "../dialogs/google-meeting-dialog";
+import { ZoomMeetingDialog } from "../dialogs/zoom-meeting-dialog";
 import { Modal } from "../feedback";
 import { Form } from "../form";
 import { Badge, Button, Card, Empty, Level, Notice, Row, rowLink, Status, textLink } from "../ui";
@@ -40,7 +40,7 @@ export function MeetingRequestDialog({ projectId, onClose }: { projectId?: strin
           { name: "timezone", label: "Time zone", type: "select", half: true, options: timeZones() },
           { name: "suggested", label: "Suggested attendees", type: "checklist", options: (v) => { const p = ws.projects.find((x) => x.id === v.project_id); return choices(ws.members.filter((m) => m.user_id !== ws.userId && (!p || canOpen(p, m)))); } },
           { name: "agenda", label: "Agenda", type: "textarea" },
-          { name: "description", label: "Description", type: "textarea", rows: 2, help: "A manager decides whether to schedule it. Nothing goes to Google until then." },
+          { name: "description", label: "Description", type: "textarea", rows: 2, help: "A manager decides whether to schedule it. Nothing goes to Zoom until then." },
         ]}
         onSubmit={async (v) => {
           if (zonedToUtc(v.date, v.start_time, v.timezone) <= new Date().toISOString()) { await run(async () => { throw new Error("Choose a time in the future"); }); return false; }
@@ -136,7 +136,7 @@ export function MeetingRequestDetail({ request: r }: { request: MeetingRequest }
           </Card>
         )}
       </div>
-      {open === "schedule" && <GoogleMeetingDialog request={r} onClose={() => setOpen("")} />}
+      {open === "schedule" && <ZoomMeetingDialog request={r} onClose={() => setOpen("")} />}
       {(open === "reject" || open === "propose") && <Answer request={r} action={open} onClose={() => setOpen("")} />}
     </div>
   );

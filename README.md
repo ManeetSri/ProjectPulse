@@ -15,7 +15,7 @@ Agile project management for teams and their clients: projects, sprints, tasks, 
     │            └── server only ──► Gmail SMTP       (email)
     │                            ──► Firebase         (browser push)
     │                            ──► Google Gemini    (AI drafts)
-    │                            ──► Google Calendar  (Meet links, invitations)
+    │                            ──► Zoom             (meeting links)
     ▼
  Supabase ── Auth · Postgres with Row Level Security · private file storage
 
@@ -36,7 +36,7 @@ Hierarchy: **Workspace → Projects → Sprints → Tasks / Bugs / Meetings**.
 |---|---|
 | `src/app` | Pages and API routes |
 | `src/components` | Interface (`features/` per area, `shell/` for navigation) |
-| `src/lib` | Logic: `ai/`, `email/`, `google/`, `brand/`, permissions, data loading |
+| `src/lib` | Logic: `ai/`, `email/`, `zoom/`, `brand/`, permissions, data loading |
 | `supabase/migrations` | The database: tables, rules, functions. Applied in filename order |
 | `supabase/templates` | Sign-in email templates for the Supabase dashboard |
 | `netlify/functions` | Scheduled jobs |
@@ -50,7 +50,7 @@ Hierarchy: **Workspace → Projects → Sprints → Tasks / Bugs / Meetings**.
 - **Projects:** visible to assigned people only, project roles, one client per project, milestones.
 - **Delivery:** sprints, tasks (board, table, backlog), full bug workflow, requirements with approval, test cases with recorded runs, project documents.
 - **Clients:** feature, change, resource and sprint requests with history and files; comments and acceptance on shared work; bug reports with follow-up questions.
-- **Meetings:** Google Meet through one central account, recurrence, outside guests, requests from Developers and QA, minutes and action items.
+- **Meetings:** Zoom links from one central account, recurrence, invitations by email to members and outside guests, requests from Developers and QA, minutes and action items.
 - **AI (optional):** drafts and suggestions for planning, requirements, bugs, tests and reports. A person reviews and applies; nothing is saved by itself.
 - **Records:** files with visibility levels, audit log, activity, trash and restore, data export (JSON, CSV, ZIP), task import from CSV.
 - **Experience:** dashboards, reports, search, in-app, email and push notifications, light, dark and system themes, privacy policy and terms.
@@ -101,7 +101,7 @@ npm run dev
 ## Known limitations
 
 - Email shows "accepted", not "delivered": bounces arrive in the sending mailbox. A personal Gmail account sends about 500 a day and new mail may be filed as spam.
-- Google Meet only. Changes made inside Google Calendar are not read back.
+- Zoom only, hosted by one account: a free account ends meetings at 40 minutes and 100 people. Changes made inside Zoom are not read back, attendance is not tracked, and a repeating series shares one link.
 - AI uses Google Gemini only, reads a limited part of large projects and can be wrong.
 - Files up to 10 MB, fixed types, no virus scan. Exports up to 50 MB. No whole-workspace import.
 - No custom roles or workflow stages, time tracking, two-factor sign-in or live updates of other people's changes.

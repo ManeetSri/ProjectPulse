@@ -1,6 +1,6 @@
 /**
  * Netlify scheduled function: every ten minutes, asks the application to finish pending Meet links
- * and retry meeting changes that did not reach Google. Runs only on published deploys.
+ * and retry meeting changes that did not reach Zoom. Runs only on published deploys.
  */
 export default async function meetingSync() {
   const base = (process.env.APP_BASE_URL || process.env.URL || "").replace(/\/+$/, "");

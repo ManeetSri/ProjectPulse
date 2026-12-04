@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { syncMeetings } from "@/lib/google/service";
+import { dispatchMeetingMail } from "@/lib/email/dispatch";
+import { emailConfig } from "@/lib/email/service";
+import { syncMeetings } from "@/lib/zoom/service";
 import { isUuid } from "@/lib/ids";
 import { createLimiter } from "@/lib/rate-limit";
 import { sameOrigin } from "@/lib/same-origin";
@@ -9,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 export const maxDuration = 60;
 const perPerson = createLimiter(40, 60_000);
 
-/** Sends one meeting's waiting changes to Google now, for someone who may schedule it. */
+/** Sends one meeting's waiting changes to Zoom now, then its invitations, for someone who may schedule it. */
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const body = (await request.json().catch(() => null)) as { meetingId?: unknown; retry?: unknown } | null;
@@ -31,6 +33,12 @@ export async function POST(request: NextRequest) {
     try { configured = (await syncMeetings(admin, meetingId)) !== null; }
     catch (e) { console.error(JSON.stringify({ event: "meeting_sync.dispatch_failed", meeting: meetingId, message: (e as Error).message.slice(0, 200) })); configured = true; }
   }
+  // Invitations that cannot leave now stay queued for the scheduled run.
+  let emailed = false;
+  if (admin && configured && emailConfig().ready) {
+    try { emailed = !!(await dispatchMeetingMail(admin)); }
+    catch (e) { console.error(JSON.stringify({ event: "meeting_mail.dispatch_failed", meeting: meetingId, message: (e as Error).message.slice(0, 200) })); }
+  }
   const [meeting, after] = await Promise.all([db.from("meetings").select("sync_status, meeting_url").eq("id", meetingId).maybeSingle(), db.rpc("meeting_sync_detail", { p_meeting: meetingId })]);
-  return NextResponse.json({ configured, status: meeting.data?.sync_status ?? "pending", url: meeting.data?.meeting_url ?? "", error: (after.data as { error?: string | null } | null)?.error ?? undefined });
+  return NextResponse.json({ configured, emailed, status: meeting.data?.sync_status ?? "pending", url: meeting.data?.meeting_url ?? "", error: (after.data as { error?: string | null } | null)?.error ?? undefined });
 }

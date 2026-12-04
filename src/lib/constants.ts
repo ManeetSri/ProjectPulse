@@ -141,7 +141,7 @@ export const NOTIFICATION_TYPES: { value: string; label: string }[] = [
   { value: "meeting_reminder", label: "Meeting reminders" },
   { value: "meeting_request", label: "Meeting requests to review" },
   { value: "meeting_request_update", label: "Updates on my meeting requests" },
-  { value: "meeting_sync_failed", label: "Meetings that could not reach Google" },
+  { value: "meeting_sync_failed", label: "Meetings that could not reach Zoom" },
   { value: "action_item_assigned", label: "Action item assigned to me" },
   { value: "action_item_overdue", label: "Overdue action items" },
   { value: "sprint", label: "Sprint started or completed" },

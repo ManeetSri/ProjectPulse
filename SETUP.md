@@ -1,40 +1,37 @@
 # ProjectPulse setup
 
-State on 4 December 2026. **Nothing is deployed yet.**
+State on 4 December 2026. **Deployed; first live checks in progress.**
 
 ## Status
 
 | Item | State |
 |---|---|
 | Supabase project | ✅ Created |
-| Test data | ✅ Removed: no accounts, workspaces or files. 358 leftover log and queue rows remain |
-| Database updates 01–24 | ✅ Applied; live tables, functions and permissions match the migrations (checked 4 December) |
+| Test data | ✅ Removed: no accounts, workspaces or files. Leftover queue rows cleared; 344 audit rows kept |
+| Database updates 01–24 | ✅ Applied; live tables, functions and permissions matched the migrations (checked 4 December) |
+| Database update 25 (Zoom) | ✅ Applied 4 December; the code that uses it is not yet deployed |
 | Gmail SMTP | ✅ Settings in `.env.local`; sign-in and encryption verified. No send tested since the latest changes |
 | Firebase (push) | ⚠️ Settings in `.env.local`; never tried on a device |
-| Code | ⚠️ Latest changes not committed; `main` is behind; nothing pushed |
-| Netlify | ❌ Not set up |
-| Supabase sign-in addresses and email | ❌ Not set for a deployed site |
-| First administrator | ❌ Not created |
-| Google Meet | ❌ Not configured; never tried with real Google |
+| Code | ✅ Pushed and merged into `main` (pull request 6) |
+| Netlify | ✅ Deployed; sends invitation and welcome email (accepted by Gmail) |
+| Supabase sign-up email | ✅ Sign-up and confirmation work (Supabase SMTP, hook off). Password reset not yet checked |
+| First administrator | ✅ Created, with one workspace and three projects; one project manager joined by invitation |
+| Zoom meetings | ❌ Code not yet deployed; Zoom not configured and never tried with real Zoom (tested against a local stand-in) |
 | AI (Gemini) | ❌ Not configured; never tried with real Gemini |
 
 ## What is left, in order
 
 ### 1. Database: done
 
-Updates 01–24 are applied. For a future update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.
+Updates 01–25 are applied. Update 25 moved meetings to Zoom, so deploy the code that uses it: until then the live site's older meeting screens do not match the database.
 
-### 2. Optional cleanup, before anyone signs up
+For a later update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.
 
-Removes 14 leftover queue rows. The 344 audit rows of deleted test workspaces stay unless you uncomment Part B in the file. It refuses to run once an account exists.
+### 2. Cleanup: done
 
-```bash
-pbcopy < supabase/optional/pre-release-cleanup.sql
-```
+### 3. Code: done
 
-### 3. Code
-
-Commit the changes, push `projectpulse-initial-build`, and merge it into `main` on GitHub. The repository is public; make it private if that is not intended.
+`main` holds the released code. The repository is public; make it private if that is not intended.
 
 ### 4. Netlify
 
@@ -51,9 +48,9 @@ Commit the changes, push `projectpulse-initial-build`, and merge it into `main` 
 ### 5. Supabase sign-in and email
 
 1. **Authentication → URL Configuration:** Site URL = the site address; Redirect URLs = `https://YOUR-SITE.netlify.app/**` and `http://localhost:3000/**`.
-2. Choose **one** way to send sign-up and reset email:
-   - **Send Email hook:** Authentication → Hooks → Send Email → `https://YOUR-SITE.netlify.app/api/auth/email-hook`, generate a secret, set it as `SUPABASE_SEND_EMAIL_HOOK_SECRET` in Netlify, redeploy. Check no hook still points at the old Vercel address, or sign-up fails.
-   - **Supabase SMTP:** Authentication → Emails → SMTP Settings (`smtp.gmail.com`, 587, your address, App Password), then paste the templates below again.
+2. Send sign-up and reset email with **Supabase SMTP**: first switch off any Send Email hook (Authentication → Hooks). Then Authentication → Emails → SMTP Settings: host `smtp.gmail.com`, port `587`, your Gmail address as user and sender, sender name `ProjectPulse`, the App Password. Paste the templates below.
+
+   The Send Email hook is not recommended here: Supabase waits only 5 seconds, and on 4 December sign-up failed with "Failed to reach hook within maximum time" although the request had reached the app.
 
 | Template in Supabase | Subject | File in `supabase/templates/` |
 |---|---|---|
@@ -77,7 +74,8 @@ Sign in and create your workspace and first project.
 
 ### 7. Check on the live site
 
-- [ ] Sign up, sign in, sign out, reset password.
+- [x] Sign up, confirm and sign in.
+- [ ] Sign out and reset password.
 - [ ] Create a project; upload and download a file.
 - [ ] Invite a second address for each role; a Client must not see internal work, a Developer only assigned projects.
 - [ ] Client: send a request, a sprint request with a file, and a bug.
@@ -92,14 +90,18 @@ Add `--dry-run` to only check the message. If it lands in Spam: open it, ⋮ →
 
 ## Optional features
 
-### Google Meet
+### Zoom meetings
 
-1. console.cloud.google.com: new project, enable **Google Calendar API**.
-2. Google Auth Platform: external audience, publishing status **In production** (in "Testing" the connection expires after 7 days). Scopes: `openid`, `userinfo.email`, `calendar.events.owned`.
-3. Create a **Web application** OAuth client with redirect URIs `https://YOUR-SITE.netlify.app/api/google/callback` and `http://localhost:3000/api/google/callback`.
-4. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_TOKEN_KEY` (`openssl rand -base64 32`). Redeploy.
-5. As the named administrator: **Settings → Google Meet → Connect**.
-6. Test: create a meeting with an outside guest, join as the guest without the central account present, change it, cancel it, and try a weekly series. A free account ends group calls at 60 minutes.
+One Zoom account hosts every meeting. It needs a **Server-to-Server OAuth** app; if your account does not offer that type, meetings cannot be connected.
+
+1. Deploy the Zoom code (database update 25 is already applied).
+2. Sign in at [marketplace.zoom.us](https://marketplace.zoom.us) with the hosting account → **Develop → Build App → Server-to-Server OAuth App**.
+3. Fill in the app and developer contact details. Add these scopes: `meeting:write:meeting:admin`, `meeting:update:meeting:admin`, `meeting:delete:meeting:admin`, `user:read:user:admin`. **Activate** the app.
+4. In Netlify, set `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` and `ZOOM_CLIENT_SECRET` from the app's **App Credentials** page (mark the last two secret). Delete any `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_TOKEN_KEY`. Redeploy.
+5. As the named administrator: **Settings → Zoom → Connect Zoom**.
+6. Test with an outside guest address you own: create a meeting, check both invitation emails and their calendar files, join as the guest without the host present, change it, cancel it, and try a weekly series.
+
+Good to know: a free account ends meetings at **40 minutes** and 100 people; anyone with the link and its passcode can join (there is no waiting room); invitations come from ProjectPulse's Gmail, so email must work.
 
 ### AI
 
@@ -130,7 +132,7 @@ Open the deployed site, **Settings → My notifications → Enable push → Send
 | `CRON_SECRET` | Scheduled jobs | Yes | ❌ (Netlify) |
 | `NEXT_PUBLIC_FIREBASE_*` (API key, project, sender, app ID, VAPID) | Push | No | ✅ |
 | `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY` | Sending push | Key | ✅ |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_KEY` | Google Meet | Last two | ❌ |
+| `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID`, `ZOOM_CLIENT_SECRET` | Zoom meetings | Last two | ❌ |
 | `GEMINI_API_KEY` (and optional `AI_*`) | AI | Key | ❌ |
 
 While you work locally, set `EMAIL_ENABLED=false` unless you are testing email: mail sent from your computer links to `localhost`. A `DEMO_PASSWORD` line in `.env.local` is no longer used and can be deleted.
