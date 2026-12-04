@@ -1,6 +1,6 @@
 import {
   Activity, BarChart3, Bug, CalendarDays, Download, FolderKanban, Inbox, LayoutDashboard, ListTodo, ListTree, MailPlus, ScrollText, Settings,
-  ShieldCheck, SquareKanban, Timer, Trash2, UserCheck, Users, Video, type LucideIcon,
+  ShieldCheck, Sparkles, SquareKanban, Timer, Trash2, UserCheck, Users, Video, type LucideIcon,
 } from "lucide-react";
 import { canVisit, type Section, type Viewer } from "@/lib/permissions";
 
@@ -11,6 +11,7 @@ export const NAV: { label: string; items: NavItem[] }[] = [
   { label: "Overview", items: [
     { path: "overview", label: "Dashboard", icon: LayoutDashboard },
     { path: "my-work", label: "My work", icon: UserCheck },
+    { path: "assistant", label: "AI assistant", icon: Sparkles },
   ] },
   { label: "Workspace", items: [
     { path: "projects", label: "Projects", icon: FolderKanban },

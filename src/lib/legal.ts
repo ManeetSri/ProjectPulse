@@ -9,7 +9,7 @@ export const LEGAL = {
   contactEmail: "support.projectpulse@gmail.com",
   /** The country whose law governs the terms, for example "India". */
   country: "India",
-  updated: "3 December 2026",
+  updated: "4 December 2026",
 };
 
 export const LEGAL_PAGES = [{ href: "/privacy", label: "Privacy Policy" }, { href: "/terms", label: "Terms of Use" }] as const;

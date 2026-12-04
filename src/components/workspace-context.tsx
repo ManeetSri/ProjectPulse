@@ -1,8 +1,8 @@
 "use client";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import { workflow } from "@/lib/constants";
+import { CLIENT_BUG_LABELS, workflow } from "@/lib/constants";
 import type { WorkspaceContext } from "@/lib/data";
-import { hasWorkspaceWideAccess } from "@/lib/permissions";
+import { hasWorkspaceWideAccess, isClient } from "@/lib/permissions";
 import type { Member, Project } from "@/lib/types";
 import { AvatarImages, avatarUrl } from "./avatar";
 import { Button } from "./ui";
@@ -29,7 +29,10 @@ export function useLookups() {
     ws,
     nameOf: (id: string | null | undefined) => (id ? ws.members.find((m) => m.user_id === id)?.name ?? "Former member" : null),
     projectOf: (id: string | null | undefined) => ws.projects.find((p) => p.id === id),
-    flow: (projectId?: string | null) => workflow(ws.workspace.settings.workflow, ws.projects.find((p) => p.id === projectId)?.settings),
+    flow: (projectId?: string | null) => {
+      const named = workflow(ws.workspace.settings.workflow, ws.projects.find((p) => p.id === projectId)?.settings);
+      return isClient(ws) ? { ...named, bugStatuses: named.bugStatuses.map((o) => ({ ...o, label: CLIENT_BUG_LABELS[o.value] ?? o.label })) } : named;
+    },
   };
 }
 

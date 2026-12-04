@@ -17,6 +17,8 @@ export const PERMISSIONS = [
   "meeting.request", "meeting.create", "meeting.manage", "meeting.contribute", "reports.view", "reports.team",
   "comments.create", "attachments.view", "attachments.upload", "attachments.manage",
   "client_request.create", "client_request.review",
+  "ai.use", "ai.manage", "requirement.view", "requirement.manage", "requirement.approve", "test.view", "test.manage", "test.execute",
+  "document.view", "document.manage", "work.review",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -116,7 +118,7 @@ export function canUpload(v: Viewer, place: Place) {
   if (place.type === "workspace") return can(v, "workspace.update");
   if (place.type === "meeting") return !!place.canContribute;
   if (!canp(v, place.projectId, "attachments.upload")) return false;
-  return place.type === "bug" || canp(v, place.projectId, "internal.view");
+  return place.type === "bug" || place.type === "request" || canp(v, place.projectId, "internal.view");
 }
 export function canShareFiles(v: Viewer, place: Place) {
   if (place.type === "workspace") return false;
@@ -144,6 +146,7 @@ const SECTIONS = {
   team: (v: Viewer) => can(v, "workspace.manage_members") || canAny(v, "project.manage_members"),
   invitations: (v: Viewer) => can(v, "workspace.manage_members"),
   requests: (v: Viewer) => can(v, "client_request.create") || can(v, "client_request.review"),
+  assistant: (v: Viewer) => can(v, "ai.use"),
   audit: canSeeAudit,
   roles: (v: Viewer) => can(v, "workspace.manage_roles"),
   export: (v: Viewer) => can(v, "workspace.export"),

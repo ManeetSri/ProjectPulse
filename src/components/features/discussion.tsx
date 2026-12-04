@@ -5,7 +5,7 @@ import { History, MessageSquare, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { fmtDateTime } from "@/lib/format";
-import { canManageProject, isClient, isWritable } from "@/lib/permissions";
+import { canManageProject, canp, isClient, isWritable } from "@/lib/permissions";
 import type { Activity, Comment, StatusEvent } from "@/lib/types";
 import { useLive } from "../live";
 import { Avatar, Badge, Button, Empty, IconButton } from "../ui";
@@ -14,7 +14,7 @@ import { useTrash } from "../use-trash";
 import { useLookups } from "../workspace-context";
 
 type Kind = "task" | "bug";
-type Target = { kind: Kind; entityId: string; projectId: string };
+type Target = { kind: Kind; entityId: string; projectId: string; shared?: boolean };
 
 export function Comments({ target, comments: source, mentionable }: { target: Target; comments: Comment[]; mentionable: { user_id: string; name: string }[] }) {
   const { ws, nameOf } = useLookups();
@@ -27,10 +27,17 @@ export function Comments({ target, comments: source, mentionable }: { target: Ta
   const client = isClient(ws);
   const hasVisibility = target.kind === "bug" && !client;
   const [internal, setInternal] = useState(true);
+  // On a task the client can see, a manager may address one comment to them.
+  const mayWriteClient = target.kind === "task" && !!target.shared && canp(ws, target.projectId, "task.update_any");
+  const [toClient, setToClient] = useState(false);
 
   const submit = async () => {
     const text = body.trim();
     if (!text) return;
+    if (mayWriteClient && toClient) {
+      if (await run((db) => must(db.rpc("comment_shared_task", { p_task: target.entityId, p_body: text })), "Sent to the client", { sound: "success" })) { setBody(""); setToClient(false); }
+      return;
+    }
     const row: Record<string, unknown> = { [`${target.kind}_id`]: target.entityId, body: text, mentions: mentions.filter((id) => text.includes(`@${nameOf(id)}`)) };
     if (target.kind === "bug") row.is_internal = client ? false : internal;
     // Shown and cleared straight away; the words come back if the comment is not saved.
@@ -59,6 +66,7 @@ export function Comments({ target, comments: source, mentionable }: { target: Ta
                     <span className="text-[13px] font-medium">{name}</span>
                     <span className="text-[11px] text-faint">{c.id.startsWith("pending-") ? "Sending…" : <TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} />}</span>
                     {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
+                    {c.client_visible && <Badge tone="info">Shared with client</Badge>}
                     {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
                     {isWritable(ws) && !c.id.startsWith("pending-") && (c.author_id === ws.userId || canManageProject(ws, target.projectId)) && (
                       <IconButton label="Delete comment" danger className="ml-auto !size-6" onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={13} /></IconButton>
@@ -90,7 +98,10 @@ export function Comments({ target, comments: source, mentionable }: { target: Ta
             {hasVisibility && (
               <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="check" checked={internal} onChange={(e) => setInternal(e.target.checked)} />Internal (hidden from clients)</label>
             )}
-            <Button type="submit" variant="primary" small className="ml-auto" disabled={busy || !body.trim()}>Comment</Button>
+            {mayWriteClient && (
+              <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" className="check" checked={toClient} onChange={(e) => setToClient(e.target.checked)} />Send to the client</label>
+            )}
+            <Button type="submit" variant="primary" small className="ml-auto" disabled={busy || !body.trim()}>{toClient ? "Send to client" : "Comment"}</Button>
           </div>
         </form>
       )}

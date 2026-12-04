@@ -46,7 +46,7 @@ describe("menus and pages, from the permissions the database actually returns", 
     const viewer = { userId: user, role: access.role, workspace: { id: f.ws, archived_at: null } as Workspace, projects, permissions: access.permissions, projectPermissions: access.projects };
     return visibleNav(viewer).flatMap((g) => g.items.map((i) => i.path)).sort();
   };
-  const common = ["bugs", "calendar", "meetings", "overview", "projects", "settings"];
+  const common = ["assistant", "bugs", "calendar", "meetings", "overview", "projects", "settings"];
   const team = ["activity", "backlog", "board", "my-work", "reports", "sprints", "tasks"];
   const everything = [...common, ...team, "audit", "export", "invitations", "requests", "roles", "team", "trash"].sort();
 
@@ -59,7 +59,7 @@ describe("menus and pages, from the permissions the database actually returns", 
     assert.deepEqual(await sections(f.u.client), [...common, "requests"].sort());
   });
   test("every restricted page applies the same rule itself", () => {
-    for (const section of ["activity", "audit", "backlog", "board", "export", "invitations", "my-work", "reports", "requests", "roles", "sprints", "tasks", "team", "trash"]) {
+    for (const section of ["activity", "assistant", "audit", "backlog", "board", "export", "invitations", "my-work", "reports", "requests", "roles", "sprints", "tasks", "team", "trash"]) {
       const page = readFileSync(`src/app/w/[workspaceId]/${section}/page.tsx`, "utf8");
       assert.ok(page.includes(`!canVisit(ctx, "${section}")) return <AccessDenied`), section);
     }

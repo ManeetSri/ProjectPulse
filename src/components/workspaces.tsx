@@ -1,5 +1,5 @@
 "use client";
-import { Building2, Plus } from "lucide-react";
+import { Building2, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -8,6 +8,7 @@ import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate } from "@/lib/format";
 import { workspaceSchema } from "@/lib/schemas";
 import { signOut } from "@/lib/sign-out";
+import { WorkspacePlanner } from "./ai/workspace-planner";
 import { DataTable, type Column } from "./data-table";
 import { Modal, useFeedback } from "./feedback";
 import { Form, type Field } from "./form";
@@ -23,11 +24,14 @@ const createFields: Field[] = [
   { name: "description", label: "Description", type: "textarea" },
 ];
 
-export function WorkspaceDialog({ onClose }: { onClose: () => void }) {
+export function WorkspaceDialog({ ai, onClose }: { ai?: boolean; onClose: () => void }) {
   const { run } = useRun();
   const router = useRouter();
+  const [planning, setPlanning] = useState(false);
+  if (planning) return <Modal title="Plan a new workspace" onClose={onClose} wide><WorkspacePlanner onBack={() => setPlanning(false)} onDone={onClose} /></Modal>;
   return (
     <Modal title="New workspace" onClose={onClose}>
+      {ai && <div className="mb-3"><Button small onClick={() => setPlanning(true)}><Sparkles size={13} aria-hidden />Plan with AI</Button></div>}
       <Form schema={workspaceSchema} defaults={{ name: "", slug: "", description: "" }} fields={createFields} submitLabel="Create workspace" onCancel={onClose}
         onSubmit={async (v) => {
           const ok = await run(async (db) => {
@@ -40,12 +44,12 @@ export function WorkspaceDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function NewWorkspaceButton() {
+export function NewWorkspaceButton({ ai }: { ai?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="primary" onClick={() => setOpen(true)}><Plus size={15} />New workspace</Button>
-      {open && <WorkspaceDialog onClose={() => setOpen(false)} />}
+      {open && <WorkspaceDialog ai={ai} onClose={() => setOpen(false)} />}
     </>
   );
 }

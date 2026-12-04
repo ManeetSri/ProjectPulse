@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BUG_STATUSES, EMAIL_DEFAULTS, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
 import { fmtDate } from "@/lib/format";
-import { can, isWritable } from "@/lib/permissions";
+import { can, canAny, isClient, isWritable } from "@/lib/permissions";
 import { currentPushToken, enablePush, disablePush, pushState, type PushState } from "@/lib/push";
 import { passwordSchema, profileSchema, workspaceSchema, nullable } from "@/lib/schemas";
 import { signOut } from "@/lib/sign-out";
@@ -204,7 +204,8 @@ export function NotificationPrefs({ prefs, email }: { prefs: Pref[]; email: "rea
           <tbody>
             {NOTIFICATION_TYPES.filter((t) => (t.value !== "client_request" || can(ws, "client_request.review")) && (t.value !== "client_request_update" || can(ws, "client_request.create"))
               && (t.value !== "meeting_request" || can(ws, "meeting.manage")) && (t.value !== "meeting_request_update" || can(ws, "meeting.request"))
-              && (t.value !== "member_joined" || can(ws, "workspace.manage_members"))).map((t) => (
+              && (t.value !== "member_joined" || can(ws, "workspace.manage_members"))
+              && (t.value !== "client_feedback" || !isClient(ws)) && (t.value !== "bug_info_requested" || canAny(ws, "bug.create"))).map((t) => (
               <tr key={t.value}>
                 <td>{t.label}{ws.workspace.settings.muted_notifications?.includes(t.value) && <span className="ml-2 text-xs text-warning">turned off for this workspace</span>}</td>
                 <td><input type="checkbox" aria-label={`${t.label} in app`} className={check} disabled={busy} checked={of(t.value).in_app} onChange={(e) => void set(t.value, { in_app: e.target.checked })} /></td>

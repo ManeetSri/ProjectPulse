@@ -1,5 +1,6 @@
 import { BrandMark } from "@/components/brand";
 import Link from "next/link";
+import { aiConfig } from "@/lib/ai/server";
 import { NewWorkspaceButton, SignOutButton, TrashedWorkspaces, WorkspaceDirectory, type WorkspaceRow } from "@/components/workspaces";
 import { buttonClass, Notice, PageHeader } from "@/components/ui";
 import { getMemberships, requireProfile, unwrap } from "@/lib/data";
@@ -41,7 +42,7 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
         <span className="ml-auto flex gap-2 sm:ml-0">{back && <Link className={buttonClass("ghost")} href={`/w/${back.id}/overview`}>Back to {back.name.length > 18 ? "workspace" : back.name}</Link>}<SignOutButton /></span>
       </header>
       <main className="mx-auto max-w-6xl p-4 sm:p-7">
-        <PageHeader title="Workspaces" description="Everything you belong to. Each workspace has its own roles, projects and data." actions={mayCreate && <NewWorkspaceButton />} />
+        <PageHeader title="Workspaces" description="Everything you belong to. Each workspace has its own roles, projects and data." actions={mayCreate && <NewWorkspaceButton ai={aiConfig().ready} />} />
         {notice === "no-access" && <div className="mb-4"><Notice tone="warning">You no longer have access to that workspace.</Notice></div>}
         <WorkspaceDirectory rows={rows} mayCreate={mayCreate} />
         {trashed.length > 0 && <div className="mt-6"><TrashedWorkspaces rows={trashed} /></div>}

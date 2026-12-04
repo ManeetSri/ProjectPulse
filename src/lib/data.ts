@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { aiConfig } from "./ai/server";
 import { isUuid } from "./ids";
 import type { Viewer } from "./permissions";
 import { createClient, getUser } from "./supabase/server";
@@ -70,6 +71,8 @@ export type WorkspaceContext = Viewer & {
   /** Projects the viewer may read about but is not on. Their work is not visible. */
   otherProjects: Project[];
   mayCreateWorkspace: boolean;
+  /** Whether AI help can be offered: set up on this server, and switched on for this workspace. */
+  ai: { configured: boolean; enabled: boolean };
   members: Member[];
   memberships: MembershipSummary[];
 };
@@ -87,7 +90,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
   const db = await createClient();
   // Asked together: Row Level Security returns nothing for a workspace the viewer is not in,
   // and the membership check below still turns them away before anything is shown.
-  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes] = await Promise.all([
+  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes] = await Promise.all([
     requireProfile(),
     getMemberships(),
     db.rpc("my_access", { p_workspace: workspaceId }),
@@ -95,6 +98,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     db.from("workspace_members").select("user_id, role, created_at, profiles!workspace_members_user_id_fkey!inner(*)").eq("workspace_id", workspaceId).is("deactivated_at", null),
     db.from("member_activity").select("user_id, last_active_at").eq("workspace_id", workspaceId),
     db.rpc("can_create_workspace"),
+    db.rpc("ai_status", { p_workspace: workspaceId }),
   ]);
   const current = memberships.find((m) => m.workspace.id === workspaceId);
   const access = unwrap<Access | null>(accessRes);
@@ -114,6 +118,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
   return {
     userId: profile.id, profile, upToDate: !activityRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
     mayCreateWorkspace: createRes.data === true,
+    ai: { configured: aiConfig().ready, enabled: (aiRes.data as { enabled?: boolean } | null)?.enabled === true },
     permissions: access.permissions, projectPermissions: access.projects,
     memberships: memberships.map((m) => ({ role: m.role, workspace: { id: m.workspace.id, name: m.workspace.name, logo_path: m.workspace.logo_path, archived_at: m.workspace.archived_at } })),
   };

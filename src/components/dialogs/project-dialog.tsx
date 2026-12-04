@@ -5,6 +5,7 @@ import { PROJECT_STATUSES } from "@/lib/constants";
 import { can, canCreateProject, canManageTeam, mayStaff } from "@/lib/permissions";
 import { nullable, projectCreateSchema, projectEditSchema } from "@/lib/schemas";
 import type { Project } from "@/lib/types";
+import { AssistButton } from "../ai/assist";
 import { useAssignments } from "../features/assignments";
 import { Modal, useFeedback } from "../feedback";
 import { Form, type Field } from "../form";
@@ -51,6 +52,7 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
 
   return (
     <Modal title={project ? "Edit project" : "New project"} onClose={onClose} wide>
+      {!project && <div className="mb-3 empty:hidden"><AssistButton feature="project_proposal" label="Draft with AI" onDone={onClose} /></div>}
       <Form fields={fields} schema={project ? projectEditSchema : projectCreateSchema} defaults={initial} submitLabel={project ? "Save changes" : "Create project"} onCancel={onClose}
         onSubmit={async ({ member_ids, key, client_user, ...v }) => {
           const row = { ...v, start_date: nullable(v.start_date), deadline: nullable(v.deadline) };

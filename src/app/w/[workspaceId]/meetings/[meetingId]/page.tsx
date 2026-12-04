@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { AssistButton } from "@/components/ai/assist";
 import type { SyncDetail } from "@/components/features/meeting-google";
 import { MeetingView, type MeetingEmail } from "@/components/features/meetings";
 import { Crumbs } from "@/components/shell/crumbs";
@@ -30,6 +31,7 @@ export default async function MeetingPage({ params }: { params: Promise<{ worksp
   return (
     <>
       <Crumbs items={[{ label: "Meetings", href: "/meetings" }, { label: meeting.title }]} />
+      {meeting.project_id && <div className="mb-3 flex justify-end empty:hidden"><AssistButton feature="report" label="Summarise with AI" projectId={meeting.project_id} ids={{ meetingId }} initial={{ kind: "meeting" }} /></div>}
       <MeetingView meeting={meeting} participants={unwrap<Participant[]>(participants)} notes={unwrap<MeetingNote[]>(notes)} actions={unwrap<ActionItem[]>(actions)} files={unwrap<Attachment[]>(files)} invitations={(invitations.data ?? []) as MeetingEmail[]} sync={(sync.data ?? null) as SyncDetail | null} guests={((guests.data ?? []) as { email: string }[]).map((g) => g.email)} />
     </>
   );

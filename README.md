@@ -67,6 +67,19 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…18_client_requests.sql` | Client requests and their discussion |
 | `…19_notices_email_eligibility.sql` | Notification priority; email only to verified, deliverable addresses |
 | `…20_google_meet.sql` | Google Meet scheduling, recurrence, meeting requests, delivery queue |
+| `…21_ai.sql` | AI consent per workspace, usage without prompts, limits |
+| `…22_delivery_records.sql` | Requirements, test cases and runs, project documents |
+| `…23_client_collaboration.sql` | Sprint requests, request history and files, shared work comments and reviews, bug questions |
+
+### Upgrading a database that already runs migrations 01–19
+
+Back up the database first, then:
+
+```bash
+npm run db:bundle -- --from 20261208
+```
+
+Paste `supabase/upgrade.sql` into Supabase → SQL Editor, run it once, and **deploy the new app code at the same time**: sending a client request needs the new database. It only adds and redefines; existing records are kept.
 
 ### Upgrading a database that already runs migrations 01–15
 
@@ -160,6 +173,8 @@ npm run email:preview
 
 writes every email template to `.email-preview/` for review.
 
+AI assistance is optional and uses Google Gemini with your own AI Studio key; read [docs/ai-setup.md](docs/ai-setup.md), including the free-tier terms, before enabling it.
+
 ## 6. Demo data
 
 2 workspaces, 3 projects, 7 accounts, 3 sprints, 15 tasks, 10 bugs, 5 meetings, 2 files (one internal, one client-visible, on SHOP-BUG-1).
@@ -232,6 +247,9 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - Trash with restore, bulk restore, retention settings and guarded permanent deletion.
 - Data export to JSON, CSV or ZIP (with files), scoped by project and category.
 - Dashboards, reports, search, notifications, optional web push, light and dark themes.
+- Requirements, test cases with recorded runs, and project documents.
+- Clients collaborate: sprint, feature and change requests, comments and acceptance on shared work, bug follow-up. [Details](docs/client-collaboration.md).
+- Optional AI drafts and suggestions that a person reviews before anything is saved. [Setup](docs/ai-setup.md).
 - Public privacy policy (`/privacy`) and terms of use (`/terms`); set the operator, contact and country in `src/lib/legal.ts`.
 
 ## 11. Known limitations and pending integrations
@@ -245,7 +263,8 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - **Audit history** starts when migration 09 is applied; earlier changes only appear in the activity timeline. It is append-only through the API, but a database administrator can still alter it.
 - **Files** are limited to 10 MB and a fixed list of types; contents are not virus-scanned and file type is not verified by inspecting bytes.
 - Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.
-- **Clients** cannot comment on tasks or open the reports page.
+- **Clients** comment only on work shared with them and cannot open the reports page.
+- **AI** supports Google Gemini only; it has no memory between requests, reads a bounded part of large projects, and its answers can be wrong.
 - Archived workspaces are hidden from roles without archive access (by default only Owner and Admin keep it).
 - Large workspaces are loaded in full for boards and reports.
 - No live push of other people's changes (a returning tab re-reads after 30 seconds), no time tracking timers or two-factor authentication.

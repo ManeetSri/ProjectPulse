@@ -270,7 +270,7 @@ export function ProjectConfig({ project }: { project: Project }) {
 }
 
 export function ClientTaskList({ rows }: { rows: { id: string; key: string; title: string; status: string; priority: string; due_date: string | null; sprint_name: string | null }[] }) {
-  const { flow } = useLookups();
+  const { ws, flow } = useLookups();
   const f = flow();
   return (
     <div className="overflow-x-auto">
@@ -279,7 +279,7 @@ export function ClientTaskList({ rows }: { rows: { id: string; key: string; titl
         <tbody>
           {rows.map((t) => (
             <tr key={t.id}>
-              <td className="w-full min-w-40"><span className="font-medium">{t.title}</span><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
+              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
               <td><Status options={f.taskStatuses} value={t.status} /></td><td className="hidden md:table-cell"><Level options={TASK_PRIORITIES} value={t.priority} /></td>
               <td className="hidden whitespace-nowrap lg:table-cell">{t.sprint_name ?? "—"}</td><td className="whitespace-nowrap">{fmtDate(t.due_date)}</td>
             </tr>

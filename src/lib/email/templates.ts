@@ -161,6 +161,20 @@ export function bugResolved(c: WorkItem & { headline: string; status?: string | 
   });
 }
 
+/** A comment, review or question passed between the team and a client. */
+export const collaboration = (c: WorkItem & { headline: string; message?: string | null; question?: boolean }) => renderEmail({
+  subject: c.headline,
+  preheader: c.message?.trim() || c.itemTitle,
+  eyebrow: c.question ? "Question" : "Client feedback",
+  tone: c.question ? "warning" : "info",
+  title: c.headline,
+  greeting: hello(c.recipientName),
+  paragraphs: [[c.question ? "The team needs a little more from you about " : "There is something new on ", { strong: c.itemTitle }, "."], ...(c.message?.trim() ? [[c.message.trim()]] : [])],
+  details: item(c),
+  cta: { label: c.question ? "Answer in ProjectPulse" : "Open in ProjectPulse", url: c.url },
+  ...noticeFooter(c),
+});
+
 type ClientRequestMail = WorkItem & { headline: string; message?: string | null; kind: string; status: string };
 const requestMail = (c: ClientRequestMail, opening: Segment[]) => renderEmail({
   subject: c.headline,

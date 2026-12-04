@@ -52,3 +52,16 @@ It shows default permissions; a workspace can narrow or widen them within each r
 | Meetings | Schedule a Google Meet for the whole workspace | Yes | Yes | Yes | – | – | – |
 | Meetings | Request a meeting | Yes | – | – | Yes | Yes | – |
 | Meetings | Decline a meeting request | Yes | Yes | Yes | – | – | – |
+| AI | Use AI where it is switched on | Yes | Yes | Yes | Yes | Yes | Yes |
+| AI | Switch AI on or off and set limits | Yes | Yes | – | – | – | – |
+| Requirements and QA | Write a requirement | Yes | Yes | Yes | – | – | – |
+| Requirements and QA | Approve a requirement | Yes | Yes | Yes | – | – | – |
+| Requirements and QA | Read a requirement not shared with the client | Yes | Yes | Yes | Yes | Yes | – |
+| Requirements and QA | Write a test case | Yes | Yes | Yes | – | Yes | – |
+| Requirements and QA | Record a test result | Yes | Yes | Yes | – | Yes | – |
+| Requirements and QA | Write a project document | Yes | Yes | Yes | – | Yes | – |
+| Client collaboration | Request a sprint | Yes | – | – | – | – | Yes |
+| Client collaboration | Plan a sprint from an approved request | Yes | Yes | Yes | – | – | – |
+| Client collaboration | Write in a task's client discussion | Yes | Yes | Yes | – | – | Yes |
+| Client collaboration | Accept finished work | Yes | – | – | – | – | Yes |
+| Client collaboration | Ask a reporter for more information | Yes | Yes | Yes | – | Yes | – |

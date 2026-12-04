@@ -11,7 +11,7 @@ export const CATEGORIES: Record<Category, { label: string; icon: LucideIcon }> =
 
 export function categoryOf(type: string): Category {
   if (["access_changed", "member_joined", "project_assigned"].includes(type)) return "access";
-  if (type.startsWith("client_request")) return "requests";
+  if (type.startsWith("client_")) return "requests";
   if (type.startsWith("task_")) return "tasks";
   if (type.startsWith("bug_")) return "bugs";
   if (type === "comment" || type === "mention") return "discussion";

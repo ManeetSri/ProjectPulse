@@ -74,6 +74,15 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
       kind: optionOf(REQUEST_TYPES, request.type).label, status: optionOf(REQUEST_STATUSES, request.status).label };
     return done(row.kind === "client_request" ? t.clientRequestReceived(item) : t.clientRequestUpdate(item));
   }
+  if (row.kind === "client_feedback" || row.kind === "bug_info_requested") {
+    // The notice may be about a task, a bug or a request; it is sent only while that record exists.
+    const task = r.task && !r.task.deleted_at ? r.task : null;
+    const bug = r.bug && !r.bug.deleted_at ? r.bug : null;
+    const found = task ? { key: task.key, title: task.title, project: task.project } : bug ? { key: bug.key, title: bug.title, project: bug.project }
+      : r.request ? { key: "Request", title: r.request.title, project: r.request.project } : null;
+    if (!found) return { skip: "The record is no longer available" };
+    return done(t.collaboration({ ...shared, headline, message: row.data.body ?? null, itemKey: found.key, itemTitle: found.title, project: found.project, question: row.kind === "bug_info_requested" }));
+  }
   if (row.kind === "project_assigned") {
     if (!r.project || r.project.deleted_at) return { skip: "The project is no longer available" };
     return done(t.projectAssignment({ ...shared, project: r.project.name, projectKey: r.project.key }));

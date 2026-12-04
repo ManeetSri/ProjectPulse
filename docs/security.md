@@ -70,3 +70,17 @@ SMTP settings are read only by server code. The sender comes from the environmen
 ## Sessions
 
 The proxy asks Supabase Auth to confirm the session on every request, which is what notices a revoked session. Server rendering then verifies the same token's signature locally instead of asking a second time. Data access is unchanged: every query still carries the user's token and is filtered by Row Level Security.
+
+## AI assistance
+
+- The provider key is read by the server only and sent to Google in a header; it is never returned, logged or stored.
+- Off until a workspace Owner or Admin accepts the disclosure; `ai_settings` and `ai_requests` cannot be written through the API.
+- Context is read with the asking person's session, so the policies above bound it. The usage record holds no prompt or answer.
+- The model has no tools. Answers are validated against a fixed shape and nothing is saved until the person applies it with their own permissions.
+- Redaction of keys, passwords and addresses in free text is best-effort and is not a guarantee.
+
+## Client collaboration
+
+- `shared_task` builds the client's view of a task field by field; internal tables stay closed to clients.
+- Task comments reach a client only when flagged, and only managers may flag them.
+- Request history, work reviews and test results are written by functions and triggers, not by direct inserts.

@@ -1,9 +1,11 @@
 import { redirect } from "next/navigation";
 import { NotificationPrefs, ProfileSettings, ProjectSettingsList, SecuritySettings, ThemeSettings, WorkflowEditor, WorkspaceNotifications, WorkspaceProfile } from "@/components/features/settings";
+import { AISettings, type AIRequestRow, type AIStatus } from "@/components/features/ai-settings";
 import { EmailAddressCard, type EmailAddressStatus } from "@/components/features/email-address";
 import { GoogleSettings } from "@/components/features/google-settings";
 import { SettingsNav, type SettingsLink } from "@/components/settings-nav";
 import { Notice, PageHeader } from "@/components/ui";
+import { aiConfig } from "@/lib/ai/server";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { googleConfig } from "@/lib/google/service";
 import { emailConfig } from "@/lib/email/service";
@@ -25,7 +27,7 @@ export default async function Settings({ params, searchParams }: { params: Promi
   const away = (path: string, label: string, show: boolean): SettingsLink[] => (show ? [{ key: path, label, href: `${base}/${path}`, external: true }] : []);
   const groups = [
     { label: "Account", items: [own("profile", "Profile"), own("security", "Password & security"), own("appearance", "Appearance"), own("notifications", "My notifications")] },
-    { label: "Workspace", items: [...(config || can(ctx, "workspace.archive") ? [own("workspace", "General")] : []), ...(config ? [own("projects", "Projects"), own("workflow", "Workflows"), own("alerts", "Notifications"), own("google", "Google Meet")] : [])] },
+    { label: "Workspace", items: [...(config || can(ctx, "workspace.archive") ? [own("workspace", "General")] : []), ...(config ? [own("projects", "Projects"), own("workflow", "Workflows"), own("alerts", "Notifications"), own("google", "Google Meet")] : []), ...(can(ctx, "ai.manage") ? [own("ai", "AI assistant")] : [])] },
     { label: "Access", items: [...away("team", "Members", canVisit(ctx, "team")), ...away("invitations", "Invitations", canVisit(ctx, "invitations")), ...away("roles", "Roles & permissions", canVisit(ctx, "roles"))] },
     { label: "Data", items: [...away("export", "Data export", canVisit(ctx, "export")), ...away("audit", "Audit logs", canVisit(ctx, "audit")), ...away("trash", "Trash & recovery", canVisit(ctx, "trash"))] },
   ];
@@ -52,6 +54,15 @@ export default async function Settings({ params, searchParams }: { params: Promi
   else if (tab === "projects") body = <ProjectSettingsList />;
   else if (tab === "workflow") body = <WorkflowEditor />;
   else if (tab === "alerts") body = <WorkspaceNotifications />;
+  else if (tab === "ai") {
+    const [status, requests] = await Promise.all([
+      db.rpc("ai_status", { p_workspace: workspaceId }),
+      db.from("ai_requests").select("id, feature, status, model, user_id, input_tokens, output_tokens, applied_at, created_at").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(30),
+    ]);
+    const { ready, problem, provider, model, userCap, workspaceCap } = aiConfig();
+    body = status.error || !status.data ? <Notice tone="warning">This needs the latest database update.</Notice>
+      : <AISettings status={status.data as AIStatus} requests={unwrap<AIRequestRow[]>(requests)} server={{ ready, problem, provider: provider === "gemini" ? "Google Gemini" : provider, model, userCap, workspaceCap }} />;
+  }
   else if (tab === "google") {
     const status = await db.rpc("google_meet_status");
     const shown = status.error ? null : (status.data as GoogleStatus);

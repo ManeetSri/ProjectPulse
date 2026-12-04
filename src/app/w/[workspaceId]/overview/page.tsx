@@ -126,7 +126,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
 
   const meetingCard = <Card title="Upcoming meetings" flush actions={<More href={`${base}/calendar`}>Calendar</More>}><MeetingLines meetings={meetings} base={base} zone={zone} projects={projectNames} people={people} /></Card>;
   const sprintCard = <Card title={sprints.length > 1 ? "Active sprints" : "Current sprint"} flush actions={!client && <More href={`${base}/sprints`}>All sprints</More>}><SprintLines sprints={sprints.slice(0, 4)} base={base} projects={projectNames} linkProject={client} /></Card>;
-  const bugList = (list: Bug[], empty: string) => <BugLines bugs={list.slice(0, 6)} base={base} empty={empty} names={client ? undefined : names} projects={projectNames} />;
+  const bugList = (list: Bug[], empty: string) => <BugLines bugs={list.slice(0, 6)} base={base} empty={empty} names={client ? undefined : names} projects={projectNames} forClient={client} />;
 
   if (client) {
     const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string; project_id: string } })[]>(

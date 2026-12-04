@@ -47,7 +47,7 @@ export function CreateProvider({ children }: { children: ReactNode }) {
       {open === "sprint" && <SprintDialog onClose={close} />}
       {open === "invite" && <InviteDialog onClose={close} />}
       {open === "request" && <RequestDialog onClose={close} />}
-      {open === "workspace" && <WorkspaceDialog onClose={close} />}
+      {open === "workspace" && <WorkspaceDialog ai={ws.ai.configured} onClose={close} />}
     </Ctx.Provider>
   );
 }

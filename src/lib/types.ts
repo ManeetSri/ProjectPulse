@@ -62,16 +62,16 @@ export type Bug = {
   id: string; workspace_id: string; project_id: string; number: number; key: string; kind: "bug" | "feedback"; title: string;
   description: string; related_task_id: string | null; reporter_id: string | null; assignee_id: string | null; environment: string;
   app_version: string; steps: string; expected_result: string; actual_result: string; severity: string; priority: string;
-  status: string; duplicate_of_id: string | null; client_visible: boolean; reopen_count: number; resolved_at: string | null;
+  status: string; duplicate_of_id: string | null; client_visible: boolean; awaiting_reporter?: boolean; reporter_priority?: string | null; reopen_count: number; resolved_at: string | null;
   closed_at: string | null; created_at: string; updated_at: string;
 };
 
 export type Comment = {
   id: string; author_id: string | null; body: string; mentions: string[]; created_at: string; updated_at: string;
-  is_internal?: boolean; kind?: "comment" | "resolution";
+  is_internal?: boolean; kind?: "comment" | "resolution"; client_visible?: boolean;
 };
 
-export type AttachmentTarget = "workspace" | "project" | "task" | "bug" | "meeting";
+export type AttachmentTarget = "workspace" | "project" | "task" | "bug" | "meeting" | "request";
 export type Visibility = "workspace" | "project" | "client" | "private";
 export type Attachment = {
   id: string; workspace_id: string; project_id: string | null; entity_type: AttachmentTarget; entity_id: string; bucket: string;
@@ -135,5 +135,30 @@ export type ClientRequest = {
   id: string; workspace_id: string; project_id: string; type: string; title: string; description: string;
   status: "pending" | "under_review" | "approved" | "rejected" | "completed"; requested_by: string | null; reviewer_id: string | null;
   response: string; resolution: string; decided_at: string | null; completed_at: string | null; created_at: string; updated_at: string;
+  /** Absent before the newest database update. */
+  priority?: string; number?: number; sprint_id?: string | null;
+  details?: { sprint_name?: string; objective?: string; start_date?: string; end_date?: string; items?: string; justification?: string };
+};
+export type RequestEvent = { id: string; from_status: string | null; to_status: string; changed_by: string | null; note: string; created_at: string };
+export type WorkReview = { id: string; reviewer_id: string | null; verdict: "accepted" | "changes_requested"; comment: string; created_at: string };
+export type SharedTask = {
+  id: string; workspace_id: string; project_id: string; key: string; title: string; type: string; status: string; priority: string;
+  due_date: string | null; completed_at: string | null; sprint: string | null;
+  comments: { id: string; author: string; mine: boolean; body: string; created_at: string }[];
+  reviews: { id: string; reviewer: string; verdict: "accepted" | "changes_requested"; comment: string; created_at: string }[];
 };
 export type RequestComment = { id: string; request_id: string; author_id: string | null; body: string; internal: boolean; created_at: string };
+
+export type Requirement = {
+  id: string; workspace_id: string; project_id: string; number: number; title: string; kind: string; description: string; user_story: string; acceptance_criteria: string;
+  priority: string; status: "draft" | "proposed" | "approved" | "rejected" | "done"; client_visible: boolean; created_by: string | null; approved_by: string | null; approved_at: string | null; created_at: string; updated_at: string;
+};
+export type TestCase = {
+  id: string; project_id: string; number: number; title: string; kind: string; preconditions: string; steps: string; expected_result: string;
+  requirement_id: string | null; task_id: string | null; bug_id: string | null; last_result: "passed" | "failed" | "blocked" | null; last_run_at: string | null; created_at: string;
+};
+export type TestRun = { id: string; test_case_id: string; result: "passed" | "failed" | "blocked"; note: string; run_by: string | null; run_at: string };
+export type ProjectDocument = {
+  id: string; project_id: string; title: string; kind: string; body: string; client_visible: boolean; ai_assisted: boolean;
+  created_by: string | null; updated_by: string | null; created_at: string; updated_at: string;
+};

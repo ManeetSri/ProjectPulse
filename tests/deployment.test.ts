@@ -60,7 +60,7 @@ describe("deployment configuration", () => {
     assert.doesNotMatch(example, /GMAIL_|BREVO_|RESEND_|ZOOM_/);
     // Google is used for Calendar and Meet only; email stays on SMTP.
     assert.deepEqual([...new Set([...example.matchAll(/GOOGLE_[A-Z_]+(?==)/g)].map((m) => m[0]))].sort(), ["GOOGLE_API_BASE", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY"]);
-    for (const name of ["SUPABASE_SECRET_KEY", "SMTP_USER", "SMTP_PASS", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY"]) {
+    for (const name of ["SUPABASE_SECRET_KEY", "SMTP_USER", "SMTP_PASS", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY", "GEMINI_API_KEY"]) {
       assert.match(example, new RegExp(`^${name}=$`, "m"), name);
     }
   });

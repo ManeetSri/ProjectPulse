@@ -89,7 +89,9 @@ export function Modal({ title, label, onClose, children, wide, description, vari
   if (!mounted) return null;
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   return createPortal(
-    <dialog ref={ref} tabIndex={-1} aria-label={name} onCancel={(e) => { e.preventDefault(); requestClose(); }}
+    <dialog ref={ref} tabIndex={-1} aria-label={name}
+      // React passes these up from a dialog opened inside this one; only our own count.
+      onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); requestClose(); }}
       onPointerDown={(e) => { pressed.current = e.target; }}
       // Only a click that starts and ends on the backdrop closes; dragging a selection out does not.
       onClick={(e) => { if (e.target === ref.current && pressed.current === ref.current) requestClose(); }}

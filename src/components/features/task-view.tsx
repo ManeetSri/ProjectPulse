@@ -16,7 +16,9 @@ import { mustAffect, useRun } from "../use-run";
 import { choices, teamOf, useLookups } from "../workspace-context";
 import { useLive, useLiveOne } from "../live";
 import { Files } from "./files";
+import { AssistButton } from "../ai/assist";
 import { HistoryPanel } from "./history-panel";
+import { ClientReviews } from "./shared-work";
 import { isOverdue, taskChange, TaskMenu, type SprintName } from "./tasks";
 
 export type TaskData = {
@@ -96,6 +98,8 @@ export function TaskView({ task: source, sprints, comments, attachments, history
           {inDrawer ? <h3 className="mt-1.5 text-lg leading-6 font-semibold break-words">{task.title}</h3> : <h1 className="mt-1.5 text-[21px] leading-7 font-semibold tracking-tight break-words">{task.title}</h1>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <AssistButton feature="task_help" label="Explain with AI" small={false} projectId={task.project_id} ids={{ taskId: task.id }} />
+          <AssistButton feature="test_cases" label="Test cases" small={false} projectId={task.project_id} ids={{ taskId: task.id }} />
           <NewBugButton projectId={task.project_id} taskId={task.id} label="Report bug" variant="secondary" />
           <IconButton label="Copy link to this task" className="!size-8" onClick={async () => { try { await navigator.clipboard.writeText(`${window.location.origin}${base}/tasks/${task.id}`); toast("Link copied"); } catch { toast("Copy failed", "error"); } }}><Link2 size={15} /></IconButton>
           <TaskMenu task={task} triggerClass={`${buttonClass()} !px-2`} trigger={<MoreHorizontal size={16} aria-hidden />}
@@ -115,7 +119,8 @@ export function TaskView({ task: source, sprints, comments, attachments, history
             </Card>
           )}
           <Files place={{ type: "task", id: task.id, projectId: task.project_id }} files={attachments} />
-          <HistoryPanel target={{ kind: "task", entityId: task.id, projectId: task.project_id }} comments={comments} mentionable={team} activity={activity} history={history} labels={f.taskStatuses} />
+          {task.client_visible && <ClientReviews taskId={task.id} />}
+          <HistoryPanel target={{ kind: "task", entityId: task.id, projectId: task.project_id, shared: task.client_visible }} comments={comments} mentionable={team} activity={activity} history={history} labels={f.taskStatuses} />
         </div>
         <aside className="min-w-0">
           <Card title="Properties">

@@ -1,16 +1,19 @@
 "use client";
-import { Inbox, MessageSquare, Plus } from "lucide-react";
+import { Bug, Inbox, MessageSquare, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { optionOf, REQUEST_NOTE_REQUIRED, REQUEST_STATUSES, REQUEST_TRANSITIONS, REQUEST_TYPES } from "@/lib/constants";
+import { optionOf, REQUEST_CATEGORIES, REQUEST_NOTE_REQUIRED, REQUEST_PRIORITIES, REQUEST_STATUSES, REQUEST_TRANSITIONS, REQUEST_TYPES, requestCategory } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { can, canAny, canp, isWritable } from "@/lib/permissions";
-import { requestSchema } from "@/lib/schemas";
-import type { ClientRequest, RequestComment } from "@/lib/types";
+import { can, canAny, canManageSprints, canp, canReportBug, isClient, isWritable } from "@/lib/permissions";
+import { requestSchema, sprintSchema } from "@/lib/schemas";
+import type { Attachment, ClientRequest, RequestComment, RequestEvent } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
+import { AssistButton } from "../ai/assist";
+import { BugDialog } from "../dialogs/bug-dialog";
 import { Modal } from "../feedback";
-import { Form } from "../form";
+import { Form, useFormSeed } from "../form";
+import { Files } from "./files";
 import { TimeAgo } from "../time-ago";
 import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Row, rowLink, Status, textLink } from "../ui";
@@ -23,25 +26,47 @@ function useWho() {
   return (id: string | null, otherwise = "Workspace team") => (id ? ws.members.find((m) => m.user_id === id)?.name ?? otherwise : null);
 }
 
-export function RequestDialog({ projectId, onClose }: { projectId?: string; onClose: () => void }) {
+export function RequestDialog({ projectId, type: initialType = "feature", onClose }: { projectId?: string; type?: string; onClose: () => void }) {
   const { ws } = useLookups();
   const { run } = useRun();
   const router = useRouter();
   const projects = ws.projects.filter((p) => canp(ws, p.id, "client_request.create"));
+  const form = useFormSeed({
+    project_id: projectId ?? projects[0]?.id ?? "", type: initialType, priority: "normal", title: "", description: "",
+    sprint_name: "", objective: "", start_date: "", end_date: "", items: "", justification: "",
+  });
+  const [bug, setBug] = useState(false);
+  const sprint = form.values.type === "sprint";
+  if (bug) return <BugDialog projectId={form.values.project_id} onClose={onClose} />;
   return (
     <Modal title="New request" onClose={onClose} wide>
-      <Form schema={requestSchema} submitLabel="Send request" onCancel={onClose}
-        defaults={{ project_id: projectId ?? projects[0]?.id ?? "", type: "feature", title: "", description: "" }}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {!sprint && <AssistButton feature="request_improve" label="Improve with AI" projectId={form.values.project_id} initial={{ idea: [form.values.title, form.values.description].filter(Boolean).join("\n\n") }}
+          use={{ label: "Use this text", run: (o) => form.patch({ title: String(o.title ?? ""), description: String(o.description ?? "") }) }} />}
+        {canReportBug(ws, form.values.project_id) && <Button small variant="ghost" onClick={() => setBug(true)}><Bug size={13} aria-hidden />Report a bug instead</Button>}
+      </div>
+      <Form key={form.key} schema={requestSchema} submitLabel="Send request" onCancel={onClose} defaults={form.defaults} onValues={form.onValues}
         fields={[
           { name: "project_id", label: "Project", type: "select", half: true, required: true, options: projects.map((p) => ({ value: p.id, label: p.name })) },
           { name: "type", label: "What is it about?", type: "select", half: true, options: REQUEST_TYPES },
-          { name: "title", label: "Title", required: true, placeholder: "A short summary" },
-          { name: "description", label: "Details", type: "textarea", rows: 6, required: true, help: "What you need, and why. The project manager answers here." },
+          { name: "priority", label: "Priority", type: "select", half: true, options: REQUEST_PRIORITIES },
+          { name: "title", label: "Title", required: true, placeholder: "A short summary", hidden: sprint },
+          { name: "sprint_name", label: "Sprint name", half: true, required: true, hidden: !sprint },
+          { name: "objective", label: "Objective", type: "textarea", rows: 2, required: true, hidden: !sprint },
+          { name: "start_date", label: "Preferred start", type: "date", half: true, required: true, hidden: !sprint },
+          { name: "end_date", label: "Preferred end", type: "date", half: true, required: true, hidden: !sprint },
+          { name: "description", label: sprint ? "Description" : "Details", type: "textarea", rows: sprint ? 4 : 6, required: true, help: sprint ? undefined : "What you need, and why. The project manager answers here." },
+          { name: "items", label: "Suggested items", type: "textarea", rows: 3, hidden: !sprint, placeholder: "One per line" },
+          { name: "justification", label: "Business reason", type: "textarea", rows: 3, hidden: !sprint, help: "The team reviews the request and plans the sprint. Nothing starts by itself." },
         ]}
         onSubmit={async (v) => {
           let id = "";
+          const asked = v.type === "sprint";
           const ok = await run(async (db) => {
-            id = await must<string>(db.rpc("submit_client_request", { p_project: v.project_id, p_type: v.type, p_title: v.title, p_description: v.description }));
+            id = await must<string>(db.rpc("submit_client_request", {
+              p_project: v.project_id, p_type: v.type, p_title: asked ? `Sprint request: ${v.sprint_name}` : v.title, p_description: v.description, p_priority: v.priority,
+              p_details: asked ? { sprint_name: v.sprint_name, objective: v.objective, start_date: v.start_date, end_date: v.end_date, items: v.items, justification: v.justification } : {},
+            }));
           }, "Request sent", { sound: "success" });
           if (!ok) return false;
           onClose();
@@ -65,13 +90,16 @@ export function RequestList({ rows }: { rows: ClientRequest[] }) {
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState("");
   const [project, setProject] = useState("");
+  const [category, setCategory] = useState("");
   const q = term.trim().toLowerCase();
-  const shown = rows.filter((r) => (!status || r.status === status) && (!project || r.project_id === project) && `${r.title} ${r.description}`.toLowerCase().includes(q));
+  const shown = rows.filter((r) => (!status || r.status === status) && (!project || r.project_id === project) && (!category || requestCategory(r.type) === category)
+    && `${r.title} ${r.description}`.toLowerCase().includes(q));
   const href = (r: ClientRequest) => `/w/${ws.workspace.id}/requests/${r.id}`;
   const name = (r: ClientRequest) => <div className="min-w-0"><Link className={rowLink} href={href(r)}>{r.title}</Link><p className="text-[11px] text-faint">{optionOf(REQUEST_TYPES, r.type).label}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`}</p></div>;
   const columns: Column<ClientRequest>[] = [
     { key: "title", header: "Request", sort: (r) => r.title.toLowerCase(), className: "w-full min-w-52", cell: name },
     { key: "status", header: "Status", sort: (r) => r.status, cell: (r) => <Status options={REQUEST_STATUSES} value={r.status} /> },
+    { key: "priority", header: "Priority", from: "lg", sort: (r) => REQUEST_PRIORITIES.findIndex((o) => o.value === (r.priority ?? "normal")), cell: (r) => <Status options={REQUEST_PRIORITIES} value={r.priority ?? "normal"} /> },
     ...(reviews ? [{ key: "from", header: "Requested by", from: "lg" as const, cell: (r: ClientRequest) => <span className="whitespace-nowrap">{who(r.requested_by, "Former member")}</span> }] : []),
     { key: "reviewer", header: "Answered by", from: "xl", cell: (r) => <span className="whitespace-nowrap text-muted">{who(r.reviewer_id) ?? "—"}</span> },
     { key: "created", header: "Sent", from: "md", sort: (r) => r.created_at, cell: (r) => <span className="whitespace-nowrap">{fmtDate(r.created_at, ws.profile.timezone)}</span> },
@@ -82,6 +110,7 @@ export function RequestList({ rows }: { rows: ClientRequest[] }) {
       <Toolbar>
         <SearchInput value={term} onChange={setTerm} placeholder="Search requests" />
         <Select label="Status" value={status} onChange={setStatus} options={REQUEST_STATUSES} />
+        <Select label="Category" value={category} onChange={setCategory} options={REQUEST_CATEGORIES} />
         {ws.projects.length > 1 && <Select label="Project" value={project} onChange={setProject} options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />}
       </Toolbar>
       <DataTable label="Client requests" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} initialSort={{ key: "created", desc: true }}
@@ -153,28 +182,90 @@ function Conversation({ request, comments, reviews }: { request: ClientRequest; 
   );
 }
 
-export function RequestDetail({ request, comments }: { request: ClientRequest; comments: RequestComment[] }) {
+function SprintFromRequest({ request, onClose }: { request: ClientRequest; onClose: () => void }) {
+  const { run } = useRun();
+  const d = request.details ?? {};
+  return (
+    <Modal title="Create the sprint" onClose={onClose}>
+      <p className="mb-3 text-[13px] text-muted">A planned sprint is created and linked to this request. Add its tasks and start it from the project as usual.</p>
+      <Form schema={sprintSchema} onCancel={onClose} submitLabel="Create planned sprint"
+        defaults={{ name: d.sprint_name ?? "", goal: (d.objective ?? "").slice(0, 1000), start_date: d.start_date ?? "", end_date: d.end_date ?? "" }}
+        fields={[
+          { name: "name", label: "Sprint name", required: true },
+          { name: "goal", label: "Sprint goal", type: "textarea" },
+          { name: "start_date", label: "Start date", type: "date", half: true, required: true },
+          { name: "end_date", label: "End date", type: "date", half: true, required: true },
+        ]}
+        onSubmit={async (v) => {
+          if (await run((db) => must(db.rpc("create_sprint_from_request", { p_request: request.id, p_name: v.name, p_goal: v.goal, p_start: v.start_date, p_end: v.end_date })), "Sprint planned and the client told")) onClose();
+        }} />
+    </Modal>
+  );
+}
+
+function History({ events }: { events: RequestEvent[] }) {
+  const { ws } = useLookups();
+  const who = useWho();
+  if (!events.length) return null;
+  return (
+    <Card title="History" flush>
+      <ol className="divide-y divide-line">
+        {events.map((e) => (
+          <li key={e.id} className="px-4 py-2.5 text-[13px]">
+            <p className="flex flex-wrap items-center gap-2">
+              <Status options={REQUEST_STATUSES} value={e.to_status} />
+              <span className="text-xs text-muted">{who(e.changed_by) ?? "System"} · {fmtDateTime(e.created_at, ws.profile.timezone)}</span>
+            </p>
+            {e.note && <p className="mt-1 text-xs break-words whitespace-pre-wrap">{e.note}</p>}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+export function RequestDetail({ request, comments, history, files }: { request: ClientRequest; comments: RequestComment[]; history: RequestEvent[]; files: Attachment[] }) {
   const { ws, projectOf } = useLookups();
   const who = useWho();
   const [answering, setAnswering] = useState("");
+  const [planning, setPlanning] = useState(false);
   const base = `/w/${ws.workspace.id}`;
   const reviews = canp(ws, request.project_id, "client_request.review");
   const next = reviews && isWritable(ws) ? REQUEST_TRANSITIONS[request.status] ?? [] : [];
   const project = projectOf(request.project_id);
   const staffing = request.status === "approved" && ["add_developer", "add_qa"].includes(request.type);
+  const asked = request.type === "sprint" ? request.details ?? {} : null;
+  const plannable = !!asked && request.status === "approved" && !request.sprint_id && reviews && canManageSprints(ws, request.project_id);
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
       <div className="min-w-0 space-y-4 xl:col-span-2">
         <Card title="Request"><p className="text-[13px] break-words whitespace-pre-wrap">{request.description}</p></Card>
+        {asked && (
+          <Card title="Requested sprint" actions={plannable && <Button small variant="primary" onClick={() => setPlanning(true)}>Create sprint</Button>}>
+            <dl>
+              <Row label="Name">{asked.sprint_name}</Row>
+              <Row label="Dates">{fmtDate(asked.start_date)} to {fmtDate(asked.end_date)}</Row>
+              <Row label="Sprint">{request.sprint_id ? (isClient(ws) ? "Planned by the team" : <Link className={textLink} href={`${base}/projects/${request.project_id}?tab=sprints`}>Planned: open sprints</Link>) : <span className="text-faint">Not planned yet</span>}</Row>
+            </dl>
+            {([["Objective", asked.objective], ["Suggested items", asked.items], ["Business reason", asked.justification]] as const).map(([title, body]) => body && (
+              <section key={title} className="mt-3"><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-[13px] break-words whitespace-pre-wrap">{body}</p></section>
+            ))}
+          </Card>
+        )}
         {request.response && <Card title="Answer"><p className="text-[13px] break-words whitespace-pre-wrap">{request.response}</p></Card>}
         {request.resolution && <Card title="Resolution"><p className="text-[13px] break-words whitespace-pre-wrap">{request.resolution}</p></Card>}
         {staffing && reviews && project && <Notice tone="warning">Approved, but nobody has been added by approving. <Link className={textLink} href={`${base}/projects/${project.id}?tab=members`}>Add the person on the project&apos;s Team tab</Link>.</Notice>}
+        <Files title="Attachments" place={{ type: "request", id: request.id, projectId: request.project_id }} files={files} />
         <Conversation request={request} comments={comments} reviews={reviews} />
+        <History events={history} />
       </div>
       <div className="order-first min-w-0 space-y-4 xl:order-none">
         <Card title="Details"><dl>
           <Row label="Status"><Status options={REQUEST_STATUSES} value={request.status} /></Row>
+          {request.number && <Row label="Request">CR-{request.number}</Row>}
+          <Row label="Category">{optionOf(REQUEST_CATEGORIES, requestCategory(request.type)).label}</Row>
           <Row label="Type">{optionOf(REQUEST_TYPES, request.type).label}</Row>
+          <Row label="Priority"><Status options={REQUEST_PRIORITIES} value={request.priority ?? "normal"} /></Row>
           <Row label="Project">{project ? <Link className={textLink} href={`${base}/projects/${project.id}`}>{project.name}</Link> : "—"}</Row>
           <Row label="Requested by">{who(request.requested_by, "Former member") ?? "Former member"}</Row>
           <Row label="Sent">{fmtDateTime(request.created_at, ws.profile.timezone)}</Row>
@@ -191,6 +282,7 @@ export function RequestDetail({ request, comments }: { request: ClientRequest; c
         )}
       </div>
       {answering && <Answer request={request} to={answering} onClose={() => setAnswering("")} />}
+      {planning && <SprintFromRequest request={request} onClose={() => setPlanning(false)} />}
     </div>
   );
 }

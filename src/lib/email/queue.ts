@@ -43,7 +43,7 @@ async function records(db: SupabaseClient, row: QueuedEmail): Promise<EmailRecor
     const request = await one<Record<string, unknown> & { projects: Named }>(scoped("client_requests", "title, type, status, requested_by, projects(name)"));
     out.request = request && { ...(request as unknown as NonNullable<EmailRecords["request"]>), project: request.projects?.name ?? null };
   }
-  if (target.area === "tasks") {
+  if (target.area === "tasks" || target.area === "shared") {
     const task = await one<Record<string, unknown> & { projects: Named }>(scoped("tasks", "key, title, priority, status, due_date, deleted_at, projects(name)"));
     out.task = task && { ...(task as unknown as NonNullable<EmailRecords["task"]>), project: task.projects?.name ?? null };
   }
