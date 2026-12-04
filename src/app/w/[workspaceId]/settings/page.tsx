@@ -1,18 +1,21 @@
 import { redirect } from "next/navigation";
 import { NotificationPrefs, ProfileSettings, ProjectSettingsList, SecuritySettings, ThemeSettings, WorkflowEditor, WorkspaceNotifications, WorkspaceProfile } from "@/components/features/settings";
+import { EmailAddressCard, type EmailAddressStatus } from "@/components/features/email-address";
+import { GoogleSettings } from "@/components/features/google-settings";
 import { SettingsNav, type SettingsLink } from "@/components/settings-nav";
-import { PageHeader } from "@/components/ui";
+import { Notice, PageHeader } from "@/components/ui";
 import { getWorkspace, unwrap } from "@/lib/data";
+import { googleConfig } from "@/lib/google/service";
 import { emailConfig } from "@/lib/email/service";
-import { can, canSeeAudit, isTeam } from "@/lib/permissions";
+import { can, canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
-import type { Attachment } from "@/lib/types";
+import type { Attachment, GoogleStatus } from "@/lib/types";
 
 export const metadata = { title: "Settings" };
 
-export default async function Settings({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ tab?: string }> }) {
+export default async function Settings({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ tab?: string; result?: string }> }) {
   const { workspaceId } = await params;
-  const { tab: wanted = "profile" } = await searchParams;
+  const { tab: wanted = "profile", result } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   const base = `/w/${workspaceId}`;
   if (wanted === "members") redirect(`${base}/team`);
@@ -22,9 +25,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
   const away = (path: string, label: string, show: boolean): SettingsLink[] => (show ? [{ key: path, label, href: `${base}/${path}`, external: true }] : []);
   const groups = [
     { label: "Account", items: [own("profile", "Profile"), own("security", "Password & security"), own("appearance", "Appearance"), own("notifications", "My notifications")] },
-    { label: "Workspace", items: [...(config || can(ctx, "workspace.archive") ? [own("workspace", "General")] : []), ...(config ? [own("projects", "Projects"), own("workflow", "Workflows"), own("alerts", "Notifications")] : [])] },
-    { label: "Access", items: [...away("team", "Members", true), ...away("invitations", "Invitations", can(ctx, "workspace.manage_members")), ...away("roles", "Roles & permissions", isTeam(ctx))] },
-    { label: "Data", items: [...away("export", "Data export", can(ctx, "workspace.export")), ...away("audit", "Audit logs", canSeeAudit(ctx)), ...away("trash", "Trash & recovery", isTeam(ctx))] },
+    { label: "Workspace", items: [...(config || can(ctx, "workspace.archive") ? [own("workspace", "General")] : []), ...(config ? [own("projects", "Projects"), own("workflow", "Workflows"), own("alerts", "Notifications"), own("google", "Google Meet")] : [])] },
+    { label: "Access", items: [...away("team", "Members", canVisit(ctx, "team")), ...away("invitations", "Invitations", canVisit(ctx, "invitations")), ...away("roles", "Roles & permissions", canVisit(ctx, "roles"))] },
+    { label: "Data", items: [...away("export", "Data export", canVisit(ctx, "export")), ...away("audit", "Audit logs", canVisit(ctx, "audit")), ...away("trash", "Trash & recovery", canVisit(ctx, "trash"))] },
   ];
   const keys = [...groups[0].items, ...groups[1].items].map((i) => i.key);
   const tab = keys.includes(wanted) ? wanted : "profile";
@@ -37,12 +40,24 @@ export default async function Settings({ params, searchParams }: { params: Promi
     const withEmail = await db.from("notification_preferences").select("type, in_app, push, email");
     type Prefs = Parameters<typeof NotificationPrefs>[0]["prefs"];
     const prefs = withEmail.error ? unwrap<Prefs>(await db.from("notification_preferences").select("type, in_app, push")) : (withEmail.data as Prefs);
-    body = <NotificationPrefs prefs={prefs} email={withEmail.error ? "unavailable" : emailConfig().ready ? "ready" : "off"} />;
+    const address = await db.rpc("my_email_status");
+    body = (
+      <div className="space-y-4">
+        {!address.error && <EmailAddressCard status={address.data as EmailAddressStatus} />}
+        <NotificationPrefs prefs={prefs} email={withEmail.error ? "unavailable" : emailConfig().ready ? "ready" : "off"} />
+      </div>
+    );
   }
   else if (tab === "workspace") body = <WorkspaceProfile files={unwrap<Attachment[]>(await db.from("attachments").select("*").eq("entity_type", "workspace").eq("entity_id", workspaceId).eq("status", "ready").order("created_at", { ascending: false }))} />;
   else if (tab === "projects") body = <ProjectSettingsList />;
   else if (tab === "workflow") body = <WorkflowEditor />;
   else if (tab === "alerts") body = <WorkspaceNotifications />;
+  else if (tab === "google") {
+    const status = await db.rpc("google_meet_status");
+    const shown = status.error ? null : (status.data as GoogleStatus);
+    // What is missing from the server's settings is told only to whoever can act on it.
+    body = shown ? <GoogleSettings status={shown} result={result} problems={shown.can_manage ? googleConfig().problems : []} /> : <Notice tone="warning">This needs the latest database update.</Notice>;
+  }
   else body = <ProfileSettings />;
   return (
     <>

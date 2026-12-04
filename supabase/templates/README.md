@@ -7,10 +7,10 @@ In Supabase → Authentication → Emails, paste each subject and the whole file
 
 | Template in the dashboard | Subject | File |
 |---|---|---|
-| Confirm sign up | Confirm your ProjectPulse email address | `confirmation.html` |
-| Reset password | Reset your ProjectPulse password | `recovery.html` |
-| Change email address | Confirm your new ProjectPulse email address | `email_change.html` |
-| Security: Password changed | Your ProjectPulse password was changed | `password_changed.html` |
-| Security: Email address changed | Your ProjectPulse email address was changed | `email_changed.html` |
+| Confirm sign up | Confirm your email address | `confirmation.html` |
+| Reset password | Reset your password | `recovery.html` |
+| Change email address | Confirm your new email address | `email_change.html` |
+| Security: Password changed | Your password was changed | `password_changed.html` |
+| Security: Email address changed | Your sign-in email changed | `email_changed.html` |
 
 The two security notices are off until you enable them under "Security notifications".

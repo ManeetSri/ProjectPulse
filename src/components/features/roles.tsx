@@ -2,8 +2,8 @@
 import { RotateCcw, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
-import { can, isWritable } from "@/lib/permissions";
+import { PROJECT_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
+import { can, isWritable, type Permission } from "@/lib/permissions";
 import { useFeedback } from "../feedback";
 import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Badge, Button, Card, Empty, Status, textLink } from "../ui";
@@ -87,7 +87,7 @@ export function Roles({ data }: { data: PermissionData }) {
                         const o = override(role, p.key);
                         const on = holds(role, p);
                         const possible = role === "owner" || ROLE_RANK[role] >= p.min_rank;
-                        const editable = manage && role !== "owner" && ROLE_RANK[role] < ROLE_RANK[ws.role] && possible && (on || can(ws, p.key));
+                        const editable = manage && role !== "owner" && ROLE_RANK[role] < ROLE_RANK[ws.role] && possible && (on || can(ws, p.key as Permission));
                         return (
                           <td key={role} className="text-center">
                             {!possible ? <span className="text-faint" title="This role can never hold this permission">—<span className="sr-only">Not possible</span></span> : (
@@ -123,8 +123,8 @@ export function Roles({ data }: { data: PermissionData }) {
       </section>
 
       <Card title="Project roles" flush>
-        <dl className="divide-y divide-line">{data.projectRoles.map((r) => <div key={r.key} className="flex flex-wrap gap-x-4 px-4 py-2.5 text-[13px]"><dt className="w-36 font-medium">{r.label}</dt><dd className="min-w-0 flex-1 basis-60 text-muted">{r.description}</dd></div>)}</dl>
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">Project roles are assigned on each project&apos;s Members tab and can only narrow the workspace role.</p>
+        <dl className="divide-y divide-line">{data.projectRoles.filter((r) => PROJECT_ROLES.some((o) => o.value === r.key)).map((r) => <div key={r.key} className="flex flex-wrap gap-x-4 px-4 py-2.5 text-[13px]"><dt className="w-36 font-medium">{r.label}</dt><dd className="min-w-0 flex-1 basis-60 text-muted">{r.description}</dd></div>)}</dl>
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">A project role is set on a project&apos;s Team tab and decides what that person may do there. Without one, their workspace role applies. Only a workspace admin can make someone a project manager.</p>
       </Card>
     </div>
   );

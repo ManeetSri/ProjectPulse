@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { as, createDb, createUser } from "./helpers/db";
+import { allowWorkspaces, as, createDb, createUser } from "./helpers/db";
 
 let db: PGlite;
 const u: Record<string, string> = {};
@@ -29,6 +29,8 @@ const move = (uid: string, bug: string, to: string, comment = "", assignee: stri
 before(async () => {
   db = await createDb();
   for (const k of ["owner", "pm", "dev", "dev2", "qa", "client", "outsider", "late"]) u[k] = await createUser(db, `${k}@test.dev`);
+  await allowWorkspaces(db, u.owner);
+  await allowWorkspaces(db, u.outsider);
   ws = (await one(u.owner, "select create_workspace('Alpha') id")).id;
   otherWs = (await one(u.outsider, "select create_workspace('Beta') id")).id;
   project = (await one(u.owner, `select create_project($1, '{"name":"Web App","key":"web"}') id`, [ws])).id;

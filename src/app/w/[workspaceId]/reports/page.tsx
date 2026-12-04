@@ -1,5 +1,5 @@
+import { AccessDenied } from "@/components/access-denied";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Chart } from "@/components/charts";
 import { BarList, Button, buttonClass, Card, Empty, Metrics, Notice, PageHeader, Person, Progress, Status, Tabs, textLink } from "@/components/ui";
 import { BUG_DONE, MEETING_TYPES, PROJECT_STATUSES, TASK_TYPES, workflow } from "@/lib/constants";
@@ -7,7 +7,7 @@ import { fetchAll, getWorkspace } from "@/lib/data";
 import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { burndown, countBy, openedVsClosed, resolution, velocity, weekOf, workload } from "@/lib/metrics";
-import { can, isClient } from "@/lib/permissions";
+import { can, canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionItem, Bug, Meeting, Sprint, StatusEvent, Task } from "@/lib/types";
 
@@ -23,7 +23,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
   const { workspaceId } = await params;
   const query = await searchParams;
   const ctx = await getWorkspace(workspaceId);
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/overview`);
+  if (!canVisit(ctx, "reports")) return <AccessDenied workspaceId={workspaceId} what="reports" />;
   const zone = ctx.profile.timezone;
   const today = todayIn(zone);
   const tab = TABS.some(([k]) => k === query.tab) ? query.tab! : "overview";

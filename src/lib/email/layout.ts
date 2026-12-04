@@ -171,7 +171,7 @@ ${url ? `<tr><td class="pp-pad" style="padding:18px 32px 0"><table role="present
 <tr><td style="padding:18px 4px 0" align="center">
 <p class="pp-faint" style="margin:0;font-size:12px;line-height:19px;color:${LIGHT.faint};word-break:break-word;overflow-wrap:anywhere">${e(content.reason)}</p>
 ${links.length ? `<p style="margin:8px 0 0;font-size:12px;line-height:19px">${links.map((l) => `<a class="pp-link" href="${escapeHtml(l.url)}" target="_blank" style="color:${LIGHT.link};text-decoration:none;font-weight:500">${e(l.label)}</a>`).join(`<span class="pp-faint" style="color:${LIGHT.faint}">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span>`)}</p>` : ""}
-<p class="pp-faint" style="margin:8px 0 0;font-size:11px;line-height:17px;color:${LIGHT.faint}">ProjectPulse &middot; Projects, sprints, bugs and meetings in one place</p>
+<p class="pp-faint" style="margin:8px 0 0;font-size:11px;line-height:17px;color:${LIGHT.faint}">ProjectPulse</p>
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

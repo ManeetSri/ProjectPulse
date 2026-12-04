@@ -1,9 +1,10 @@
+import { AccessDenied } from "@/components/access-denied";
 import { redirect } from "next/navigation";
 import { FilteredBoard } from "@/components/features/tasks";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
 import { Card, Empty, PageHeader, Tabs } from "@/components/ui";
 import { withWorkspace } from "@/lib/data";
-import { isClient } from "@/lib/permissions";
+import { canVisit } from "@/lib/permissions";
 import { loadTasks } from "@/lib/task-list";
 
 export const metadata = { title: "Board" };
@@ -12,7 +13,7 @@ export default async function BoardPage({ params, searchParams }: { params: Prom
   const { workspaceId } = await params;
   const { view = "all", overdue } = await searchParams;
   const [ctx, { tasks, sprints }] = await withWorkspace(workspaceId, () => loadTasks(workspaceId));
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
+  if (!canVisit(ctx, "board")) return <AccessDenied workspaceId={workspaceId} what="the board" />;
   // Older links to list layouts now live on the Tasks page.
   if (view === "table") redirect(`/w/${workspaceId}/tasks${overdue ? "?scope=overdue" : ""}`);
   if (view === "backlog") redirect(`/w/${workspaceId}/backlog`);

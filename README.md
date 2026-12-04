@@ -62,6 +62,27 @@ Migrations are in `supabase/migrations`, applied in filename order:
 | `…13_personal.sql` | Profile pictures, last active, saved views, dashboard preferences, task import |
 | `…14_email_delivery.sql` | Email outbox, delivery status, suppression, email preferences |
 | `…15_meeting_invites_client.sql` | Meeting invitations with per-person status; one client per project |
+| `…16_security_fixes.sql` | Fixes from the access audit |
+| `…17_five_roles.sql` | Five selectable roles, assignment-only projects, who may create workspaces |
+| `…18_client_requests.sql` | Client requests and their discussion |
+| `…19_notices_email_eligibility.sql` | Notification priority; email only to verified, deliverable addresses |
+| `…20_google_meet.sql` | Google Meet scheduling, recurrence, meeting requests, delivery queue |
+
+### Upgrading a database that already runs migrations 01–15
+
+Back up the database first, then build the upgrade, paste `supabase/upgrade.sql` into Supabase → SQL Editor, run it once, and **deploy the new app code at the same time**:
+
+```bash
+npm run db:bundle -- --from 20261207
+```
+
+Then name the first administrator (an account that already signed up), or nobody without a workspace can create one:
+
+```bash
+npm run admin:grant -- you@yourdomain
+```
+
+What changes, and how to check it, is in [docs/access-release-report.md](docs/access-release-report.md).
 
 ### Upgrading a database that already runs migrations 01–14
 
@@ -154,13 +175,13 @@ npm run seed:remove
 | Account | Internal Development | Client A |
 |---|---|---|
 | `owner@demo.projectpulse.test` | Workspace Owner | Workspace Owner |
-| `admin@demo.projectpulse.test` | Admin | Admin |
+| `admin@demo.projectpulse.test` | Workspace Admin | Workspace Admin |
 | `pm@demo.projectpulse.test` | Project Manager | Project Manager |
 | `dev@demo.projectpulse.test` | Developer | Developer |
 | `dev2@demo.projectpulse.test` | Developer | — |
-| `qa@demo.projectpulse.test` | QA Engineer | QA Engineer |
+| `qa@demo.projectpulse.test` | QA | QA |
 | `client@demo.projectpulse.test` | — | Client |
-| `freelancer@demo.projectpulse.test` | Developer | QA Engineer |
+| `freelancer@demo.projectpulse.test` | Developer | QA |
 
 Password: the `DEMO_PASSWORD` variable if set, otherwise `DEFAULT_DEMO_PASSWORD` in `scripts/demo-data.ts`. **Set your own `DEMO_PASSWORD` before seeding anything reachable from the internet**, and remove demo data when you are done. Demo workspaces are prefixed `[Demo]` and flagged `is_demo`.
 
@@ -200,10 +221,11 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 ## 10. Features
 
 - Multiple workspaces per account with a different role in each; slug, logo, switcher with search; archive, trash and restore.
-- Six roles (Owner, Admin, Project Manager, Developer, QA, Client), granular permissions with per-workspace overrides, ownership transfer.
+- Five roles (Workspace Admin, Project Manager, Developer, QA, Client) plus workspace ownership, granular permissions with per-workspace overrides, ownership transfer. [Role matrix](docs/role-matrix.md).
 - Invitations by link and email; removal (deactivation) and restoration of members. One client per project.
-- Restricted or workspace-wide projects with project roles.
-- Sprints, tasks (Kanban, table, backlog), full bug workflow, meetings with email invitations, calendar files, minutes, decisions and action items.
+- Projects open to assigned people only, with project roles. Client requests with review, discussion and status.
+- Sprints, tasks (Kanban, table, backlog), full bug workflow.
+- Meetings on Google Meet through one central account, with recurrence, outside guests, requests from Developers and QA, minutes, decisions and action items. [Setup](docs/google-meet-setup.md).
 - Changes appear immediately and are undone if saving fails; optional quiet sounds.
 - Private file storage with visibility levels, preview, upload progress and soft delete.
 - Audit log with filters, old and new values, pagination and CSV / JSON export; activity timelines.
@@ -215,14 +237,15 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 ## 11. Known limitations and pending integrations
 
 - **Email** needs the Gmail SMTP setup. Bounces arrive in the sender's inbox, so the app shows "accepted", not "delivered".
-- **No Google Meet, Zoom or Teams integration**: paste a meeting link.
+- **Google Meet only**; no Zoom or Teams. Changes made in Google Calendar are not read back.
 - **Reminders** are generated when a member opens the workspace unless the optional cron job is scheduled; cron-only reminders are not pushed until some user activity.
 - **Workflows**: stages can be renamed and task columns hidden; no custom stages or transitions.
-- **Roles** are the six built-in ones; their permissions are customisable, but you cannot create new roles.
+- **Roles** are the built-in ones; their permissions are customisable, but you cannot create new roles.
 - **Export** runs inside one server request (the route allows 60 seconds), up to 40 MB of attachments and a 50 MB file. Larger workspaces should export per project. There is no background worker. Import covers **tasks from CSV only**; whole-workspace restore is not built.
 - **Audit history** starts when migration 09 is applied; earlier changes only appear in the activity timeline. It is append-only through the API, but a database administrator can still alter it.
 - **Files** are limited to 10 MB and a fixed list of types; contents are not virus-scanned and file type is not verified by inspecting bytes.
 - Removing queued files after permanent deletion needs `SUPABASE_SECRET_KEY` on the server.
+- **Clients** cannot comment on tasks or open the reports page.
 - Archived workspaces are hidden from roles without archive access (by default only Owner and Admin keep it).
 - Large workspaces are loaded in full for boards and reports.
 - No live push of other people's changes (a returning tab re-reads after 30 seconds), no time tracking timers or two-factor authentication.

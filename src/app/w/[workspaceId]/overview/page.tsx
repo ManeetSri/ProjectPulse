@@ -5,6 +5,7 @@ import { Chart } from "@/components/charts";
 import { DashboardControls, ProjectOverview, TaskOverview } from "@/components/features/dashboard";
 import { DashboardGrid, type Widget } from "@/components/features/dashboard-layout";
 import { ClientMilestones } from "@/components/features/milestones";
+import { RequestLines } from "@/components/features/requests";
 import { ActivityList } from "@/components/features/discussion";
 import { ClientTaskList } from "@/components/features/projects";
 import { TaskTable } from "@/components/features/tasks";
@@ -17,10 +18,10 @@ import { dashboardRange } from "@/lib/date-range";
 import { addDays, dateKey, fmtDate, safeZone, todayIn, zonedToUtc } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { workload } from "@/lib/metrics";
-import { can, isClient } from "@/lib/permissions";
+import { can, canVisit, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Bug, ClientMilestone, ClientTask, Meeting, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
+import type { Activity, Bug, ClientMilestone, ClientRequest, ClientTask, Meeting, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
 
 export const metadata = { title: "Dashboard" };
 
@@ -91,6 +92,12 @@ export default async function Overview({ params, searchParams }: { params: Promi
 
   const rows = projectRows(projects, ctx.members, progress, bugs, client ? null : tasks, today);
 
+  /** Requests still waiting for an answer or for the work. Before the database update there are none. */
+  async function openRequests() {
+    const result = await db.from("client_requests").select("*").eq("workspace_id", workspaceId).in("status", ["pending", "under_review", "approved"]).order("created_at", { ascending: false }).limit(50);
+    return scoped((result.data ?? []) as ClientRequest[]);
+  }
+
   let sprints: SprintSummary[] = [];
   if (client) {
     sprints = running.flatMap((p) => {
@@ -127,6 +134,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       .filter((h) => (!chosen || h.bugs.project_id === chosen.id) && inPeriod(h.created_at)).slice(0, 8);
     const shared = (await Promise.all(running.slice(0, 4).map(async (p) => ({ project: p, tasks: unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: p.id })) })))).filter((s) => s.tasks.length);
     const mine = bugs.filter((b) => b.reporter_id === ctx.userId);
+    const asked = await openRequests();
     const flow = workflow(ctx.workspace.settings.workflow);
     const milestones = (await Promise.all(running.slice(0, 6).map(async (p) => (((await db.rpc("client_milestones", { p_project: p.id })).data ?? []) as ClientMilestone[]).map((m) => ({ ...m, project: p.name }))))).flat();
     const widgets: Widget[] = [
@@ -138,6 +146,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
       ]} /> },
       { id: "projects", title: "Projects", span: 2, node: <ProjectOverview rows={rows} /> },
       { id: "sprint", title: "Current sprint", span: 1, node: sprintCard },
+      { id: "requests", title: "Your requests", span: 3, node: <Card title="Your requests" flush actions={<More href={`${base}/requests`} />}><RequestLines rows={asked} empty="You have no open requests" /></Card> },
       { id: "shared", title: "Work shared with you", span: 2, node: (
         <Card title="Work shared with you" flush>
           {shared.length === 0 ? <Empty compact title="Nothing has been shared yet" /> : shared.map((s) => (
@@ -165,6 +174,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     return <>{header}<DashboardGrid widgets={widgets} layout={layout} /></>;
   }
 
+  const asked = canVisit(ctx, "requests") ? await openRequests() : [];
   const flow = workflow(ctx.workspace.settings.workflow, chosen?.settings);
   const mine = pending.filter((t) => t.assignee_id === ctx.userId);
   const myBugs = openBugs.filter((b) => b.assignee_id === ctx.userId);
@@ -238,6 +248,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const w = (id: string, title: string, span: 1 | 2 | 3, node: ReactNode): Widget => ({ id, title, span, node });
   const widgets: Widget[] = manager ? [
     metricStrip,
+    ...(asked.length ? [w("requests", "Client requests", 3, <Card title={`Client requests waiting (${asked.length})`} flush actions={<More href={`${base}/requests`} />}><RequestLines rows={asked.slice(0, 5)} empty="Nothing is waiting" /></Card>)] : []),
     w("projects", "Projects", 2, <ProjectOverview rows={rows} />),
     w("distribution", "Tasks by status", 1, distribution),
     w("tasks", "Tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} />),

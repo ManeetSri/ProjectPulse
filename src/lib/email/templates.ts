@@ -3,9 +3,9 @@
  * covers sign-in flows that Supabase Auth owns: Supabase creates the tokens, and the messages are
  * rendered either by the send-email hook (auth.ts) or into dashboard templates. Pure.
  */
-import { renderEmail, withLogo, type Detail, type RenderedEmail, type Tone } from "./layout";
+import { renderEmail, withLogo, type Detail, type RenderedEmail, type Segment, type Tone } from "./layout";
 
-export const hello = (name?: string | null) => (name?.trim() ? `Hi ${name.trim()},` : "Hi there,");
+export const hello = (name?: string | null) => (name?.trim() ? `Hi ${name.trim()},` : "Hi,");
 
 export type Recipient = { recipientName?: string | null };
 /** Links shown under notification emails. */
@@ -13,7 +13,7 @@ export type NoticeLinks = { appUrl: string; settingsUrl: string };
 type InWorkspace = Recipient & NoticeLinks & { workspace: string; url: string };
 
 const noticeFooter = (c: InWorkspace) => ({
-  reason: `You received this because you belong to ${c.workspace} and email is switched on for this kind of event.`,
+  reason: `You're getting this because you're a member of ${c.workspace} and this kind of email is switched on.`,
   footerLinks: [{ label: "Notification settings", url: c.settingsUrl }, { label: "Open ProjectPulse", url: c.appUrl }],
 });
 
@@ -23,64 +23,62 @@ const toneOf = (table: Record<string, Tone>, value?: string | null): Tone => tab
 
 export function workspaceInvitation(c: Recipient & { workspace: string; inviter: string; role: string; url: string; expires: string; projects?: string[] }): RenderedEmail {
   return renderEmail({
-    subject: `${c.inviter} invited you to ${c.workspace} on ProjectPulse`,
-    preheader: `Join ${c.workspace} as ${c.role}. The invitation expires on ${c.expires}.`,
-    eyebrow: "Workspace invitation",
+    subject: `Invitation to ${c.workspace}`,
+    preheader: `${c.inviter} invited you as ${c.role}. Open it before ${c.expires}.`,
+    eyebrow: "Invitation",
     title: `Join ${c.workspace}`,
     greeting: hello(c.recipientName),
     paragraphs: [[{ strong: c.inviter }, " invited you to work with them in ", { strong: c.workspace }, " on ProjectPulse."]],
     details: [
-      { label: "Workspace", value: c.workspace },
       { label: "Your role", value: c.role, tone: "accent" },
       { label: "Projects", value: c.projects?.join(", ") },
-      { label: "Invited by", value: c.inviter },
-      { label: "Expires", value: c.expires },
+      { label: "Valid until", value: c.expires },
     ],
     cta: { label: "Accept invitation", url: c.url },
-    note: "The link works once. Sign in, or create an account, with the email address this message was sent to. Nothing in the workspace is visible to you until you accept.",
-    reason: "If you were not expecting this invitation you can ignore it; no account is created for you.",
+    note: "Sign in or create an account with this email address. The link works once.",
+    reason: "Not expecting this? You can ignore it. Nothing happens unless you accept.",
   });
 }
 
 export function invitationAccepted(c: InWorkspace & { headline: string; detail?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `${c.headline}: ${c.workspace}`,
-    preheader: `${c.headline}.`,
-    eyebrow: "New member",
+    subject: c.headline,
+    preheader: `In ${c.workspace}.`,
+    eyebrow: "Members",
     title: c.headline,
     greeting: hello(c.recipientName),
-    paragraphs: [["An invitation to ", { strong: c.workspace }, " was accepted. The new member now has the access their role allows."]],
-    details: [{ label: "Workspace", value: c.workspace }, { label: "Joined as", value: c.detail?.replace(/^Role:\s*/i, ""), tone: "accent" }],
-    cta: { label: "View members", url: c.url },
+    paragraphs: [[{ strong: c.workspace }, " has a new member. It's worth checking they are on the right projects."]],
+    details: [{ label: "Joined as", value: c.detail?.replace(/^Role:\s*/i, ""), tone: "accent" }],
+    cta: { label: "See members", url: c.url },
     ...noticeFooter(c),
   });
 }
 
 export function accountWelcome(c: Recipient & NoticeLinks): RenderedEmail {
   return renderEmail({
-    subject: "Welcome to ProjectPulse",
-    preheader: "Your email address is confirmed and your account is ready.",
-    eyebrow: "Welcome",
-    title: "Your account is ready",
+    subject: "Your account is ready",
+    preheader: "Your email address is confirmed.",
+    eyebrow: "Account",
+    title: "You're all set",
     greeting: hello(c.recipientName),
     paragraphs: [
-      ["Your email address is confirmed. ProjectPulse keeps projects, sprints, tasks, bugs and meetings in one place."],
-      ["If a colleague invited you, open their invitation link to join their workspace. Otherwise you can create your own."],
+      ["Your email address is confirmed."],
+      ["If someone invited you, open their invitation link to join their workspace."],
     ],
     cta: { label: "Open ProjectPulse", url: c.appUrl },
-    reason: "You received this because an account was created with this email address.",
+    reason: "You're getting this because an account was created with this email address.",
   });
 }
 
 export function projectAssignment(c: InWorkspace & { project: string; projectKey?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `You were added to ${c.project}`,
-    preheader: `You now have access to ${c.project} in ${c.workspace}.`,
-    eyebrow: "Project assignment",
-    title: `You are on ${c.project}`,
+    subject: `Added to ${c.project}`,
+    preheader: `You're on the team in ${c.workspace}.`,
+    eyebrow: "Project",
+    title: `You're on the ${c.project} team`,
     greeting: hello(c.recipientName),
-    paragraphs: [["You were added to the project ", { strong: c.project }, ". Its work is now available to you."]],
-    details: [{ label: "Project", value: c.project }, { label: "Key", value: c.projectKey }, { label: "Workspace", value: c.workspace }],
+    paragraphs: [["You've been added to the project ", { strong: c.project }, " in ", { strong: c.workspace }, "."]],
+    details: [{ label: "Key", value: c.projectKey }],
     cta: { label: "Open project", url: c.url },
     ...noticeFooter(c),
   });
@@ -88,16 +86,16 @@ export function projectAssignment(c: InWorkspace & { project: string; projectKey
 
 type WorkItem = InWorkspace & { itemKey?: string | null; itemTitle: string; project?: string | null };
 const item = (c: WorkItem): Detail[] => [{ label: "ID", value: c.itemKey }, { label: "Title", value: c.itemTitle }, { label: "Project", value: c.project }];
-const named = (c: WorkItem) => c.itemKey || c.itemTitle;
+const named = (c: WorkItem) => [c.itemKey, c.itemTitle].filter(Boolean).join(" ");
 
 export function taskAssignment(c: WorkItem & { priority?: string | null; due?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `Assigned to you: ${named(c)} ${c.itemKey ? c.itemTitle : ""}`,
-    preheader: c.itemTitle,
-    eyebrow: "Task assigned",
+    subject: `Assigned to you: ${named(c)}`,
+    preheader: c.due ? `Due ${c.due}.` : c.itemTitle,
+    eyebrow: "Task",
     title: c.itemTitle,
     greeting: hello(c.recipientName),
-    paragraphs: [["A task in ", { strong: c.workspace }, " is now assigned to you."]],
+    paragraphs: [["This task in ", { strong: c.workspace }, " is now yours."]],
     details: [...item(c), { label: "Priority", value: c.priority, tone: toneOf(PRIORITY, c.priority) }, { label: "Due", value: c.due }],
     cta: { label: "Open task", url: c.url },
     ...noticeFooter(c),
@@ -106,13 +104,13 @@ export function taskAssignment(c: WorkItem & { priority?: string | null; due?: s
 
 export function taskStatusUpdate(c: WorkItem & { headline: string; status?: string | null; due?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `${c.headline}: ${c.itemTitle}`,
+    subject: c.headline,
     preheader: c.itemTitle,
-    eyebrow: "Task update",
+    eyebrow: "Task",
     tone: "info",
     title: c.headline,
     greeting: hello(c.recipientName),
-    paragraphs: [["A task you are involved in changed."]],
+    paragraphs: [[{ strong: c.itemTitle }, " has changed. Here is where it stands."]],
     details: [...item(c), { label: "Status", value: c.status, tone: "info" }, { label: "Due", value: c.due }],
     cta: { label: "Open task", url: c.url },
     ...noticeFooter(c),
@@ -121,28 +119,28 @@ export function taskStatusUpdate(c: WorkItem & { headline: string; status?: stri
 
 export function bugReported(c: WorkItem & { severity?: string | null; headline: string }): RenderedEmail {
   return renderEmail({
-    subject: `${c.headline}: ${c.itemTitle}`,
+    subject: c.headline,
     preheader: c.itemTitle,
-    eyebrow: "New report",
+    eyebrow: "Bug",
     tone: toneOf(SEVERITY, c.severity) === "danger" ? "danger" : "warning",
     title: c.itemTitle,
     greeting: hello(c.recipientName),
-    paragraphs: [["A new report is waiting for triage in ", { strong: c.workspace }, "."]],
+    paragraphs: [["Someone reported this in ", { strong: c.project || c.workspace }, ". It needs a first look."]],
     details: [...item(c), { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
-    cta: { label: "Review report", url: c.url },
+    cta: { label: "Open report", url: c.url },
     ...noticeFooter(c),
   });
 }
 
 export function bugAssignment(c: WorkItem & { severity?: string | null; priority?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `Bug assigned to you: ${named(c)} ${c.itemKey ? c.itemTitle : ""}`,
+    subject: `Bug assigned to you: ${named(c)}`,
     preheader: c.itemTitle,
-    eyebrow: "Bug assigned",
+    eyebrow: "Bug",
     tone: "warning",
     title: c.itemTitle,
     greeting: hello(c.recipientName),
-    paragraphs: [["A bug in ", { strong: c.workspace }, " is now assigned to you."]],
+    paragraphs: [["This bug in ", { strong: c.workspace }, " is now yours."]],
     details: [...item(c), { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }, { label: "Priority", value: c.priority, tone: toneOf(PRIORITY, c.priority) }],
     cta: { label: "Open bug", url: c.url },
     ...noticeFooter(c),
@@ -151,17 +149,35 @@ export function bugAssignment(c: WorkItem & { severity?: string | null; priority
 
 export function bugResolved(c: WorkItem & { headline: string; status?: string | null; severity?: string | null }): RenderedEmail {
   return renderEmail({
-    subject: `${c.headline}: ${c.itemTitle}`,
+    subject: c.headline,
     preheader: c.itemTitle,
-    eyebrow: "Bug progress",
+    eyebrow: "Bug",
     title: c.headline,
     greeting: hello(c.recipientName),
-    paragraphs: [["A bug you reported or follow has moved towards resolution."]],
+    paragraphs: [[{ strong: c.itemTitle }, " is now ", c.status ?? "updated", "."]],
     details: [...item(c), { label: "Status", value: c.status, tone: "accent" }, { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
-    cta: { label: "View bug", url: c.url },
+    cta: { label: "Open bug", url: c.url },
     ...noticeFooter(c),
   });
 }
+
+type ClientRequestMail = WorkItem & { headline: string; message?: string | null; kind: string; status: string };
+const requestMail = (c: ClientRequestMail, opening: Segment[]) => renderEmail({
+  subject: c.headline,
+  preheader: c.message?.trim() || c.itemTitle,
+  eyebrow: "Request",
+  tone: "info",
+  title: c.itemTitle,
+  greeting: hello(c.recipientName),
+  paragraphs: [opening, ...(c.message?.trim() ? [[c.message.trim()]] : [])],
+  details: [{ label: "Project", value: c.project }, { label: "About", value: c.kind }, { label: "Status", value: c.status, tone: "info" }],
+  cta: { label: "Open request", url: c.url },
+  ...noticeFooter(c),
+});
+/** To the people who answer requests. */
+export const clientRequestReceived = (c: ClientRequestMail) => requestMail(c, ["There's something from a client on ", { strong: c.project || c.workspace }, "."]);
+/** To the client who asked. */
+export const clientRequestUpdate = (c: ClientRequestMail) => requestMail(c, ["There's an update on your request."]);
 
 type Meeting = InWorkspace & { meeting: string; when?: string | null; duration?: string | null; project?: string | null; organiser?: string | null; attendees?: string[]; location?: string | null; description?: string | null; agenda?: string | null };
 const SHOWN = 12;
@@ -173,40 +189,40 @@ const meetingText = (c: Meeting) => ([["About", c.description], ["Agenda", c.age
   .map(([label, value]) => [{ strong: `${label}: ` }, value!.trim().length > 1500 ? `${value!.trim().slice(0, 1500)}…` : value!.trim()]);
 
 export type MeetingMessage = "invited" | "updated" | "cancelled" | "removed";
-const MEETING_COPY: Record<MeetingMessage, { eyebrow: string; headline: string; tone: Tone; text: string }> = {
-  invited: { eyebrow: "Meeting invitation", headline: "Meeting invitation", tone: "info", text: "You are invited. The attached calendar file adds it to your calendar; reply in ProjectPulse." },
-  updated: { eyebrow: "Meeting updated", headline: "Meeting updated", tone: "warning", text: "The details changed. The attached calendar file updates the entry in your calendar." },
-  cancelled: { eyebrow: "Meeting cancelled", headline: "Meeting cancelled", tone: "danger", text: "This meeting will not take place. The attached calendar file removes it from your calendar." },
-  removed: { eyebrow: "Meeting", headline: "No longer invited", tone: "neutral", text: "You were taken off the participant list. The attached calendar file removes it from your calendar." },
+const MEETING_COPY: Record<MeetingMessage, { prefix: string; eyebrow: string; tone: Tone; text: string }> = {
+  invited: { prefix: "Invitation", eyebrow: "Meeting", tone: "info", text: "You're invited. The attached file adds this to your calendar, and you can reply in ProjectPulse." },
+  updated: { prefix: "Updated", eyebrow: "Meeting updated", tone: "warning", text: "Something changed. The attached file updates the entry in your calendar." },
+  cancelled: { prefix: "Cancelled", eyebrow: "Meeting cancelled", tone: "danger", text: "This meeting is off. The attached file removes it from your calendar." },
+  removed: { prefix: "Removed from", eyebrow: "Meeting", tone: "neutral", text: "You're no longer on the participant list. The attached file removes it from your calendar." },
 };
 
 export function meetingInvitation(c: Meeting & { change: MeetingMessage }): RenderedEmail {
   const copy = MEETING_COPY[c.change];
   const live = c.change === "invited" || c.change === "updated";
   return renderEmail({
-    subject: `${copy.headline}: ${c.meeting}${c.when ? ` (${c.when})` : ""}`,
-    preheader: [c.meeting, c.when].filter(Boolean).join(" · "),
+    subject: `${copy.prefix}: ${c.meeting}${c.when ? ` (${c.when})` : ""}`,
+    preheader: [c.when, c.project].filter(Boolean).join(" · ") || c.meeting,
     eyebrow: copy.eyebrow,
     tone: copy.tone,
     title: c.meeting,
     greeting: hello(c.recipientName),
     paragraphs: [[copy.text], ...(live ? meetingText(c) : [])],
     details: live ? meetingDetails(c) : meetingDetails({ ...c, location: null }),
-    cta: { label: live ? "View and respond" : "Open ProjectPulse", url: c.url },
-    note: "Times are shown in the time zone set in your profile; your calendar converts them for you.",
+    cta: { label: live ? "View and reply" : "Open ProjectPulse", url: c.url },
+    note: "Times are shown in the time zone set in your profile.",
     ...noticeFooter(c),
   });
 }
 
 export function meetingReminder(c: Meeting): RenderedEmail {
   return renderEmail({
-    subject: `Reminder: ${c.meeting}`,
-    preheader: c.when ? `Starts ${c.when}.` : "Starts within 24 hours.",
+    subject: `Coming up: ${c.meeting}`,
+    preheader: c.when ? `Starts ${c.when}.` : "Starts within a day.",
     eyebrow: "Reminder",
     tone: "info",
-    title: `${c.meeting} is coming up`,
+    title: c.meeting,
     greeting: hello(c.recipientName),
-    paragraphs: [["This meeting starts within the next 24 hours."]],
+    paragraphs: [[c.when ? `This starts ${c.when}.` : "This starts within a day."]],
     details: meetingDetails(c),
     cta: { label: "Open meeting", url: c.url },
     note: "Times are shown in the time zone set in your profile.",
@@ -216,20 +232,45 @@ export function meetingReminder(c: Meeting): RenderedEmail {
 
 export function workspaceMemberRemoved(c: Recipient & { workspace: string; appUrl: string }): RenderedEmail {
   return renderEmail({
-    subject: `Your access to ${c.workspace} has ended`,
-    preheader: `You are no longer a member of ${c.workspace}.`,
-    eyebrow: "Access change",
+    subject: `You no longer have access to ${c.workspace}`,
+    preheader: "Your account and other workspaces are unchanged.",
+    eyebrow: "Access",
     tone: "warning",
     title: `You were removed from ${c.workspace}`,
     greeting: hello(c.recipientName),
     paragraphs: [
-      ["You are no longer a member of ", { strong: c.workspace }, ", so you can no longer open its projects or files."],
-      ["Your account and your other workspaces are not affected. If you think this is a mistake, contact a workspace administrator."],
+      ["You are no longer a member of ", { strong: c.workspace }, ", so its projects and files are closed to you."],
+      ["Your account and any other workspaces are unchanged. If this looks wrong, ask a workspace admin."],
     ],
     cta: { label: "Open ProjectPulse", url: c.appUrl },
-    reason: "You received this because your workspace access changed.",
+    reason: "You're getting this because your access changed.",
   });
 }
+
+export const meetingRequest = (c: WorkItem & { headline: string; message?: string | null; preferred: string; status: string }) => renderEmail({
+  subject: c.headline,
+  preheader: c.preferred,
+  eyebrow: "Meeting request",
+  tone: "info",
+  title: c.itemTitle,
+  greeting: hello(c.recipientName),
+  paragraphs: [[c.message?.trim() || "There's an update on a meeting request."]],
+  details: [{ label: "Project", value: c.project }, { label: "Preferred time", value: c.preferred }, { label: "Status", value: c.status, tone: "info" }],
+  cta: { label: "Open request", url: c.url },
+  ...noticeFooter(c),
+});
+
+export const emailVerification = (c: Recipient & { email: string; url: string }) => renderEmail({
+  subject: "Confirm your email address",
+  preheader: "One step before notification email can reach you.",
+  eyebrow: "Account",
+  title: "Is this your address?",
+  greeting: hello(c.recipientName),
+  paragraphs: [["Confirm that mail sent to ", { strong: c.email }, " reaches you, and ProjectPulse will send your notifications there."]],
+  cta: { label: "Confirm address", url: c.url },
+  note: "The link works once, for 24 hours.",
+  reason: "Didn't ask for this? Ignore it. Nothing changes.",
+});
 
 /* ---------------------------------------------------------------- sign-in and security */
 
@@ -237,37 +278,37 @@ const LINK_NOTE = "The link works once and expires after a short time. Open it i
 type Greeting = { greeting: string };
 
 export const signUpConfirmation = (c: Greeting & { email: string; url: string }) => renderEmail({
-  subject: "Confirm your ProjectPulse email address",
-  preheader: "One click confirms your address and activates your account.",
-  eyebrow: "Email verification",
+  subject: "Confirm your email address",
+  preheader: "Finish setting up your account.",
+  eyebrow: "Account",
   title: "Confirm your email address",
   greeting: c.greeting,
-  paragraphs: [["Confirm that ", { strong: c.email }, " is yours to finish creating your ProjectPulse account."]],
+  paragraphs: [["Confirm that ", { strong: c.email }, " is yours to finish creating your account."]],
   cta: { label: "Confirm email address", url: c.url },
   note: LINK_NOTE,
   reason: "If you did not create an account, ignore this message and nothing happens.",
 });
 
 export const passwordReset = (c: Greeting & { email: string; url: string }) => renderEmail({
-  subject: "Reset your ProjectPulse password",
-  preheader: "Choose a new password for your account.",
+  subject: "Reset your password",
+  preheader: "Choose a new one.",
   eyebrow: "Password reset",
   title: "Choose a new password",
   greeting: c.greeting,
-  paragraphs: [["We received a request to reset the password for ", { strong: c.email }, "."]],
+  paragraphs: [["Someone asked to reset the password for ", { strong: c.email }, "."]],
   cta: { label: "Reset password", url: c.url },
   note: LINK_NOTE,
   reason: "If you did not ask for this, ignore this message. Your password stays as it is.",
 });
 
 export const emailChangeConfirmation = (c: Greeting & { current: string; next: string; url: string }) => renderEmail({
-  subject: "Confirm your new ProjectPulse email address",
-  preheader: "Confirm the change of your sign-in address.",
+  subject: "Confirm your new email address",
+  preheader: "The change waits until you confirm it.",
   eyebrow: "Email change",
   tone: "info",
-  title: "Confirm the change of email address",
+  title: "Confirm your new address",
   greeting: c.greeting,
-  paragraphs: [["A change of your ProjectPulse sign-in address was requested. It takes effect only after it is confirmed."]],
+  paragraphs: [["You asked to change your sign-in address. Nothing changes until it is confirmed."]],
   details: [{ label: "Current address", value: c.current }, { label: "New address", value: c.next }],
   cta: { label: "Confirm change", url: c.url },
   note: `${LINK_NOTE} You may be asked to confirm from both addresses.`,
@@ -275,33 +316,33 @@ export const emailChangeConfirmation = (c: Greeting & { current: string; next: s
 });
 
 export const passwordChanged = (c: Greeting & { email: string; url: string }) => renderEmail({
-  subject: "Your ProjectPulse password was changed",
-  preheader: "If this was you, no action is needed.",
+  subject: "Your password was changed",
+  preheader: "Check that this was you.",
   eyebrow: "Security notice",
   tone: "warning",
   title: "Your password was changed",
   greeting: c.greeting,
-  paragraphs: [["The password for ", { strong: c.email }, " was just changed. If you made this change, no action is needed."]],
+  paragraphs: [["The password for ", { strong: c.email }, " was just changed. If that was you, there is nothing to do."]],
   cta: { label: "This was not me: reset password", url: c.url },
   reason: "Security notices are sent for every change and cannot be switched off from your profile.",
 });
 
 export const emailAddressChanged = (c: Greeting & { previous: string; next: string; url: string }) => renderEmail({
-  subject: "Your ProjectPulse email address was changed",
-  preheader: "Your sign-in address is different now.",
+  subject: "Your sign-in email changed",
+  preheader: "Check that this was you.",
   eyebrow: "Security notice",
   tone: "warning",
   title: "Your sign-in address was changed",
   greeting: c.greeting,
-  paragraphs: [["The email address on your ProjectPulse account changed. If you made this change, no action is needed."]],
+  paragraphs: [["The email address on your account changed. If that was you, there is nothing to do."]],
   details: [{ label: "Previous address", value: c.previous }, { label: "New address", value: c.next }],
   cta: { label: "Open ProjectPulse", url: c.url },
   reason: "If you did not make this change, contact your workspace administrator immediately.",
 });
 
 export const signInLink = (c: Greeting & { email: string; url: string }) => renderEmail({
-  subject: "Your ProjectPulse sign-in link",
-  preheader: "Open the link to continue.",
+  subject: "Your sign-in link",
+  preheader: "Open it to continue.",
   eyebrow: "Sign in",
   title: "Continue to ProjectPulse",
   greeting: c.greeting,
@@ -312,10 +353,10 @@ export const signInLink = (c: Greeting & { email: string; url: string }) => rend
 });
 
 export const verificationCode = (c: Greeting & { code: string }) => renderEmail({
-  subject: "Your ProjectPulse verification code",
-  preheader: "Enter this code to confirm it is you.",
+  subject: "Your verification code",
+  preheader: "Enter it where you were asked.",
   eyebrow: "Verification",
-  title: "Confirm it is you",
+  title: "Your code",
   greeting: c.greeting,
   paragraphs: [["Enter this code where you were asked for it."]],
   details: [{ label: "Code", value: c.code, tone: "accent" }],

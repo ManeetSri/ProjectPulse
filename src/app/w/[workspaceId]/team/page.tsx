@@ -1,10 +1,11 @@
+import { AccessDenied } from "@/components/access-denied";
 import { InviteButton, Members, TransferButton, type Workload } from "@/components/features/members";
 import { PageHeader } from "@/components/ui";
 import { BUG_DONE } from "@/lib/constants";
 import { fetchAll, getWorkspace } from "@/lib/data";
 import { isUuid } from "@/lib/ids";
 import { loadMembership } from "@/lib/members";
-import { can, isClient, isWritable } from "@/lib/permissions";
+import { can, canp, canVisit, isWritable } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Members" };
@@ -13,6 +14,10 @@ export default async function Team({ params, searchParams }: { params: Promise<{
   const { workspaceId } = await params;
   const { member } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
+  if (!canVisit(ctx, "team")) return <AccessDenied workspaceId={workspaceId} what="member management" />;
+  const everyone = can(ctx, "workspace.manage_members");
+  // A project manager sees the people on the projects they staff.
+  const only = everyone ? undefined : [...new Set([ctx.userId, ...ctx.projects.filter((p) => canp(ctx, p.id, "project.manage_members")).flatMap((p) => p.member_ids)])];
   const db = await createClient();
   const { removed } = await loadMembership(ctx);
   let workload: Workload | undefined;
@@ -26,9 +31,9 @@ export default async function Team({ params, searchParams }: { params: Promise<{
   }
   return (
     <>
-      <PageHeader title="Members" description={isClient(ctx) ? "People working on projects shared with you." : `Everyone in ${ctx.workspace.name}.`}
+      <PageHeader title="Members" description={everyone ? `Everyone in ${ctx.workspace.name}.` : "People on the projects you manage."}
         actions={isWritable(ctx) && <>{can(ctx, "workspace.manage_ownership") && <TransferButton />}{can(ctx, "workspace.manage_members") && <InviteButton />}</>} />
-      <Members key={member ?? ""} removed={removed} workload={workload} initialMember={isUuid(member) ? member : undefined} />
+      <Members key={member ?? ""} removed={removed} workload={workload} only={only} initialMember={isUuid(member) ? member : undefined} />
     </>
   );
 }

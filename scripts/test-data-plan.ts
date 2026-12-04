@@ -13,6 +13,8 @@ export type PlanInput = {
   files: { bucket: string; path: string }[];
   /** Workspaces the person running the tool has identified as test workspaces. */
   named: string[];
+  /** For an installation that is not live yet: every workspace, account and stored file. */
+  everything?: boolean;
 };
 
 export type Plan = {
@@ -29,7 +31,20 @@ const WORKSPACE_FOLDER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** Buckets whose first folder is a workspace id. */
 const BY_WORKSPACE = ["attachments", "workspace-assets", "project-attachments", "task-attachments", "bug-attachments", "meeting-attachments", "exports"];
 
+const sealed = (workspaces: Plan["workspaces"], users: Plan["users"], files: Plan["files"]) =>
+  createHash("sha256").update(JSON.stringify([workspaces.map((w) => w.id).sort(), users.map((u) => u.id).sort(), files.map((f) => `${f.bucket}/${f.path}`).sort()])).digest("hex").slice(0, 10);
+
 export function planReset(input: PlanInput): Plan {
+  if (input.everything) {
+    const reason = "full flush";
+    const workspaces = input.workspaces.map(({ id, name }) => ({ id, name, reason }));
+    const users = input.users.map(({ id, email }) => ({ id, email, reason }));
+    const files = input.files.map((f) => ({ ...f, reason }));
+    return {
+      workspaces, users, files, retained: { workspaces: [], users: 0, files: 0 }, code: sealed(workspaces, users, files),
+      warnings: ["This removes EVERY workspace, account and stored file, including any that are real. Use it only while nobody relies on this installation."],
+    };
+  }
   const warnings: string[] = [];
   const demoUsers = new Set(input.users.filter((u) => u.email.toLowerCase().endsWith(input.demoDomain)).map((u) => u.id));
   for (const id of input.named) if (!input.workspaces.some((w) => w.id === id)) warnings.push(`No workspace has the id ${id}.`);
@@ -65,9 +80,8 @@ export function planReset(input: PlanInput): Plan {
     } else if (f.bucket === "avatars" && users.some((u) => u.id === folder)) files.push({ ...f, reason: "picture of a demo account" });
   }
 
-  const code = createHash("sha256").update(JSON.stringify([workspaces.map((w) => w.id).sort(), users.map((u) => u.id).sort(), files.map((f) => `${f.bucket}/${f.path}`).sort()])).digest("hex").slice(0, 10);
   return {
-    workspaces, users, files, warnings, code,
+    workspaces, users, files, warnings, code: sealed(workspaces, users, files),
     retained: { workspaces: input.workspaces.filter((w) => !going.has(w.id)).map(({ id, name }) => ({ id, name })), users: input.users.length - users.length, files: input.files.length - files.length },
   };
 }

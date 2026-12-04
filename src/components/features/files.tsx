@@ -11,7 +11,7 @@ import { Modal, useFeedback } from "../feedback";
 import { Badge, Button, Card, IconButton, iconButtonClass } from "../ui";
 import { friendlyError, must, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
-import { useLookups } from "../workspace-context";
+import { canOpen, useLookups } from "../workspace-context";
 
 export type FilePlace = { type: AttachmentTarget; id: string; projectId: string | null; canContribute?: boolean; canEditMeeting?: boolean };
 
@@ -73,8 +73,7 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
   const [visibility, setVisibility] = useState<string>(file.visibility);
   const [people, setPeople] = useState<string[]>([]);
   const project = ws.projects.find((p) => p.id === file.project_id);
-  const candidates = ws.members.filter((m) => m.user_id !== file.uploaded_by &&
-    (!project || project.member_ids.includes(m.user_id) || ["owner", "admin"].includes(m.role) || (project.visibility === "workspace" && m.role !== "client")));
+  const candidates = ws.members.filter((m) => m.user_id !== file.uploaded_by && (!project || canOpen(project, m)));
   const options = FILE_VISIBILITY.filter((o) => (place.type === "workspace" ? ["workspace", "private"] : ["project", "client", "private"]).includes(o.value)
     && (o.value !== "client" || canShareFiles(ws, place) || file.visibility === "client"));
   return (

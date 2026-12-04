@@ -92,7 +92,7 @@ export type WorkspaceRow = {
   owner: string | null; members: number | null; projects: number | null; current: boolean; permissions: string[];
 };
 
-export function WorkspaceDirectory({ rows }: { rows: WorkspaceRow[] }) {
+export function WorkspaceDirectory({ rows, mayCreate }: { rows: WorkspaceRow[]; mayCreate: boolean }) {
   const { toggleArchive, moveToTrash } = useWorkspaceActions();
   const [term, setTerm] = useState("");
   const [state, setState] = useState<"all" | "active" | "archived">("all");
@@ -102,7 +102,7 @@ export function WorkspaceDirectory({ rows }: { rows: WorkspaceRow[] }) {
   const menu = (r: WorkspaceRow) => {
     const has = (p: string) => r.permissions.includes(p);
     const base = `/w/${r.id}`;
-    const items: MenuItem[] = [{ label: r.current ? "Open" : "Switch to workspace", href: href(r) }, { label: "Members", href: `${base}/team` }, { label: "Settings", href: `${base}/settings` }];
+    const items: MenuItem[] = [{ label: r.current ? "Open" : "Switch to workspace", href: href(r) }, ...(has("workspace.manage_members") ? [{ label: "Members", href: `${base}/team` }] : []), { label: "Settings", href: `${base}/settings` }];
     if (has("workspace.update") && !r.archived) items.push({ label: "Edit details", href: `${base}/settings?tab=workspace` });
     if (has("workspace.manage_members")) items.push({ label: "Invitations", href: `${base}/invitations` });
     if (has("workspace.export")) items.push({ label: "Export data", href: `${base}/export` });
@@ -129,7 +129,7 @@ export function WorkspaceDirectory({ rows }: { rows: WorkspaceRow[] }) {
         <Select label="Role" value={role} onChange={setRole} options={ROLES.filter((o) => rows.some((r) => r.role === o.value))} />
       </Toolbar>
       <DataTable label="Workspaces" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} initialSort={{ key: "name" }}
-        empty={<Empty icon={Building2} title={rows.length ? "No workspace matches" : "No workspaces yet"} hint={rows.length ? undefined : "Create one for your team, or open an invitation link someone sent you."} action={rows.length ? undefined : <NewWorkspaceButton />} />}
+        empty={<Empty icon={Building2} title={rows.length ? "No workspace matches" : "No workspaces yet"} hint={rows.length ? undefined : mayCreate ? "Create one for your team, or open an invitation link someone sent you." : "Open the invitation link someone sent you. New workspaces can only be created by a workspace administrator."} action={rows.length || !mayCreate ? undefined : <NewWorkspaceButton />} />}
         card={(r) => (
           <div className="flex items-start gap-2.5"><WorkspaceLogo workspace={r} size={30} />
             <div className="min-w-0 flex-1"><Link href={href(r)} className={rowLink}>{r.name}</Link><div className="mt-1 flex flex-wrap gap-1.5"><Status options={ROLES} value={r.role} />{badges(r)}</div><p className="mt-1 text-[11px] text-faint">{optionOf(ROLES, r.role).label}{r.projects !== null && ` · ${r.projects} projects`}</p></div>

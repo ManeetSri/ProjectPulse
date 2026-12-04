@@ -31,7 +31,7 @@ async function attempt(steps: (me: string) => Step[], me: string) {
       for (const [index, [by, sql, params = []]] of all.entries()) {
         await tx.exec("reset role");
         await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [by]);
-        await tx.exec("set local role authenticated");
+        if (by) await tx.exec("set local role authenticated");
         const resolved = params.map((p) => (typeof p === "string" && p.startsWith("$saved.") ? saved[p.slice(7)] : p));
         try {
           const { rows } = await tx.query<Record<string, string>>(sql, resolved);
@@ -64,6 +64,9 @@ const bugAt = (me: string, ...moves: string[]): Step[] => [
   ...moves.map((to): Step => [O(), "select transition_bug($1,$2,'note')", ["$saved.b", to]]),
 ];
 
+/** A connected central account, for the scheduling cases. Set up by the database owner inside each attempt. */
+const connected: Step = ["", "insert into google_connection (account_email, refresh_token) values ('central@gmail.com','sealed') on conflict do nothing", []];
+
 const CASES = (): Case[] => [
   one("Workspace", "Open the workspace", "owner admin pm dev qa client", "select 1 where my_access($1) is not null", () => [f.ws]),
   one("Workspace", "Edit workspace details", "owner admin", "update workspaces set description='x' where id=$1 returning id", () => [f.ws]),
@@ -74,13 +77,23 @@ const CASES = (): Case[] => [
   one("Workspace", "Remove a member", "owner admin", "select remove_member($1,$2)", () => [f.ws, f.u.dev2]),
   one("Workspace", "Transfer ownership", "owner", "select transfer_ownership($1,$2,true)", () => [f.ws, f.u.dev2]),
   one("Workspace", "Change role permissions", "owner admin", "select set_role_permission($1,'developer','task.delete',false)", () => [f.ws]),
-  one("Workspace", "Request a data export", "owner", "select create_export($1,'json','{}')", () => [f.ws]),
+  one("Workspace", "Request a data export", "owner admin", "select create_export($1,'json','{}')", () => [f.ws]),
   one("Workspace", "Read the workspace audit log", "owner admin", "select id from audit_logs where workspace_id=$1 and project_id is null limit 1", () => [f.ws]),
   one("Projects", "Create a project", "owner admin", "select create_project($1,'{\"name\":\"Probe\",\"key\":\"PRB\"}')", () => [f.ws]),
   one("Projects", "Edit an assigned project", "owner admin pm", "update projects set description='x' where id=$1 returning id", () => [f.web]),
-  one("Projects", "Add a project member", "owner admin pm", "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3) returning user_id", () => [f.web, f.ws, f.u.admin]),
-  one("Projects", "See a restricted project they are not on", "owner admin", "select id from projects where id=$1", () => [f.secret]),
-  one("Projects", "Read tasks of that restricted project", "owner admin", "select id from tasks where project_id=$1", () => [f.secret]),
+  { area: "Projects", action: "Add a developer to their project", allowed: "owner admin pm", steps: (me) => [[O(), "delete from project_members where project_id=$1 and user_id=$2 returning user_id", [f.web, f.u.dev2]], [me, "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3) returning user_id", [f.web, f.ws, f.u.dev2]]] },
+  one("Projects", "Add an admin to a project", "owner admin", "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3) returning user_id", () => [f.web, f.ws, f.u.admin]),
+  one("Projects", "Add a developer to a project they are not on", "owner admin", "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3) returning user_id", () => [f.secret, f.ws, f.u.dev2]),
+  one("Projects", "See information about a project they are not on", "owner admin pm", "select id from projects where id=$1", () => [f.secret]),
+  one("Projects", "Read tasks of that project", "owner admin", "select id from tasks where project_id=$1", () => [f.secret]),
+  one("Projects", "Create a task in that project", "owner admin", "insert into tasks (project_id, title) values ($1,'Probe') returning id", () => [f.secret]),
+  one("Projects", "See who is on that project", "owner admin", "select user_id from project_members where project_id=$1", () => [f.secret]),
+  one("Workspace", "Create another workspace", "owner admin", "select create_workspace('Probe Space')", () => []),
+  { area: "Trash", action: "See the trash", allowed: "owner admin", steps: (me) => [[O(), "select soft_delete('task',$1,'probe')", [ids.task]], [me, "select id from list_trash($1) limit 1", [f.ws]]] },
+  { area: "Trash", action: "Restore a deleted task", allowed: "owner admin", steps: (me) => [[O(), "select soft_delete('task',$1,'probe')", [ids.task]], [me, "select restore_record('task',$1)", [ids.task]]] },
+  { area: "Trash", action: "Restore by writing the column", allowed: "", steps: (me) => [[O(), "select soft_delete('task',$1,'probe')", [ids.task]], [me, "update tasks set deleted_at=null where id=$1 returning id", [ids.task]]] },
+  one("Client requests", "Submit a request about their project", "owner client", "select submit_client_request($1,'add_qa','Another tester','Please add one')", () => [f.web]),
+  { area: "Client requests", action: "Approve a client request", allowed: "owner admin pm", steps: (me) => [[f.u.client, "select submit_client_request($1,'feature','New export','Please add it') id, 'r' save_as", [f.web]], [me, "select review_client_request($1,'approved','Agreed')", ["$saved.r"]]] },
   one("Tasks", "Read internal tasks", "owner admin pm dev qa", "select id from tasks where project_id=$1", () => [f.web]),
   one("Tasks", "Create a task", "owner admin pm dev qa", "insert into tasks (project_id, title) values ($1,'Probe') returning id", () => [f.web]),
   one("Tasks", "Edit someone else's task", "owner admin pm", "update tasks set title='Changed' where id=$1 returning id", () => [ids.task]),
@@ -97,7 +110,11 @@ const CASES = (): Case[] => [
   { area: "Bugs", action: "Start a bug assigned to them", allowed: "owner admin pm dev qa", steps: (me) => [...bugAt(me === f.u.client ? f.u.dev : me), [me, "select transition_bug($1,'in_progress')", ["$saved.b"]]] },
   { area: "Bugs", action: "Verify a fix", allowed: "owner admin pm qa", steps: (me) => [...bugAt(f.u.dev, "in_progress", "fixed", "ready_for_qa"), [me, "select transition_bug($1,'verified')", ["$saved.b"]]] },
   { area: "Bugs", action: "Skip the workflow by writing status", allowed: "", steps: (me) => [[me, "update bugs set status='closed' where id=$1 returning id", [ids.bug]]] },
-  one("Meetings", "Schedule a project meeting", "owner admin pm", "select save_meeting(null,$1,$2,'{}')", () => [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", starts_at: "2031-01-01T10:00:00Z", ends_at: "2031-01-01T11:00:00Z" })]),
+  one("Meetings", "Record a meeting without a Google link", "owner admin pm", "select save_meeting(null,$1,$2,'{}')", () => [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", starts_at: "2031-01-01T10:00:00Z", ends_at: "2031-01-01T11:00:00Z" })]),
+  { area: "Meetings", action: "Schedule a Google Meet on their project", allowed: "owner admin pm client", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
+  { area: "Meetings", action: "Schedule a Google Meet for the whole workspace", allowed: "owner admin pm", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
+  { area: "Meetings", action: "Request a meeting", allowed: "owner dev qa", steps: (me) => [[me, "select request_meeting($1,$2,'{}')", [f.web, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
+  { area: "Meetings", action: "Decline a meeting request", allowed: "owner admin pm", steps: (me) => [[f.u.dev, "select request_meeting($1,$2,'{}') id, 'q' save_as", [f.web, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]], [me, "select answer_meeting_request($1,'reject','no')", ["$saved.q"]]] },
 ];
 
 describe("role capabilities, attempted directly against the database", () => {

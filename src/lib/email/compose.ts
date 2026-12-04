@@ -2,8 +2,9 @@
  * Turns one queued row plus the records it refers to into a message, or a reason not to send.
  * Everything is checked again at send time: access and preferences may have changed since the row was written. Pure.
  */
-import { BUG_STATUSES, EMAIL_DEFAULTS, optionOf, ROLES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES } from "../constants";
+import { BUG_STATUSES, EMAIL_DEFAULTS, MEETING_REQUEST_STATUSES, optionOf, REQUEST_STATUSES, REQUEST_TYPES, ROLES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES } from "../constants";
 import { fmtDate, fmtDateTime, safeZone } from "../format";
+import { blockReason } from "./eligibility";
 import type { RenderedEmail } from "./layout";
 import * as t from "./templates";
 
@@ -17,7 +18,10 @@ export type EmailRecords = {
   member: boolean;
   /** Does their preference still allow this kind of email? */
   wanted: boolean;
-  suppressed: boolean;
+  /** Why the account must not be emailed (app.email_block), or null. */
+  blocked?: string | null;
+  request?: { title: string; type: string; status: string; requested_by: string | null; project: string | null } | null;
+  meetingRequest?: { title: string; status: string; preferred_date: string; preferred_time: string; timezone: string; project: string | null } | null;
   task?: { key: string; title: string; priority: string; status: string; due_date: string | null; project: string | null; deleted_at: string | null } | null;
   bug?: { key: string; title: string; severity: string; priority: string; status: string; project: string | null; deleted_at: string | null } | null;
   meeting?: { title: string; description?: string; meeting_url?: string; starts_at: string; ends_at: string; status: string; project: string | null; organiser: string | null; deleted_at: string | null } | null;
@@ -37,7 +41,7 @@ export function linkTarget(link: string | undefined) {
 
 export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   if (!r.recipient?.email) return { skip: "The recipient no longer has an account" };
-  if (r.suppressed) return { skip: "This address bounced or reported earlier mail as spam" };
+  if (r.blocked) return { skip: blockReason(r.blocked) };
   if (!r.baseUrl) return { skip: "The application address (APP_BASE_URL) is not configured" };
   const base = r.baseUrl.replace(/\/+$/, "");
   const zone = safeZone(r.recipient.timezone ?? undefined);
@@ -63,6 +67,13 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   const headline = row.data.title || "ProjectPulse update";
 
   if (row.kind === "member_joined") return done(t.invitationAccepted({ ...shared, headline, detail: row.data.body }));
+  if (row.kind === "client_request" || row.kind === "client_request_update") {
+    const request = r.request;
+    if (!request) return { skip: "The request is no longer available" };
+    const item = { ...shared, headline, message: row.data.body ?? null, itemTitle: request.title, project: request.project,
+      kind: optionOf(REQUEST_TYPES, request.type).label, status: optionOf(REQUEST_STATUSES, request.status).label };
+    return done(row.kind === "client_request" ? t.clientRequestReceived(item) : t.clientRequestUpdate(item));
+  }
   if (row.kind === "project_assigned") {
     if (!r.project || r.project.deleted_at) return { skip: "The project is no longer available" };
     return done(t.projectAssignment({ ...shared, project: r.project.name, projectKey: r.project.key }));
@@ -82,6 +93,12 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
     if (row.kind === "bug_reported") return done(t.bugReported({ ...item, headline }));
     if (row.kind === "bug_assigned") return done(t.bugAssignment({ ...item, priority: bug.priority[0].toUpperCase() + bug.priority.slice(1) }));
     return done(t.bugResolved({ ...item, headline, status: optionOf(BUG_STATUSES, bug.status).label }));
+  }
+  if (row.kind === "meeting_request" || row.kind === "meeting_request_update") {
+    const asked = r.meetingRequest;
+    if (!asked) return { skip: "The request is no longer available" };
+    return done(t.meetingRequest({ ...shared, headline, message: row.data.body ?? null, itemTitle: asked.title, project: asked.project,
+      preferred: `${fmtDate(asked.preferred_date)}, ${asked.preferred_time.slice(0, 5)} (${asked.timezone})`, status: optionOf(MEETING_REQUEST_STATUSES, asked.status).label }));
   }
   const meeting = r.meeting;
   if (!meeting || meeting.deleted_at) return { skip: "The meeting is no longer available" };

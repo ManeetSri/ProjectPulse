@@ -170,7 +170,7 @@ describe("calendar files", () => {
 const inviteRow: InviteRow = { meeting_id: "m1", workspace_id: "w1", user_id: "u1", method: "REQUEST", revision: 0, sequence: 0, attempts: 1, ever_sent: false };
 const inviteRecords: InviteRecords = {
   baseUrl: "https://pp.netlify.app", sender: "team.pulse@gmail.com", recipient: { email: "dana@gmail.com", full_name: "Dana", timezone: "Asia/Kolkata" },
-  workspace: { name: "Acme", deleted_at: null }, attendees: ["Dana", "Sam Developer"], member: true, participant: true, wanted: true, suppressed: false,
+  workspace: { name: "Acme", deleted_at: null }, attendees: ["Dana", "Sam Developer"], member: true, participant: true, wanted: true,
   meeting: { title: "Sync", description: "Weekly", agenda: "Roadmap", meeting_url: "https://meet.google.com/abc", starts_at: "2031-01-02T10:00:00Z", ends_at: "2031-01-02T10:45:00Z", status: "scheduled", deleted_at: null, project: "Web", organiser: { name: "Olivia", email: "olivia@gmail.com" } },
 };
 
@@ -247,6 +247,10 @@ const every = () => [
   ...(["invited", "updated", "cancelled", "removed"] as const).map((change) => templates.meetingInvitation({ ...base, meeting: "Sync", change })),
   templates.meetingReminder({ ...base, meeting: "Sync" }),
   templates.workspaceMemberRemoved(base),
+  templates.clientRequestReceived({ ...base, headline: "New client request: Export", itemTitle: "Export", kind: "New feature", status: "Pending", message: "Please" }),
+  templates.clientRequestUpdate({ ...base, headline: "Your request is approved: Export", itemTitle: "Export", kind: "New feature", status: "Approved" }),
+  templates.meetingRequest({ ...base, headline: "Meeting requested: Walkthrough", itemTitle: "Walkthrough", preferred: "1 Apr 2031, 12:00 (UTC)", status: "Pending" }),
+  templates.emailVerification({ email: "dana@gmail.com", url: "https://pp.vercel.app/verify-email?token=x" }),
   ...templates.supabaseTemplates().map((t) => t.mail),
 ];
 
@@ -273,7 +277,7 @@ describe("email templates", () => {
   });
   test("leaves out missing optional values and greets people without a name", () => {
     const m = templates.taskAssignment({ ...base, recipientName: " ", itemTitle: "Fix login", project: null, due: undefined });
-    assert.match(m.text, /Hi there,/);
+    assert.match(m.text, /^Hi,$/m);
     assert.ok(!/Project:|Due:|ID:/.test(m.text));
     assert.match(m.text, /Title: Fix login/);
     assert.match(m.text, /Open task: https:\/\/pp\.vercel\.app\/w\/1/);
@@ -310,7 +314,7 @@ const wsId = "11111111-1111-4111-8111-111111111111", recordId = "22222222-2222-4
 const row = (kind: string, area = "tasks"): QueuedEmail => ({ id: "r1", kind, user_id: "u1", workspace_id: wsId, created_at: "2031-01-01T00:00:00Z", data: { title: `Notice for ${kind}`, link: `/w/${wsId}/${area}/${recordId}` } });
 const records: EmailRecords = {
   baseUrl: "https://pp.vercel.app", recipient: { email: "dana@gmail.com", full_name: "Dana", timezone: "Asia/Kolkata" },
-  workspace: { id: wsId, name: "Acme", deleted_at: null }, member: true, wanted: true, suppressed: false,
+  workspace: { id: wsId, name: "Acme", deleted_at: null }, member: true, wanted: true,
   task: { key: "WEB-1", title: "Fix login", priority: "high", status: "todo", due_date: "2031-02-01", project: "Web", deleted_at: null },
   meeting: { title: "Sync", starts_at: "2031-01-02T10:00:00Z", ends_at: "2031-01-02T10:45:00Z", status: "scheduled", project: null, organiser: "Olivia", deleted_at: null },
 };
@@ -335,7 +339,8 @@ describe("deciding what to send", () => {
   test("checks access, preference, suppression and the record again", () => {
     assert.match(skip(row("task_assigned"), { member: false }), /no longer a member/);
     assert.match(skip(row("task_assigned"), { wanted: false }), /switched/);
-    assert.match(skip(row("task_assigned"), { suppressed: true }), /bounced/);
+    assert.match(skip(row("task_assigned"), { blocked: "undeliverable" }), /refused this address/);
+    assert.match(skip(row("task_assigned"), { blocked: "unverified" }), /not been verified/);
     assert.match(skip(row("task_assigned"), { task: null }), /no longer available/);
     assert.match(skip(row("task_assigned"), { baseUrl: "" }), /APP_BASE_URL/);
     assert.match(skip(row("task_assigned"), { workspace: { id: recordId, name: "Other", deleted_at: null } }), /does not belong/);
@@ -370,7 +375,9 @@ function fakeDb(queue: Record<string, unknown>[], tables: Record<string, Table>)
     };
     return api;
   };
-  return { updates, client: { from, rpc: async () => ({ data: queue, error: null }) } as never };
+  const calls: [string, unknown][] = [];
+  const rpc = async (name: string, args: unknown) => { calls.push([name, args]); return { data: name === "claim_emails" ? queue : null, error: null }; };
+  return { updates, calls, client: { from, rpc } as never };
 }
 
 describe("the delivery queue", () => {
@@ -386,7 +393,7 @@ describe("the delivery queue", () => {
     const sent: string[] = [];
     const summary = await runQueue(db.client, async (_kind, key) => { sent.push(key); return result; });
     delete process.env.APP_BASE_URL;
-    return { summary, update: db.updates.at(-1)!, sent };
+    return { summary, update: db.updates.at(-1)!, sent, calls: db.calls };
   };
   test("records acceptance with the provider's id", async () => {
     const { summary, update, sent } = await run(1, { ok: true, id: "m-1", attempts: 1 });
@@ -399,6 +406,18 @@ describe("the delivery queue", () => {
     assert.ok(Date.parse(early.update.next_attempt_at as string) > Date.now());
     const last = await run(5, temporary);
     assert.deepEqual([last.summary.failed, last.update.status], [1, "failed"]);
+  });
+  test("a refused sign-in or used-up allowance costs the message no attempt", async () => {
+    for (const code of ["auth", "daily_limit"]) {
+      const { summary, update } = await run(2, { ok: false, code, error: "Refused", retryable: code === "daily_limit", attempts: 1 });
+      assert.deepEqual([summary.failed, summary.retried, update.status, update.attempts], [0, 1, "queued", 1]);
+      assert.ok(Date.parse(update.next_attempt_at as string) > Date.now() + 60_000);
+    }
+  });
+  test("a refused recipient is remembered", async () => {
+    const { summary, calls } = await run(1, { ok: false, code: "recipient", error: "The mail server refused that recipient address", retryable: false, attempts: 1 });
+    assert.equal(summary.failed, 1);
+    assert.deepEqual(calls.find(([name]) => name === "mark_undeliverable")?.[1], { p_email: "dana@gmail.com", p_reason: "The mail server refused the address" });
   });
   test("permanent failures are not retried", async () => {
     const { summary, update } = await run(1, { ok: false, code: "invalid_parameter", error: "Refused", retryable: false, attempts: 1 });

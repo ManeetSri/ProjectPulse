@@ -15,7 +15,7 @@ export function projectRows(projects: Project[], members: Member[], progress: Pr
     const team = members.filter((m) => p.member_ids.includes(m.user_id));
     const managers = team.filter((m) => {
       const role = p.project_roles[m.user_id];
-      return role ? ["project_admin", "project_manager"].includes(role) : m.role === "project_manager";
+      return role ? role === "project_manager" : m.role === "project_manager";
     });
     return {
       id: p.id, name: p.name, key: p.key, description: p.description, status: p.status, visibility: p.visibility,

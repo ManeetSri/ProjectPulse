@@ -4,19 +4,22 @@ import { notFound } from "next/navigation";
 import { NewBugButton } from "@/components/dialogs/bug-dialog";
 import { NewMeetingButton } from "@/components/dialogs/meeting-dialog";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
+import { AddPeople } from "@/components/features/assignments";
 import { ActivityList } from "@/components/features/discussion";
 import { Files } from "@/components/features/files";
 import { Backlog, ClientTaskList, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
 import { ClientMilestones, Milestones } from "@/components/features/milestones";
+import { NewRequestButton } from "@/components/features/requests";
 import { SprintList } from "@/components/features/sprints";
 import { FilteredBoard } from "@/components/features/tasks";
 import { BugLines, MeetingLines, SprintLines } from "@/components/lists";
 import { Crumbs } from "@/components/shell/crumbs";
+import { ProjectSummary } from "@/components/project-summary";
 import { AvatarGroup, BarList, Card, Empty, Metrics, Person, Progress, Row, Status, Tabs, textLink } from "@/components/ui";
-import { BUG_DONE, PROJECT_STATUSES, PROJECT_VISIBILITY, workflow } from "@/lib/constants";
+import { BUG_DONE, PROJECT_STATUSES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
-import { canManageProject, canp, isClient } from "@/lib/permissions";
+import { canManageProject, canManageTeam, canp, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, Sprint, Task } from "@/lib/types";
@@ -28,14 +31,18 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const { tab: requested = "overview", milestone } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   const project = ctx.projects.find((p) => p.id === projectId);
-  if (!project) notFound();
+  if (!project) {
+    const other = ctx.otherProjects.find((p) => p.id === projectId);
+    if (!other) notFound();
+    return <ProjectSummary project={other} base={`/w/${workspaceId}`} />;
+  }
   const client = isClient(ctx);
   const manages = canManageProject(ctx, projectId) || canp(ctx, projectId, "project.manage_access") || canp(ctx, projectId, "project.delete");
   const base = `/w/${workspaceId}`;
   const here = `${base}/projects/${projectId}`;
   const tabs = client
     ? [["overview", "Overview"], ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
-    : [["overview", "Overview"], ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
+    : [["overview", "Overview"], ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Team"], ...(manages ? [["settings", "Settings"]] : [])];
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
@@ -58,6 +65,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {client && <NewRequestButton projectId={projectId} />}
           <NewBugButton projectId={projectId} variant="secondary" />
           {!client && <NewTaskButton defaults={{ project_id: projectId }} />}
           <EditProjectButton project={project} />
@@ -175,10 +183,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <Row label="Due date">{fmtDate(project.deadline)}</Row>
               <Row label="Created">{fmtDate(project.created_at, ctx.profile.timezone)}</Row>
               <Row label="Client">{[ctx.members.filter((m) => m.role === "client" && project.member_ids.includes(m.user_id)).map((m) => m.name).join(", "), project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
-              {!client && <Row label="Access">{PROJECT_VISIBILITY.find((v) => v.value === project.visibility)?.label}</Row>}
             </dl></Card>
-            <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>Manage</Link>}>
-              {team.length === 0 ? <Empty compact title="No members listed" /> : <ul className="divide-y divide-line">{team.slice(0, 8).map((m) => <li key={m.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={m.name} /><span className="truncate text-[11px] text-faint">{m.job_title}</span></li>)}</ul>}
+            <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>{canManageTeam(ctx, projectId) ? "Manage" : "View"}</Link>}>
+              {team.length === 0 ? <Empty compact title="No members listed" action={<AddPeople project={project} small />} /> : <ul className="divide-y divide-line">{team.slice(0, 8).map((m) => <li key={m.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={m.name} /><span className="truncate text-[11px] text-faint">{m.job_title}</span></li>)}</ul>}
             </Card>
             <Card title="Upcoming meetings" flush><MeetingLines meetings={unwrap<Meeting[]>(meetingsRes)} base={base} zone={ctx.profile.timezone} /></Card>
           </div>

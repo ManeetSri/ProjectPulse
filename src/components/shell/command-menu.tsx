@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BUG_STATUSES, MEETING_STATUSES, PROJECT_STATUSES, ROLES, TASK_STATUSES, optionOf } from "@/lib/constants";
 import { fmtDateTime } from "@/lib/format";
-import { isTeam } from "@/lib/permissions";
+import { canVisit, isTeam } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import { Modal } from "../feedback";
 import { Avatar, Status } from "../ui";
@@ -65,7 +65,7 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       out.push(...(remote?.tasks ?? []).map((t) => ({ id: t.id, group: "Tasks", label: t.title, meta: `${t.key} · ${projectName(t.project_id) ?? ""}`, icon: ListTodo, badge: <Status options={TASK_STATUSES} value={t.status} />, run: go(`${base}/tasks/${t.id}`) })));
       out.push(...(remote?.bugs ?? []).map((b) => ({ id: b.id, group: "Bugs", label: b.title, meta: `${b.key} · ${projectName(b.project_id) ?? ""}`, icon: Bug, badge: <Status options={BUG_STATUSES} value={b.status} />, run: go(`${base}/bugs/${b.id}`) })));
       out.push(...(remote?.meetings ?? []).map((m) => ({ id: m.id, group: "Meetings", label: m.title, meta: fmtDateTime(m.starts_at, ws.profile.timezone), icon: Video, badge: <Status options={MEETING_STATUSES} value={m.status} />, run: go(`${base}/meetings/${m.id}`) })));
-      out.push(...ws.members.filter((m) => has(`${m.name} ${m.email}`)).slice(0, 5).map((m) => ({ id: m.user_id, group: "Members", label: m.name, meta: `${optionOf(ROLES, m.role).label} · ${m.email}`, lead: <Avatar name={m.name} size={18} />, run: go(`${base}/team?member=${m.user_id}`) })));
+      if (canVisit(ws, "team")) out.push(...ws.members.filter((m) => has(`${m.name} ${m.email}`)).slice(0, 5).map((m) => ({ id: m.user_id, group: "Members", label: m.name, meta: `${optionOf(ROLES, m.role).label} · ${m.email}`, lead: <Avatar name={m.name} size={18} />, run: go(`${base}/team?member=${m.user_id}`) })));
       out.push(...ws.memberships.filter((m) => has(m.workspace.name)).slice(0, 5).map((m) => ({ id: `ws-${m.workspace.id}`, group: "Workspaces", label: m.workspace.name, meta: optionOf(ROLES, m.role).label, lead: <WorkspaceLogo workspace={m.workspace} size={18} />, run: go(`/w/${m.workspace.id}/overview`) })));
     }
     out.push(...creatable.filter((c) => has(c.label)).map((c) => ({ id: `new-${c.kind}`, group: "Create", label: c.label, icon: c.icon, run: () => { onClose(); create(c.kind); } })));

@@ -85,7 +85,19 @@ export type Meeting = {
   id: string; workspace_id: string; project_id: string | null; title: string; description: string; meeting_type: string;
   starts_at: string; ends_at: string; timezone: string; organizer_id: string | null; agenda: string; meeting_url: string;
   status: "scheduled" | "completed" | "cancelled";
+  /** Absent before the database update; older meetings are "manual" with a pasted link. */
+  provider?: "manual" | "google_meet"; series_id?: string | null; series_rule?: import("./meetings").Rule | null; is_exception?: boolean;
+  sync_status?: "none" | "pending" | "synced" | "failed";
 };
+
+export type MeetingRequest = {
+  id: string; workspace_id: string; project_id: string; requested_by: string | null; title: string; agenda: string; description: string;
+  preferred_date: string; preferred_time: string; timezone: string; duration_minutes: number; suggested_ids: string[];
+  priority: "low" | "normal" | "high" | "urgent"; status: "pending" | "alternative_proposed" | "scheduled" | "rejected" | "withdrawn";
+  reviewer_id: string | null; response: string; proposed_date: string | null; proposed_time: string | null; meeting_id: string | null; created_at: string; updated_at: string;
+};
+
+export type GoogleStatus = { state: "connected" | "disconnected" | "reconnect_required"; can_manage: boolean; account_email: string | null; connected_at: string | null; last_success_at: string | null; last_error: string | null };
 
 export type Participant = { meeting_id: string; user_id: string; response: "pending" | "accepted" | "declined" };
 
@@ -96,7 +108,8 @@ export type ActionItem = {
   due_date: string | null; status: "open" | "done"; shared_with_client: boolean; completed_at: string | null; created_at: string; created_by: string | null;
 };
 
-export type Notification = { id: string; workspace_id: string; type: string; title: string; body: string; link: string; read_at: string | null; created_at: string };
+export type NotificationPriority = "critical" | "important" | "normal" | "info";
+export type Notification = { id: string; workspace_id: string; type: string; title: string; body: string; link: string; read_at: string | null; created_at: string; priority?: NotificationPriority };
 
 export type Activity = { id: string; project_id: string | null; actor_id: string | null; entity_type: string; entity_id: string | null; summary: string; created_at: string };
 
@@ -117,3 +130,10 @@ export type ExportJob = {
   file_size: number | null; record_counts: Record<string, number> | null; error: string | null; expires_at: string | null;
   created_at: string; requested_by: string | null;
 };
+
+export type ClientRequest = {
+  id: string; workspace_id: string; project_id: string; type: string; title: string; description: string;
+  status: "pending" | "under_review" | "approved" | "rejected" | "completed"; requested_by: string | null; reviewer_id: string | null;
+  response: string; resolution: string; decided_at: string | null; completed_at: string | null; created_at: string; updated_at: string;
+};
+export type RequestComment = { id: string; request_id: string; author_id: string | null; body: string; internal: boolean; created_at: string };

@@ -4,17 +4,19 @@ export type Option = { value: string; label: string; tone: Tone };
 const list = <T extends string>(rows: [T, string, Tone][]) => rows.map(([value, label, tone]) => ({ value, label, tone }));
 
 export const ROLES = list([
-  ["owner", "Workspace Owner", "accent"], ["admin", "Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
-  ["qa", "QA Engineer", "warning"], ["client", "Client", "success"],
+  ["owner", "Workspace Owner", "accent"], ["admin", "Workspace Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
+  ["qa", "QA", "warning"], ["client", "Client", "success"],
 ]);
+/** The roles that can be chosen. Ownership is a designation, given only through Transfer ownership. */
+export const ASSIGNABLE_ROLES = ROLES.filter((r) => r.value !== "owner");
 
 /** Mirrors public.roles.rank; used only to decide which controls to show. */
 export const ROLE_RANK: Record<string, number> = { owner: 100, admin: 80, project_manager: 60, developer: 40, qa: 40, client: 10 };
 
-export const PROJECT_ROLES = list([
-  ["project_admin", "Project Admin", "accent"], ["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"],
-  ["qa", "QA", "warning"], ["viewer", "Client / Viewer", "success"],
-]);
+export const PROJECT_ROLES = list([["project_manager", "Project Manager", "info"], ["developer", "Developer", "neutral"], ["qa", "QA", "warning"]]);
+/** Older assignments may still carry these; they can be read and cleared, not chosen. */
+export const projectRoleLabel = (value: string | null | undefined) =>
+  !value ? "Workspace role" : PROJECT_ROLES.find((r) => r.value === value)?.label ?? (value === "viewer" ? "Read only" : value);
 export const PROJECT_VISIBILITY = list([["restricted", "Restricted", "neutral"], ["workspace", "Workspace-wide", "info"]]);
 export const FILE_VISIBILITY = list([
   ["workspace", "Workspace internal", "neutral"], ["project", "Project members", "neutral"], ["client", "Client visible", "info"], ["private", "Private", "warning"],
@@ -79,10 +81,31 @@ export const BUG_TRANSITIONS: Record<string, string[]> = {
 };
 export const BUG_COMMENT_REQUIRED = ["fixed", "reopened", "rejected", "duplicate"];
 
+export const REQUEST_TYPES = list([
+  ["add_developer", "Add a developer", "info"], ["add_qa", "Add a QA", "info"], ["scope", "Change of scope", "warning"], ["timeline", "Change of timeline", "warning"],
+  ["feature", "New feature", "accent"], ["task_change", "Change to a task", "neutral"], ["meeting", "Meeting", "success"], ["other", "Something else", "neutral"],
+]);
+export const REQUEST_STATUSES = list([
+  ["pending", "Pending", "warning"], ["under_review", "Under review", "info"], ["approved", "Approved", "success"],
+  ["rejected", "Rejected", "danger"], ["completed", "Completed", "neutral"],
+]);
+/** Mirrors app.request_status_allowed in the database, which is the authority. */
+export const REQUEST_TRANSITIONS: Record<string, string[]> = {
+  pending: ["under_review", "approved", "rejected"], under_review: ["approved", "rejected"], approved: ["completed", "under_review"],
+  rejected: ["under_review"], completed: [],
+};
+/** Answers that must say why, or what was done. */
+export const REQUEST_NOTE_REQUIRED = ["rejected", "completed"];
+
 export const MEETING_TYPES = list([
   ["sprint_planning", "Sprint Planning", "accent"], ["daily_standup", "Daily Standup", "neutral"], ["sprint_review", "Sprint Review", "info"],
   ["retrospective", "Retrospective", "warning"], ["client_discussion", "Client Discussion", "success"],
   ["technical", "Technical Discussion", "info"], ["general", "General Meeting", "neutral"],
+]);
+export const MEETING_PRIORITIES = list([["low", "Low", "neutral"], ["normal", "Normal", "info"], ["high", "High", "warning"], ["urgent", "Urgent", "danger"]]);
+export const MEETING_REQUEST_STATUSES = list([
+  ["pending", "Pending", "warning"], ["alternative_proposed", "Another time proposed", "info"], ["scheduled", "Scheduled", "success"],
+  ["rejected", "Declined", "danger"], ["withdrawn", "Withdrawn", "neutral"],
 ]);
 export const MEETING_STATUSES = list([["scheduled", "Scheduled", "accent"], ["completed", "Completed", "success"], ["cancelled", "Cancelled", "neutral"]]);
 
@@ -98,17 +121,23 @@ export const NOTIFICATION_TYPES: { value: string; label: string }[] = [
   { value: "mention", label: "Mentions" },
   { value: "meeting_invite", label: "Meeting invitations and changes" },
   { value: "meeting_reminder", label: "Meeting reminders" },
+  { value: "meeting_request", label: "Meeting requests to review" },
+  { value: "meeting_request_update", label: "Updates on my meeting requests" },
+  { value: "meeting_sync_failed", label: "Meetings that could not reach Google" },
   { value: "action_item_assigned", label: "Action item assigned to me" },
   { value: "action_item_overdue", label: "Overdue action items" },
   { value: "sprint", label: "Sprint started or completed" },
   { value: "member_joined", label: "New members (admins)" },
   { value: "project_assigned", label: "Added to a project" },
+  { value: "client_request", label: "Client requests to answer" },
+  { value: "client_request_update", label: "Answers to my requests" },
 ];
 
 /** Notification types that can also be emailed, and whether they are by default. Mirrors app.email_default. */
 export const EMAIL_DEFAULTS: Record<string, boolean> = {
   task_assigned: true, task_updated: false, bug_reported: false, bug_assigned: true, bug_resolved: true,
-  meeting_invite: true, meeting_reminder: true, member_joined: true, project_assigned: true,
+  meeting_invite: true, meeting_reminder: true, member_joined: true, project_assigned: true, client_request: true, client_request_update: true,
+  meeting_request: true, meeting_request_update: true,
 };
 
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;

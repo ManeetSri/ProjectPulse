@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
+import { allowWorkspaces } from "./helpers/db";
 import { createFixture, type Fixture } from "./helpers/fixture";
 
 let f: Fixture;
@@ -27,6 +28,8 @@ describe("workspaces", () => {
   test("slugs are unique and generated", async () => {
     const a = await f.one(f.u.owner, "select slug, status from workspaces where id=$1", [f.ws]);
     assert.deepEqual(a, { slug: "acme-studio", status: "active" });
+    await f.denied(f.rows(f.u.nobody, "select create_workspace('Acme Studio')"), /Only workspace administrators/);
+    await allowWorkspaces(f.db, f.u.nobody);
     const b = (await f.one(f.u.nobody, "select create_workspace('Acme Studio') id")).id;
     assert.equal((await f.one(f.u.nobody, "select slug from workspaces where id=$1", [b])).slug, "acme-studio-2");
     await f.denied(f.rows(f.u.nobody, "select create_workspace('X y','', 'acme-studio')"), /already taken/);
@@ -131,11 +134,12 @@ describe("roles and permissions", () => {
 });
 
 describe("project access", () => {
-  test("restricted projects need membership; guessing ids reveals nothing", async () => {
+  test("projects need membership; guessing ids reveals nothing", async () => {
     const t = await f.task(f.u.owner, f.secret, "classified");
     const b = await f.bug(f.u.owner, f.secret, "classified bug");
     for (const who of [f.u.dev, f.u.qa, f.u.pm, f.u.client]) {
-      assert.equal(await f.count(who, "projects", "id=$1", [f.secret]), 0);
+      // A project manager may read the project record itself, and nothing inside it.
+      assert.equal(await f.count(who, "projects", "id=$1", [f.secret]), who === f.u.pm ? 1 : 0);
       assert.equal(await f.count(who, "tasks", "id=$1", [t]), 0);
       assert.equal(await f.count(who, "bugs", "id=$1", [b]), 0);
       assert.equal((await f.rows(who, "select * from client_tasks($1)", [f.secret])).length, 0);
@@ -143,35 +147,41 @@ describe("project access", () => {
     }
     await f.denied(f.rows(f.u.pm, "insert into project_members (project_id,workspace_id,user_id) values ($1,$2,$3)", [f.secret, f.ws, f.u.pm]));
   });
-  test("workspace-wide projects admit the team but never clients, and grant no management", async () => {
-    await f.denied(f.rows(f.u.dev, "update projects set visibility='workspace' where id=$1 returning id", [f.secret]).then((r) => { if (!r.length) throw new Error("permission"); }));
-    await f.rows(f.u.owner, "update projects set visibility='workspace' where id=$1", [f.secret]);
-    assert.equal(await f.count(f.u.dev, "projects", "id=$1", [f.secret]), 1);
-    assert.ok(await f.count(f.u.pm, "tasks", "project_id=$1", [f.secret]) > 0);
-    assert.equal(await f.count(f.u.client, "projects", "id=$1", [f.secret]), 0);
-    await f.denied(f.rows(f.u.pm, "insert into sprints (project_id,workspace_id,name,start_date,end_date) values ($1,$2,'nope',current_date,current_date)", [f.secret, f.ws]));
-    await f.rows(f.u.owner, "update projects set visibility='restricted' where id=$1", [f.secret]);
+  test("a project cannot be opened to the whole workspace", async () => {
+    await assert.rejects(f.rows(f.u.owner, "update projects set visibility='workspace' where id=$1", [f.secret]), /assigned members only/);
     assert.equal(await f.count(f.u.dev, "projects", "id=$1", [f.secret]), 0);
+    assert.equal(await f.count(f.u.pm, "tasks", "project_id=$1", [f.secret]), 0);
+    await f.denied(f.rows(f.u.pm, "insert into sprints (project_id,workspace_id,name,start_date,end_date) values ($1,$2,'nope',current_date,current_date)", [f.secret, f.ws]));
+    assert.equal((await f.rows(f.u.pm, "update projects set description='x' where id=$1 returning id", [f.secret])).length, 0);
   });
-  test("a project role narrows but never widens workspace authority", async () => {
-    const setProjectRole = (user: string, role: string | null) =>
-      f.rows(f.u.owner, "update project_members set project_role=$3 where project_id=$1 and user_id=$2", [f.web, user, role]);
-    await setProjectRole(f.u.dev, "viewer");
-    await f.denied(f.task(f.u.dev));
-    assert.ok(await f.count(f.u.dev, "tasks", "project_id=$1", [f.web]) > 0);
-    await setProjectRole(f.u.dev, "project_admin");
-    await f.denied(f.rows(f.u.dev, "insert into sprints (project_id,workspace_id,name,start_date,end_date) values ($1,$2,'nope',current_date,current_date)", [f.web, f.ws]));
-    await setProjectRole(f.u.pm, "developer");
-    await f.denied(f.rows(f.u.pm, "insert into sprints (project_id,workspace_id,name,start_date,end_date) values ($1,$2,'nope',current_date,current_date)", [f.web, f.ws]));
-    await setProjectRole(f.u.pm, null);
-    await setProjectRole(f.u.dev, null);
+  test("the project role is the person's role on that project, and only admins give a managing one", async () => {
+    const setProjectRole = (by: string, user: string, role: string | null) =>
+      f.rows(by, "update project_members set project_role=$3 where project_id=$1 and user_id=$2 returning user_id", [f.web, user, role]);
+    const sprint = (who: string) => f.rows(who, "insert into sprints (project_id,workspace_id,name,start_date,end_date) values ($1,$2,'Role',current_date,current_date) returning id", [f.web, f.ws]);
+    await assert.rejects(setProjectRole(f.u.pm, f.u.dev, "project_manager"), /Only a workspace admin|only/i);
+    await f.denied(sprint(f.u.dev));
+    await setProjectRole(f.u.owner, f.u.dev, "project_manager");
+    assert.equal((await sprint(f.u.dev)).length, 1);
+    await setProjectRole(f.u.owner, f.u.dev, null);
+    await f.denied(sprint(f.u.dev));
+    await setProjectRole(f.u.owner, f.u.pm, "developer");
+    await f.denied(sprint(f.u.pm));
+    await setProjectRole(f.u.owner, f.u.pm, null);
+    for (const role of ["project_admin", "viewer", "owner"]) await assert.rejects(setProjectRole(f.u.owner, f.u.dev, role), /Project Manager, Developer or QA|foreign key/);
+    await assert.rejects(setProjectRole(f.u.owner, f.u.client, "developer"), /client cannot hold/i);
   });
-  test("removing someone from a project revokes access at once", async () => {
-    await f.rows(f.u.pm, "delete from project_members where project_id=$1 and user_id=$2", [f.web, f.u.client]);
+  test("removing someone from a project revokes access at once; clients are an admin's business", async () => {
+    const remove = (by: string, user: string) => f.rows(by, "delete from project_members where project_id=$1 and user_id=$2 returning user_id", [f.web, user]);
+    const add = (by: string, user: string) => f.rows(by, "insert into project_members (project_id,workspace_id,user_id) values ($1,$2,$3)", [f.web, f.ws, user]);
+    await assert.rejects(remove(f.u.pm, f.u.client), /Only a workspace admin/);
+    await remove(f.u.owner, f.u.client);
     assert.equal(await f.count(f.u.client, "projects", "id=$1", [f.web]), 0);
     assert.equal(await f.count(f.u.client, "bugs"), 0);
-    await f.rows(f.u.pm, "insert into project_members (project_id,workspace_id,user_id) values ($1,$2,$3)", [f.web, f.ws, f.u.client]);
+    await add(f.u.owner, f.u.client);
     assert.equal(await f.count(f.u.client, "projects", "id=$1", [f.web]), 1);
+    await remove(f.u.pm, f.u.dev2);
+    assert.equal(await f.count(f.u.dev2, "tasks", "project_id=$1", [f.web]), 0);
+    await add(f.u.pm, f.u.dev2);
   });
 });
 
@@ -227,7 +237,8 @@ describe("attachments", () => {
     await f.denied(f.rows(f.u.dev, "insert into storage.objects (bucket_id,name,owner_id) values ($1,$2,$3)", [file.bucket, file.path, f.u.dev]));
     await f.rows(f.u.dev, "select soft_delete('attachment',$1)", [file.id]);
     assert.equal(await f.canFetch(f.u.dev, file), false);
-    await f.rows(f.u.dev, "select restore_record('attachment',$1)", [file.id]);
+    await assert.rejects(f.rows(f.u.dev, "select restore_record('attachment',$1)", [file.id]), /Only a workspace admin can restore/);
+    await f.rows(f.u.owner, "select restore_record('attachment',$1)", [file.id]);
     assert.equal(await f.canFetch(f.u.dev, file), true);
   });
   test("workspace logos are readable by members and writable by admins only", async () => {
@@ -261,7 +272,7 @@ describe("audit log", () => {
   test("bug lifecycle, roles, membership, projects and meetings are tracked", async () => {
     const actions = new Set((await entries(f.u.owner, "workspace_id=$1", [f.ws])).map((e) => e.action));
     for (const a of ["workspace.created", "member.added", "member.removed", "member.restored", "member.role_changed", "workspace.owner_changed",
-      "invitation.created", "invitation.accepted", "project.created", "project.member_added", "project.member_removed", "project.access_changed",
+      "invitation.created", "invitation.accepted", "project.created", "project.member_added", "project.member_removed",
       "bug.created", "bug.assigned", "bug.resolved", "bug.verified", "meeting.created", "meeting.participant_added", "attachment.uploaded",
       "attachment.visibility_changed", "attachment.deleted", "attachment.restored", "role.permission_changed"]) assert.ok(actions.has(a), a);
   });
@@ -279,10 +290,12 @@ describe("audit log", () => {
     await assert.rejects(f.db.query("update audit_logs set action='x'"), /append-only/);
   });
   test("reading is limited by permission", async () => {
-    for (const who of [f.u.dev, f.u.qa, f.u.client, f.u.rival]) assert.equal(await f.count(who, "audit_logs", "workspace_id=$1", [f.ws]), 0);
-    assert.ok(await f.count(f.u.admin, "audit_logs", "workspace_id=$1", [f.ws]) > 20);
-    assert.ok(await f.count(f.u.pm, "audit_logs", "project_id=$1", [f.web]) > 0);
-    assert.equal(await f.count(f.u.pm, "audit_logs", "project_id is distinct from $1 and project_id is distinct from (select id from projects where key='PMX')", [f.web]), 0);
+    // Project managers no longer read the audit log; it is for admins and owners.
+    for (const who of [f.u.pm, f.u.dev, f.u.qa, f.u.client, f.u.rival]) assert.equal(await f.count(who, "audit_logs", "workspace_id=$1", [f.ws]), 0);
+    assert.equal(await f.count(f.u.pm, "audit_logs", "project_id=$1", [f.web]), 0);
+    assert.ok(await f.count(f.u.admin, "audit_logs", "workspace_id=$1", [f.ws]) > 20, "admins read the log");
+    assert.ok(await f.count(f.u.owner, "audit_logs", "project_id=$1", [f.web]) > 0, "owners read project entries");
+    await f.denied(f.rows(f.u.pm, "select record_audit_export($1,$2,'{}')", [f.ws, f.web]));
     await f.denied(f.rows(f.u.dev, "select record_audit_export($1,null,'{}')", [f.ws]));
     await f.rows(f.u.owner, "select record_audit_export($1,null,'{}')", [f.ws]);
   });
@@ -296,11 +309,13 @@ describe("soft deletion and recovery", () => {
     await f.rows(f.u.pm, "select soft_delete('task',$1,'duplicate')", [t]);
     assert.equal(await f.count(f.u.owner, "tasks", "id=$1", [t]), 0);
     assert.equal(await total(), n - 1);
-    const trash = await f.rows(f.u.pm, "select * from list_trash($1) where id=$2", [f.ws, t]);
+    const trash = await f.rows(f.u.admin, "select * from list_trash($1) where id=$2", [f.ws, t]);
     assert.deepEqual([trash[0].type, trash[0].deletion_reason, trash[0].deleted_by, trash[0].blocker], ["task", "duplicate", f.u.pm, null]);
-    assert.equal((await f.rows(f.u.dev, "select * from list_trash($1) where id=$2", [f.ws, t])).length, 0);
-    await f.denied(f.rows(f.u.dev, "select restore_record('task',$1)", [t]));
-    await f.rows(f.u.pm, "select restore_record('task',$1)", [t]);
+    for (const who of [f.u.pm, f.u.dev]) {
+      assert.equal((await f.rows(who, "select * from list_trash($1) where id=$2", [f.ws, t])).length, 0);
+      await f.denied(f.rows(who, "select restore_record('task',$1)", [t]));
+    }
+    await f.rows(f.u.admin, "select restore_record('task',$1)", [t]);
     assert.equal(await total(), n);
   });
   test("deletion columns cannot be written directly", async () => {
@@ -330,7 +345,8 @@ describe("soft deletion and recovery", () => {
     const b = await f.bug(f.u.dev);
     const file = await f.upload(f.u.dev, "bug", b, "purge-me.txt");
     await f.rows(f.u.owner, "select soft_delete('bug',$1)", [b]);
-    await f.denied(f.rows(f.u.admin, "select purge_record('bug',$1,'DELETE')", [b]));
+    await f.denied(f.rows(f.u.pm, "select purge_record('bug',$1,'DELETE')", [b]));
+    await f.denied(f.rows(f.u.admin, "select purge_record('bug',$1,'DELETE')", [b]), /recovery window/);
     await f.denied(f.rows(f.u.owner, "select purge_record('bug',$1,'DELETE')", [b]), /recovery window/);
     await f.db.query("update bugs set deleted_at = now() - interval '31 days' where id=$1", [b]);
     await f.denied(f.rows(f.u.owner, "select purge_record('bug',$1,'yes')", [b]), /Type DELETE/);
@@ -355,7 +371,7 @@ describe("soft deletion and recovery", () => {
     const alive = async () => Number((await f.db.query<{ n: number }>("select count(*)::int n from tasks where id=$1", [t])).rows[0].n);
     await f.db.query("select app.purge_expired()");
     assert.equal(await alive(), 1);
-    await f.denied(f.rows(f.u.admin, "select set_retention($1,7,true)", [f.ws]));
+    await f.denied(f.rows(f.u.pm, "select set_retention($1,7,true)", [f.ws]));
     await f.rows(f.u.owner, "select set_retention($1,500,true)", [f.ws]);
     await f.db.query("select app.purge_expired()");
     assert.equal(await alive(), 1);
@@ -396,7 +412,7 @@ describe("export", () => {
   }
 
   test("only permitted people can export, and only their own workspace", async () => {
-    for (const who of [f.u.admin, f.u.pm, f.u.dev, f.u.client, f.u.rival]) await f.denied(create(who));
+    for (const who of [f.u.pm, f.u.dev, f.u.qa, f.u.client, f.u.rival]) await f.denied(create(who));
     await f.denied(create(f.u.owner, { project_ids: [f.rivalProject] }), /does not belong/);
     const d = await data(f.u.owner, {});
     const text = JSON.stringify(d);

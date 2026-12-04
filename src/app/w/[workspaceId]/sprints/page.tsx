@@ -1,8 +1,8 @@
-import { redirect } from "next/navigation";
+import { AccessDenied } from "@/components/access-denied";
 import { NewSprintButton, SprintDirectory, SprintPlanner } from "@/components/features/sprints";
 import { Card, Empty, PageHeader, Tabs, textLink } from "@/components/ui";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
-import { isClient } from "@/lib/permissions";
+import { canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Sprint, Task } from "@/lib/types";
 import Link from "next/link";
@@ -12,7 +12,7 @@ export const metadata = { title: "Sprints" };
 export default async function Sprints({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
   const { workspaceId } = await params;
   const ctx = await getWorkspace(workspaceId);
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
+  if (!canVisit(ctx, "sprints")) return <AccessDenied workspaceId={workspaceId} what="sprints" />;
   const { project: wanted, view = "all" } = await searchParams;
   const open = ctx.projects.filter((p) => p.status !== "archived");
   const header = <PageHeader title="Sprints" description="Plan sprints, move backlog work in, and keep history." actions={<NewSprintButton />} />;

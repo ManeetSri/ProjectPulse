@@ -14,13 +14,23 @@ It shows default permissions; a workspace can narrow or widen them within each r
 | Workspace | Remove a member | Yes | Yes | – | – | – | – |
 | Workspace | Transfer ownership | Yes | – | – | – | – | – |
 | Workspace | Change role permissions | Yes | Yes | – | – | – | – |
-| Workspace | Request a data export | Yes | – | – | – | – | – |
+| Workspace | Request a data export | Yes | Yes | – | – | – | – |
 | Workspace | Read the workspace audit log | Yes | Yes | – | – | – | – |
 | Projects | Create a project | Yes | Yes | – | – | – | – |
 | Projects | Edit an assigned project | Yes | Yes | Yes | – | – | – |
-| Projects | Add a project member | Yes | Yes | Yes | – | – | – |
-| Projects | See a restricted project they are not on | Yes | Yes | – | – | – | – |
-| Projects | Read tasks of that restricted project | Yes | Yes | – | – | – | – |
+| Projects | Add a developer to their project | Yes | Yes | Yes | – | – | – |
+| Projects | Add an admin to a project | Yes | Yes | – | – | – | – |
+| Projects | Add a developer to a project they are not on | Yes | Yes | – | – | – | – |
+| Projects | See information about a project they are not on | Yes | Yes | Yes | – | – | – |
+| Projects | Read tasks of that project | Yes | Yes | – | – | – | – |
+| Projects | Create a task in that project | Yes | Yes | – | – | – | – |
+| Projects | See who is on that project | Yes | Yes | – | – | – | – |
+| Workspace | Create another workspace | Yes | Yes | – | – | – | – |
+| Trash | See the trash | Yes | Yes | – | – | – | – |
+| Trash | Restore a deleted task | Yes | Yes | – | – | – | – |
+| Trash | Restore by writing the column | – | – | – | – | – | – |
+| Client requests | Submit a request about their project | Yes | – | – | – | – | Yes |
+| Client requests | Approve a client request | Yes | Yes | Yes | – | – | – |
 | Tasks | Read internal tasks | Yes | Yes | Yes | Yes | Yes | – |
 | Tasks | Create a task | Yes | Yes | Yes | Yes | Yes | – |
 | Tasks | Edit someone else's task | Yes | Yes | Yes | – | – | – |
@@ -37,4 +47,8 @@ It shows default permissions; a workspace can narrow or widen them within each r
 | Bugs | Start a bug assigned to them | Yes | Yes | Yes | Yes | Yes | – |
 | Bugs | Verify a fix | Yes | Yes | Yes | – | Yes | – |
 | Bugs | Skip the workflow by writing status | – | – | – | – | – | – |
-| Meetings | Schedule a project meeting | Yes | Yes | Yes | – | – | – |
+| Meetings | Record a meeting without a Google link | Yes | Yes | Yes | – | – | – |
+| Meetings | Schedule a Google Meet on their project | Yes | Yes | Yes | – | – | Yes |
+| Meetings | Schedule a Google Meet for the whole workspace | Yes | Yes | Yes | – | – | – |
+| Meetings | Request a meeting | Yes | – | – | Yes | Yes | – |
+| Meetings | Decline a meeting request | Yes | Yes | Yes | – | – | – |

@@ -3,7 +3,8 @@
  *
  *   npm run data:report                                  read-only preview
  *   npm run data:report -- --workspace <id>              also treat that workspace as test data
- *   npm run data:reset -- --confirm <code> [--workspace <id>]
+ *   npm run data:report -- --everything                  every workspace, account and file (not live yet)
+ *   npm run data:reset -- --confirm <code> [--workspace <id> | --everything]
  *
  * Audit records are append-only by design and are always kept. Schema, policies, functions,
  * authentication settings and every unmarked record are left alone.
@@ -25,6 +26,7 @@ const db = createClient(url, key, { ...serverRealtime, auth: { persistSession: f
 
 const args = process.argv.slice(2);
 const values = (flag: string) => args.flatMap((a, i) => (a === flag && args[i + 1] ? [args[i + 1]] : []));
+const everything = args.includes("--everything");
 
 function check<T>(result: { data: T; error: { message: string } | null }, what: string): NonNullable<T> {
   if (result.error) throw new Error(`${what}: ${result.error.message}`);
@@ -72,7 +74,7 @@ async function preview() {
     all<{ workspace_id: string; user_id: string }>("workspace_members", "workspace_id, user_id"),
     Promise.all(buckets.map((b) => storedFiles(b.id))).then((lists) => lists.flat()),
   ]);
-  return planReset({ demoDomain: DEMO_EMAIL_DOMAIN, users, workspaces, members, files, named: values("--workspace") });
+  return planReset({ demoDomain: DEMO_EMAIL_DOMAIN, users, workspaces, members, files, named: values("--workspace"), everything });
 }
 
 function print(plan: Plan) {
@@ -114,7 +116,7 @@ async function reset() {
   print(plan);
   const [code] = values("--confirm");
   if (!plan.workspaces.length && !plan.users.length && !plan.files.length) return console.log("\nNothing to remove.");
-  if (code !== plan.code) throw new Error(code ? "That code does not match the current preview. Run npm run data:report again." : `To proceed: npm run data:reset -- --confirm ${plan.code}`);
+  if (code !== plan.code) throw new Error(code ? "That code does not match the current preview. Run npm run data:report again." : `To proceed: npm run data:reset -- --confirm ${plan.code}${everything ? " --everything" : ""}`);
   await backup(plan);
   for (const bucket of new Set(plan.files.map((f) => f.bucket))) {
     check(await db.storage.from(bucket).remove(plan.files.filter((f) => f.bucket === bucket).map((f) => f.path)), `remove files in ${bucket}`);
@@ -126,6 +128,6 @@ async function reset() {
 
 const run = args[0] === "reset" ? reset() : preview().then((plan) => {
   print(plan);
-  console.log(plan.workspaces.length || plan.users.length || plan.files.length ? `\nNothing was changed. To remove exactly this: npm run data:reset -- --confirm ${plan.code}` : "\nNothing qualifies as test data.");
+  console.log(plan.workspaces.length || plan.users.length || plan.files.length ? `\nNothing was changed. To remove exactly this: npm run data:reset -- --confirm ${plan.code}${everything ? " --everything" : ""}` : "\nNothing qualifies as test data.");
 });
 run.catch((e) => { console.error((e as Error).message); process.exit(1); });

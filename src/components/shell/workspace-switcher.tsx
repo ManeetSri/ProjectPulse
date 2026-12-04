@@ -49,7 +49,7 @@ export function WorkspaceSwitcher({ compact, onNavigate }: { compact: boolean; o
             {list.length === 0 && <li className="px-3 py-2 text-xs text-muted">No workspace matches.</li>}
           </ul>
           <div className="border-t border-line py-1">
-            <button type="button" role="menuitem" className={menuItemClass} onClick={() => { close(); create("workspace"); }}><Plus size={15} />New workspace</button>
+            {ws.mayCreateWorkspace && <button type="button" role="menuitem" className={menuItemClass} onClick={() => { close(); create("workspace"); }}><Plus size={15} />New workspace</button>}
             {(can(ws, "workspace.update") || can(ws, "workspace.archive")) && <button type="button" role="menuitem" className={menuItemClass} onClick={() => go(`/w/${current.id}/settings?tab=workspace`, close)}><Settings size={15} />Workspace settings</button>}
             <button type="button" role="menuitem" className={menuItemClass} onClick={() => go("/workspaces", close)}><LayoutGrid size={15} />Manage workspaces</button>
           </div>

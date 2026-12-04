@@ -5,19 +5,23 @@ import { MEETING_STATUSES, MEETING_TYPES } from "@/lib/constants";
 import { addDays, dateKey, fmtTime, safeZone, todayIn, zonedToUtc } from "@/lib/format";
 import { can, canp, canScheduleMeeting } from "@/lib/permissions";
 import { meetingSchema, nullable } from "@/lib/schemas";
+import { timeZones } from "@/lib/timezones";
 import type { Meeting } from "@/lib/types";
+import { RequestMeetingButton } from "../features/meeting-requests";
 import { Modal } from "../feedback";
 import { Form, type Field } from "../form";
+import { GoogleMeetingDialog } from "./google-meeting-dialog";
 import { useMeetingInvites } from "../meeting-invites";
 import { must, useRun } from "../use-run";
 import { canOpen, choices, DialogButton, useLookups } from "../workspace-context";
 
-export const timeZones = () => {
-  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
-  return ["UTC", "Asia/Kolkata", ...all.filter((z) => z !== "UTC" && z !== "Asia/Kolkata")].map((z) => ({ value: z, label: z }));
-};
-
+/** New meetings, and Google ones, go through Google Meet. Older meetings keep the form they were made with. */
 export function MeetingDialog({ meeting, participantIds, projectId, date, onClose }: { meeting?: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
+  if (meeting && meeting.provider !== "google_meet") return <PastedLinkDialog meeting={meeting} participantIds={participantIds} onClose={onClose} />;
+  return <GoogleMeetingDialog meeting={meeting} projectId={projectId} date={date} onClose={onClose} />;
+}
+
+function PastedLinkDialog({ meeting, participantIds, projectId, date, onClose }: { meeting: Meeting; participantIds?: string[]; projectId?: string; date?: string; onClose: () => void }) {
   const { ws } = useLookups();
   const { run } = useRun();
   const invite = useMeetingInvites();
@@ -94,8 +98,9 @@ export function MeetingDialog({ meeting, participantIds, projectId, date, onClos
   );
 }
 
+/** Scheduling where the viewer may; asking where they may only ask. */
 export function NewMeetingButton({ projectId, date, label = "Schedule meeting", small }: { projectId?: string; date?: string; label?: string; small?: boolean }) {
   const { ws } = useLookups();
-  if (!canScheduleMeeting(ws, projectId)) return null;
+  if (!canScheduleMeeting(ws, projectId)) return <RequestMeetingButton projectId={projectId} small={small} />;
   return <DialogButton variant="primary" small={small} label={<><CalendarPlus size={15} />{label}</>} dialog={(close) => <MeetingDialog projectId={projectId} date={date} onClose={close} />} />;
 }

@@ -21,7 +21,7 @@ import { WorkspaceLogo } from "../workspace-logo";
 import { Files } from "./files";
 import { friendlyError, must, mustAffect, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
-import { timeZones } from "../dialogs/meeting-dialog";
+import { timeZones } from "@/lib/timezones";
 import { WorkspaceActions } from "../workspaces";
 
 const check = "check";
@@ -202,7 +202,9 @@ export function NotificationPrefs({ prefs, email }: { prefs: Pref[]; email: "rea
         <table className="table">
           <thead><tr><th>Event</th><th className="w-20">In app</th><th className="w-20">Push</th>{email !== "unavailable" && <th className="w-20">Email</th>}</tr></thead>
           <tbody>
-            {NOTIFICATION_TYPES.map((t) => (
+            {NOTIFICATION_TYPES.filter((t) => (t.value !== "client_request" || can(ws, "client_request.review")) && (t.value !== "client_request_update" || can(ws, "client_request.create"))
+              && (t.value !== "meeting_request" || can(ws, "meeting.manage")) && (t.value !== "meeting_request_update" || can(ws, "meeting.request"))
+              && (t.value !== "member_joined" || can(ws, "workspace.manage_members"))).map((t) => (
               <tr key={t.value}>
                 <td>{t.label}{ws.workspace.settings.muted_notifications?.includes(t.value) && <span className="ml-2 text-xs text-warning">turned off for this workspace</span>}</td>
                 <td><input type="checkbox" aria-label={`${t.label} in app`} className={check} disabled={busy} checked={of(t.value).in_app} onChange={(e) => void set(t.value, { in_app: e.target.checked })} /></td>
@@ -214,7 +216,7 @@ export function NotificationPrefs({ prefs, email }: { prefs: Pref[]; email: "rea
             ))}
           </tbody>
         </table>
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">These preferences apply to all your workspaces and save as you change them. Turning an event off in the app also stops its push and email. Account and security emails are always sent.</p>
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">These preferences apply to all your workspaces and save as you change them. Turning an event off in the app also stops its push and email. Changes to your own access are always shown, and account and security emails are always sent.</p>
       </Card>
     </div>
   );

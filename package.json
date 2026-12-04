@@ -22,6 +22,7 @@
     "email:send": "tsx --env-file-if-exists=.env.local scripts/email-setup.ts send",
     "data:report": "tsx --env-file-if-exists=.env.local scripts/test-data.ts report",
     "data:reset": "tsx --env-file-if-exists=.env.local scripts/test-data.ts reset",
+    "admin:grant": "tsx --env-file-if-exists=.env.local scripts/admin-grant.ts",
     "lint": "eslint ."
   },
   "dependencies": {

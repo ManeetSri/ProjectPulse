@@ -18,7 +18,7 @@ const assign = async (title: string, to: string) => {
 describe("email outbox", () => {
   test("a confirmed account is welcomed once", async () => {
     assert.equal(await queued("welcome", f.u.dev), 1);
-    const [{ id }] = await server<{ id: string }>("insert into auth.users (email) values ('late@test.dev') returning id");
+    const [{ id }] = await server<{ id: string }>("insert into auth.users (email, confirmation_sent_at) values ('late@test.dev', now()) returning id");
     assert.equal(await queued("welcome", id), 0);
     await server("update auth.users set email_confirmed_at = now() where id=$1", [id]);
     await server("update auth.users set email_confirmed_at = now() where id=$1", [id]);
@@ -76,7 +76,10 @@ describe("email outbox", () => {
     assert.equal((await server("select * from claim_emails(100)")).length, 0);
     assert.equal((await server<{ status: string }>("select status from email_outbox where dedupe_key='old'"))[0].status, "skipped");
     await server("update email_outbox set updated_at = now() - interval '1 hour' where status='sending'");
-    assert.equal((await server("select * from claim_emails(100)")).length, first.length, "a crashed run is retried");
+    assert.equal((await server("select * from claim_emails(100)")).length, 0, "an interrupted send is never repeated on its own");
+    const stuck = await server<{ status: string }>("select status from email_outbox where error like 'Sending was interrupted%'");
+    assert.equal(stuck.length, first.length);
+    assert.ok(stuck.every((r) => r.status === "failed"));
   });
 
   test("delivery events apply once, only move forward, and suppress bad addresses", async () => {

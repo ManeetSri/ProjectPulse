@@ -1,12 +1,12 @@
+import { AccessDenied } from "@/components/access-denied";
 import clsx from "clsx";
 import { ChevronRight, ScrollText } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { Avatar, Badge, Button, buttonClass, Card, Empty, PageHeader } from "@/components/ui";
 import { applyAuditFilters, AUDIT_ACTIONS, AUDIT_ENTITIES, parseAuditFilters } from "@/lib/audit";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { safeZone } from "@/lib/format";
-import { can, canp, canSeeAudit } from "@/lib/permissions";
+import { can, canp, canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { AuditEntry } from "@/lib/types";
 
@@ -43,7 +43,7 @@ export default async function Audit({ params, searchParams }: { params: Promise<
   const { workspaceId } = await params;
   const query = await searchParams;
   const ctx = await getWorkspace(workspaceId);
-  if (!canSeeAudit(ctx)) redirect(`/w/${workspaceId}/overview`);
+  if (!canVisit(ctx, "audit")) return <AccessDenied workspaceId={workspaceId} what="the audit log" />;
   const whole = can(ctx, "audit.view");
   const projects = whole ? ctx.projects : ctx.projects.filter((p) => canp(ctx, p.id, "audit.view_project"));
   const filters = parseAuditFilters(query);

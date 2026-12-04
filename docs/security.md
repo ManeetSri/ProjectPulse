@@ -8,10 +8,12 @@ Every rule below is enforced in Postgres (row level security, triggers and `secu
 
 1. **Membership first.** `app.role_of` is null for non-members, removed members, trashed workspaces, and archived workspaces unless the role holds `workspace.view_archived`.
 2. **Role permissions.** Defaults in `role_permissions`, per-workspace overrides in `workspace_role_permissions`. The owner holds everything. Each permission has a minimum role rank that no override can go below (clients can never receive internal or management permissions).
-3. **Project access.** `project.access_all` (owner, admin), or an explicit `project_members` row, or workspace-wide visibility for the internal team. Workspace-wide access never grants permissions flagged `requires_assignment`, and never admits clients.
-4. **Project role.** Can only narrow what the workspace role allows.
+3. **Project access.** `project.access_all` (owner, admin) or an explicit `project_members` row. `project.view_all` (managers) shows the project record of other projects and nothing inside it.
+4. **Project role.** Where set (Project Manager, Developer, QA), it decides the person's permissions on that project. Only admins make someone a project manager; managers add and remove developers and QA on their own projects.
 
-Escalation guards: only owners grant or revoke ownership; nobody changes someone ranked above them or grants a higher role than their own; overrides apply only to roles below the editor's, and only with permissions the editor holds; a workspace always keeps one active owner.
+Workspaces are created only by active owners and admins and by accounts the operator grants. Restoring from trash needs `trash.restore`.
+
+Escalation guards: ownership is given only through *Transfer ownership*; an invitation is rechecked against its sender when accepted; nobody changes someone ranked above them or grants a higher role than their own; overrides apply only to roles below the editor's, and only with permissions the editor holds; a workspace always keeps one active owner.
 
 ## Row level security by table
 
@@ -26,7 +28,12 @@ Escalation guards: only owners grant or revoke ownership; nobody changes someone
 | bugs, bug comments | team, or the client who reported it / client-visible; internal comments team only | workflow only through `transition_bug` |
 | meetings, notes, action items | invited or project team; clients see shared records only | organiser / managers; participants amend only their own |
 | attachments, attachment_access | parent record **and** visibility | upload protocol functions only |
-| audit_logs | `audit.view`, or `audit.view_project` for that project | database triggers only; updates, deletes and truncation raise for every role |
+| google_connection, google_oauth_states, meeting_sync | server only; Google tokens are stored encrypted | server only |
+| meeting_series, meeting_guests | people who may schedule that meeting | functions only |
+| meeting_requests | the requester and the project's reviewers | functions only |
+| client_requests, their comments | the requesting client and the project's reviewers; internal notes reviewers only | functions only |
+| email_status, workspace_creators | server only | server and operator |
+| audit_logs | `audit.view` (admins and owners) | database triggers only; updates, deletes and truncation raise for every role |
 | retention_settings | team | `set_retention` |
 | export_jobs | `workspace.export` | export functions only |
 | notifications, preferences, push tokens | the owner of the row | the owner of the row |
