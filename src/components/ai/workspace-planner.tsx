@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AI_DISCLOSURE } from "@/lib/ai/disclosure";
 import { featureOf, type Proposal } from "@/lib/ai/features";
+import { AI_WAITING } from "@/lib/ai/waiting";
 import { useFeedback, useModalGuard } from "../feedback";
+import { ProjectPulseLoader } from "../loader";
 import { Button, Notice } from "../ui";
 import { useRun } from "../use-run";
 import { applyWorkspacePlan } from "./apply";
@@ -53,7 +55,7 @@ export function WorkspacePlanner({ onBack, onDone }: { onBack: () => void; onDon
     }, "Workspace created");
   };
 
-  if (waiting) return <div className="space-y-3" role="status"><p className="text-[13px] text-muted">Waiting for the AI provider…</p><div className="skeleton h-8" /><div className="skeleton h-28" /></div>;
+  if (waiting) return <ProjectPulseLoader animation="ai" message={AI_WAITING.workspace_plan} className="py-8" />;
   if (result) return (
     <div className="space-y-4">
       <Notice>Written by AI ({result.model}). Check and edit it. Nothing has been created.</Notice>

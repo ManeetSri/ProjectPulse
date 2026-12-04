@@ -6,8 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { mayUse } from "@/lib/ai/access";
 import type { Ids } from "@/lib/ai/context";
 import { featureOf, type FeatureKey, type Proposal } from "@/lib/ai/features";
+import { AI_WAITING } from "@/lib/ai/waiting";
 import { supabase } from "@/lib/supabase/client";
 import { Modal, useFeedback, useModalGuard } from "../feedback";
+import { ProjectPulseLoader } from "../loader";
 import { Button, Notice } from "../ui";
 import { useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
@@ -98,9 +100,9 @@ export function AssistPanel({ feature, projectId, ids = {}, initial = {}, use, o
   };
 
   if (phase === "waiting") return (
-    <div className="space-y-3" role="status" aria-live="polite">
-      <p className="text-[13px] text-muted">Waiting for the AI provider…</p>
-      <div className="skeleton h-8" /><div className="skeleton h-24" /><div className="skeleton h-16" />
+    <div className="flex flex-col items-center gap-3 py-6">
+      <ProjectPulseLoader animation="ai" message={AI_WAITING[feature]} />
+      <p className="text-xs text-faint">Waiting for the AI provider. This can take up to a minute.</p>
       <Button small onClick={() => abort.current?.abort()}>Cancel</Button>
     </div>
   );

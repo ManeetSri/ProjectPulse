@@ -83,7 +83,7 @@ describe("icons", () => {
   });
   test("no framework, hosting or earlier icons remain", () => {
     for (const file of ["src/app/favicon.ico", "src/app/icon.svg", "public/vercel.svg", "public/next.svg", "public/favicon.svg"]) assert.ok(!existsSync(join(root, file)), file);
-    assert.ok(existsSync(join(root, "brand/logo-source.jpg")), "the source the icons are drawn from");
+    assert.ok(!existsSync(join(root, "brand/logo-source.jpg")), "the previous logo");
   });
 });
 

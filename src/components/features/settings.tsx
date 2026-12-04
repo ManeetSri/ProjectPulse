@@ -98,7 +98,7 @@ export function ThemeSettings() {
             <span aria-hidden className="flex h-16 overflow-hidden rounded-md border border-line">
               {(t.value === "system" ? ["#ffffff", "#17191c"] : [t.value === "dark" ? "#17191c" : "#ffffff"]).map((bg) => (
                 <span key={bg} className="flex flex-1 flex-col justify-center gap-1.5 px-3" style={{ background: bg }}>
-                  <span className="h-1.5 w-2/3 rounded" style={{ background: bg === "#ffffff" ? "#16865b" : "#3ecf8e" }} />
+                  <span className="h-1.5 w-2/3 rounded" style={{ background: bg === "#ffffff" ? "#1a4d3a" : "#6b8e7b" }} />
                   <span className="h-1.5 w-full rounded" style={{ background: bg === "#ffffff" ? "#e5e7eb" : "#30343a" }} />
                 </span>
               ))}

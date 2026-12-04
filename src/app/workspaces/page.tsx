@@ -1,4 +1,4 @@
-import { BrandMark } from "@/components/brand";
+import { BrandLogo, BrandMark } from "@/components/brand";
 import Link from "next/link";
 import { aiConfig } from "@/lib/ai/server";
 import { NewWorkspaceButton, SignOutButton, TrashedWorkspaces, WorkspaceDirectory, type WorkspaceRow } from "@/components/workspaces";
@@ -36,8 +36,8 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="flex h-12 items-center gap-2 border-b border-line px-3 sm:px-5">
-        <BrandMark />
-        <span className="font-semibold">ProjectPulse</span>
+        <BrandMark size={26} label="ProjectPulse" className="sm:hidden" />
+        <BrandLogo height={26} className="hidden sm:block" />
         <span className="ml-auto hidden truncate text-xs text-muted sm:block">{profile.email}</span>
         <span className="ml-auto flex gap-2 sm:ml-0">{back && <Link className={buttonClass("ghost")} href={`/w/${back.id}/overview`}>Back to {back.name.length > 18 ? "workspace" : back.name}</Link>}<SignOutButton /></span>
       </header>

@@ -27,10 +27,10 @@ export type EmailContent = {
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
-export const LIGHT = { page: "#f7f8fa", surface: "#ffffff", inset: "#f8f9fa", line: "#e5e7eb", text: "#202428", muted: "#5f6874", faint: "#636b76", accent: "#16865b", accentFg: "#ffffff", link: "#11734d" };
-export const DARK = { page: "#101214", surface: "#1c1f23", inset: "#202429", line: "#30343a", text: "#edeff2", muted: "#9ca3ad", faint: "#949ca6", accent: "#3ecf8e", accentFg: "#06170f", link: "#5cdaa2" };
+export const LIGHT = { page: "#f7f8fa", surface: "#ffffff", inset: "#f8f9fa", line: "#e5e7eb", text: "#202428", muted: "#5f6874", faint: "#636b76", accent: "#1a4d3a", accentFg: "#ffffff", link: "#1a4d3a" };
+export const DARK = { page: "#101214", surface: "#1c1f23", inset: "#202429", line: "#30343a", text: "#edeff2", muted: "#9ca3ad", faint: "#949ca6", accent: "#6b8e7b", accentFg: "#08130e", link: "#9bbcaa" };
 const TONES: Record<Tone, { light: [string, string]; dark: [string, string] }> = {
-  accent: { light: ["#e8f5ef", "#11734d"], dark: ["#17332a", "#5cdaa2"] },
+  accent: { light: ["#e9f1ed", "#1a4d3a"], dark: ["#1d2c25", "#9bbcaa"] },
   info: { light: ["#e9f2fc", "#1c62b3"], dark: ["#192c42", "#7ab7f3"] },
   warning: { light: ["#fdf3e2", "#8a5100"], dark: ["#342b18", "#e9b457"] },
   danger: { light: ["#fcedee", "#bd2f37"], dark: ["#38222a", "#f4838a"] },

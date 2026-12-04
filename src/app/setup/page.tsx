@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { BrandLogo } from "@/components/brand";
 import { isConfigured } from "@/lib/supabase/env";
 
 export const metadata = { title: "Setup" };
@@ -8,6 +9,7 @@ export default function Setup() {
   if (isConfigured) redirect("/");
   return (
     <main className="mx-auto max-w-lg p-8">
+      <div className="mb-6"><BrandLogo height={28} /></div>
       <h1 className="text-xl font-semibold">Connect ProjectPulse to Supabase</h1>
       <p className="mt-3 text-sm text-muted">The app needs a Supabase project before it can run.</p>
       <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm">

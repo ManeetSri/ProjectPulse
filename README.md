@@ -250,6 +250,7 @@ Tests run the real migration files on an in-process Postgres (PGlite) with a sma
 - Requirements, test cases with recorded runs, and project documents.
 - Clients collaborate: sprint, feature and change requests, comments and acceptance on shared work, bug follow-up. [Details](docs/client-collaboration.md).
 - Optional AI drafts and suggestions that a person reviews before anything is saved. [Setup](docs/ai-setup.md).
+- One brand throughout: logo, icons and animated loaders built from the approved artwork with `npm run icons`. [Details](docs/brand.md).
 - Public privacy policy (`/privacy`) and terms of use (`/terms`); set the operator, contact and country in `src/lib/legal.ts`.
 
 ## 11. Known limitations and pending integrations

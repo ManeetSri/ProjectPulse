@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BrandMark } from "@/components/brand";
+import { BrandLogo } from "@/components/brand";
 import { Button, buttonClass, Card, Notice } from "@/components/ui";
 
 export const metadata = { title: "Confirm email address", robots: { index: false }, referrer: "no-referrer" as const };
@@ -9,7 +9,7 @@ export default async function VerifyEmail({ searchParams }: { searchParams: Prom
   const valid = !!token && /^[0-9a-f]{64}$/.test(token);
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-5">
-      <p className="flex items-center gap-2"><BrandMark /><span className="font-semibold">ProjectPulse</span></p>
+      <p><BrandLogo height={28} /></p>
       <Card title="Confirm your email address">
         {result === "done" ? <Notice tone="success">Your address is confirmed. Notification email can now reach you.</Notice>
           : result === "invalid" || !valid ? <Notice tone="danger">This link is not valid any more. Request a new one under Settings, My notifications.</Notice>
