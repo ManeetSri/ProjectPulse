@@ -9,7 +9,7 @@ import { createFixture, type Fixture } from "./helpers/fixture";
 let f: Fixture;
 before(async () => {
   f = await createFixture();
-  await f.db.query("insert into google_connection (account_email, refresh_token) values ('central@gmail.com', 'sealed')");
+  await f.db.query("insert into zoom_connection (account_email) values ('host@gmail.com')");
 });
 
 describe("files and clients", () => {

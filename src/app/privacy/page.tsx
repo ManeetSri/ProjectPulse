@@ -11,7 +11,7 @@ export default function Privacy() {
           <>
             <ul>
               <li><strong>Account:</strong> your name, email address, and, if you add them, job title, time zone, theme and profile picture. Your password is handled by the sign-in service, which stores only a protected (hashed) form of it.</li>
-              <li><strong>Work you and others enter:</strong> workspaces, projects, tasks, sprints, bugs, meetings, notes, comments, uploaded files, client names and contact details, and invitations (including the invited email address).</li>
+              <li><strong>Work you and others enter:</strong> workspaces, projects, tasks, sprints, bugs, meetings, notes, comments, uploaded files, client names and contact details, and invitations (including the invited email address), and the email addresses of outside guests added to a meeting.</li>
               <li><strong>Records of activity:</strong> who did what and when, including earlier and new values of changed records, and when you were last active.</li>
               <li><strong>Notifications:</strong> your preferences, a device token if you switch on browser push, and records of email addressed to you (recipient, type and whether sending succeeded).</li>
               <li><strong>Technical data:</strong> our hosting and database providers keep ordinary server logs, such as IP address, time and the page requested.</li>
@@ -37,11 +37,15 @@ export default function Privacy() {
             <ul>
               <li><strong>Supabase:</strong> database, sign-in and file storage. The database is located in Japan (Tokyo).</li>
               <li><strong>Netlify or Vercel:</strong> hosting of the website and its server functions, which run in the United States.</li>
+              <li><strong>Zoom (video meetings):</strong> only where a meeting is scheduled with a Zoom link. See “Video meetings” below.</li>
               <li><strong>Google:</strong> sending email through Gmail, and delivering browser push notifications through Firebase Cloud Messaging.</li>
               <li><strong>Google Gemini (optional AI assistance):</strong> only where a workspace owner or administrator has switched it on, and only when a member asks for help. The relevant project text is then sent to Google. On Google&apos;s free tier, Google may use it to improve its products and human reviewers may read it. We do not add members&apos; names or email addresses, but text people have typed may contain information about people. We keep who asked, when and which feature, not the text sent or received.</li>
             </ul>
             <p>Your information may therefore be processed in countries other than your own, under those providers&apos; terms and safeguards.</p>
           </>
+        ) },
+        { id: "zoom", title: "Video meetings", body: (
+          <p>Zoom meetings are created in one Zoom account that we control. We send Zoom the meeting&apos;s title, description, agenda, time and length, and a link to its page in ProjectPulse. We do not give Zoom the list of people invited: ProjectPulse emails the invitations itself. When you join, Zoom handles what you provide there, such as your name, audio, video and chat, under its own terms and privacy policy. ProjectPulse does not record meetings or receive recordings.</p>
         ) },
         { id: "google", title: "Google services", body: (
           <p>Email is sent from one Gmail account that we control, over Gmail&apos;s outgoing mail server. ProjectPulse does not ask you to connect your Google account and does not access your mail or calendar. If you open a meeting&apos;s calendar file in a calendar service, that service handles it under its own terms.</p>

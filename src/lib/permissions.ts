@@ -73,7 +73,7 @@ export const canRequestMeeting = (v: Viewer, projectId?: string): boolean =>
   isWritable(v) && (projectId ? canp(v, projectId, "meeting.request") && !canp(v, projectId, "meeting.create")
     : v.projects.some((p) => canRequestMeeting(v, p.id)));
 export const canReviewMeetingRequest = (v: Viewer, projectId: string) => canp(v, projectId, "meeting.manage") && canp(v, projectId, "meeting.create");
-/** Mirrors app.can_schedule_meeting: who may change or cancel a Google meeting. */
+/** Mirrors app.can_schedule_meeting: who may change or cancel a Zoom meeting. */
 export const canRescheduleMeeting = (v: Viewer, m: { project_id: string | null; organizer_id: string | null }) =>
   isWritable(v) && ((can(v, "project.access_all") && can(v, "meeting.manage")) || canp(v, m.project_id, "meeting.manage")
     || (m.organizer_id === v.userId && (m.project_id ? canp(v, m.project_id, "meeting.create") : canScheduleWorkspaceMeeting(v))));

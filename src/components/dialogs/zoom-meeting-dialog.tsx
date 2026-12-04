@@ -9,7 +9,7 @@ import { DURATIONS, describeRule, durationLabel, minutesOf, ORDINALS, parseEmail
 import { canp, canScheduleWorkspaceMeeting } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import { timeZones } from "@/lib/timezones";
-import type { GoogleStatus, Meeting, MeetingRequest } from "@/lib/types";
+import type { Meeting, MeetingRequest, ZoomStatus } from "@/lib/types";
 import { Modal } from "../feedback";
 import { useMeetSync } from "../meet-sync";
 import { Badge, Button, Notice, Row, textLink } from "../ui";
@@ -47,8 +47,8 @@ function ruleOf(v: Values): Rule | null {
 
 type Props = { meeting?: Meeting; projectId?: string; date?: string; request?: MeetingRequest; onClose: () => void };
 
-/** Schedules or changes a Google Meet. A series first asks what is being changed, so nothing wider happens by accident. */
-export function GoogleMeetingDialog(props: Props) {
+/** Schedules or changes a Zoom meeting. A series first asks what is being changed, so nothing wider happens by accident. */
+export function ZoomMeetingDialog(props: Props) {
   const { meeting, onClose } = props;
   const [scope, setScope] = useState<Scope | null>(meeting?.series_id ? null : "this");
   const [picked, setPicked] = useState<Scope>("this");
@@ -57,7 +57,7 @@ export function GoogleMeetingDialog(props: Props) {
       <Modal title="What do you want to change?" onClose={onClose}>
         <ScopeChoice value={picked} onChange={setPicked} verb="change"
           one={`Only the occurrence on ${fmtDate(dateKey(meeting!.starts_at, safeZone(meeting!.timezone)))}. The others stay as they are.`}
-          all="Every occurrence that has not started. Cancelled occurrences stay cancelled. If you change the time or the pattern, earlier changes to single occurrences are replaced, and Google Calendar moves past entries too; the records here are kept." />
+          all="Every occurrence that has not started. Cancelled occurrences stay cancelled. If you change the time or the pattern, earlier changes to single occurrences are replaced; past records are kept." />
         <div className="mt-4 flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={() => setScope(picked)}>Continue</Button></div>
       </Modal>
     );
@@ -136,10 +136,10 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
   const [v, setV] = useState(initial);
   const [step, setStep] = useState<"edit" | "confirm">("edit");
   const [error, setError] = useState("");
-  const [google, setGoogle] = useState<GoogleStatus | null>(null);
+  const [zoom, setZoom] = useState<ZoomStatus | null>(null);
   // One key for this form, so a double press cannot make two meetings.
   const [requestKey] = useState(() => crypto.randomUUID());
-  useEffect(() => { void supabase().rpc("google_meet_status").then(({ data }) => setGoogle((data as GoogleStatus | null) ?? { state: "disconnected" } as GoogleStatus)); }, []);
+  useEffect(() => { void supabase().rpc("zoom_status").then(({ data }) => setZoom((data as ZoomStatus | null) ?? { state: "disconnected" } as ZoomStatus)); }, []);
   const set = <K extends keyof Values>(key: K, value: Values[K]) => setV((now) => ({ ...now, [key]: value }));
 
   const organizer = meeting?.organizer_id ?? ws.userId;
@@ -150,8 +150,8 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
   const guests = parseEmails(v.guests);
   const repeats = !meeting || scope === "series";
   const rule = repeats ? ruleOf(v) : null;
-  const connected = google?.state === "connected";
-  const long = v.duration > 60 && chosen.length + guests.length >= 2;
+  const connected = zoom?.state === "connected";
+  const long = v.duration > 40;
 
   const problem = () => {
     if (v.title.trim().length < 2) return "Give the meeting a title.";
@@ -185,9 +185,9 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
 
   const identity = (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
-      <Video size={16} className="text-accent-text" aria-hidden /><span className="text-[13px] font-medium">Google Meet</span>
-      {google && <Badge dot tone={connected ? "success" : "danger"}>{connected ? "Connected" : google.state === "reconnect_required" ? "Needs reconnecting" : "Not connected"}</Badge>}
-      <span className="text-xs text-muted">The event belongs to ProjectPulse&apos;s central Google account, which sends the invitations.</span>
+      <Video size={16} className="text-accent-text" aria-hidden /><span className="text-[13px] font-medium">Zoom</span>
+      {zoom && <Badge dot tone={connected ? "success" : "danger"}>{connected ? "Connected" : zoom.state === "reconnect_required" ? "Needs reconnecting" : "Not connected"}</Badge>}
+      <span className="text-xs text-muted">The meeting is hosted by ProjectPulse&apos;s Zoom account; ProjectPulse emails the invitations.</span>
     </div>
   );
 
@@ -196,7 +196,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
     <Modal title={step === "confirm" ? "Check before sending" : title} onClose={onClose} wide>
       <div className="space-y-4">
         {identity}
-        {google && !connected && !meeting && <Notice tone="warning">Meetings cannot be scheduled until Google Meet is connected.{google.can_manage ? <> <Link className={textLink} href={`/w/${ws.workspace.id}/settings?tab=google`}>Connect it in Settings</Link>.</> : " Ask the administrator who looks after the connection."}</Notice>}
+        {zoom && !connected && !meeting && <Notice tone="warning">Meetings cannot be scheduled until Zoom is connected.{zoom.can_manage ? <> <Link className={textLink} href={`/w/${ws.workspace.id}/settings?tab=zoom`}>Connect it in Settings</Link>.</> : " Ask the administrator who looks after the connection."}</Notice>}
         {step === "edit" ? (
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); const p = problem(); setError(p); if (!p) setStep("confirm"); }} noValidate>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -257,11 +257,11 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
                 {eligible.length === 0 && <li className="px-3 py-2 text-xs text-muted">Nobody else is on this project yet.</li>}
               </ul>
             </div>
-            <Field label="Outside guests (email addresses)" wide help="They receive Google's invitation. They get no ProjectPulse account or access."><input className="control" placeholder="name@company.com, other@company.com" value={v.guests} onChange={(e) => set("guests", e.target.value)} /></Field>
+            <Field label="Outside guests (email addresses)" wide help="They are emailed the invitation and Zoom link. They get no ProjectPulse account or access."><input className="control" placeholder="name@company.com, other@company.com" value={v.guests} onChange={(e) => set("guests", e.target.value)} /></Field>
             <Field label="Agenda" wide><textarea className="control" rows={3} maxLength={10000} value={v.agenda} onChange={(e) => set("agenda", e.target.value)} /></Field>
             <Field label="Description" wide><textarea className="control" rows={2} maxLength={5000} value={v.description} onChange={(e) => set("description", e.target.value)} /></Field>
             {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-            <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!meeting && !!google && !connected}>Review</Button></div>
+            <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!meeting && !!zoom && !connected}>Review</Button></div>
           </form>
         ) : (
           <div className="space-y-3">
@@ -275,10 +275,10 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
               <Row label="Outside guests">{guests.join(", ") || "None"}</Row>
             </dl>
             {meeting?.series_id && <Notice tone="warning">{scope === "series" ? "This changes every occurrence that has not started." : "Only this occurrence changes."}</Notice>}
-            {rule && !meeting && <p className="text-xs text-muted">The first meeting is the first matching day on or after {fmtDate(v.date)}. All occurrences share one Meet link.</p>}
-            {long && <Notice tone="warning">The central account is a free Google account unless you have upgraded it: calls of three or more people end after 60 minutes.</Notice>}
-            <p className="text-xs text-muted">Google emails the invitations. Addresses that have not been confirmed are left off and told inside ProjectPulse instead.</p>
-            <div className="flex justify-end gap-2"><Button onClick={() => setStep("edit")}>Back</Button><Button variant="primary" disabled={busy || (!meeting && !connected)} onClick={() => void submit()}>{busy ? "Saving…" : meeting ? "Save and update Google" : "Schedule with Google Meet"}</Button></div>
+            {rule && !meeting && <p className="text-xs text-muted">The first meeting is the first matching day on or after {fmtDate(v.date)}. All occurrences share one Zoom link.</p>}
+            {long && <Notice tone="warning">A free Zoom account ends meetings after 40 minutes. Unless the hosting account is upgraded, plan for that.</Notice>}
+            <p className="text-xs text-muted">Invitations are emailed once Zoom has made the link. Addresses that have not been confirmed are left off and told inside ProjectPulse instead.</p>
+            <div className="flex justify-end gap-2"><Button onClick={() => setStep("edit")}>Back</Button><Button variant="primary" disabled={busy || (!meeting && !connected)} onClick={() => void submit()}>{busy ? "Saving…" : meeting ? "Save and update Zoom" : "Schedule with Zoom"}</Button></div>
           </div>
         )}
       </div>

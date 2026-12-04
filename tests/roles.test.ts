@@ -63,7 +63,7 @@ const bugAt = (me: string, ...moves: string[]): Step[] => [
 ];
 
 /** A connected central account, for the scheduling cases. Set up by the database owner inside each attempt. */
-const connected: Step = ["", "insert into google_connection (account_email, refresh_token) values ('central@gmail.com','sealed') on conflict do nothing", []];
+const connected: Step = ["", "insert into zoom_connection (account_email) values ('host@gmail.com') on conflict do nothing", []];
 
 const CASES = (): Case[] => [
   one("Workspace", "Open the workspace", "owner admin pm dev qa client", "select 1 where my_access($1) is not null", () => [f.ws]),
@@ -108,9 +108,9 @@ const CASES = (): Case[] => [
   { area: "Bugs", action: "Start a bug assigned to them", allowed: "owner admin pm dev qa", steps: (me) => [...bugAt(me === f.u.client ? f.u.dev : me), [me, "select transition_bug($1,'in_progress')", ["$saved.b"]]] },
   { area: "Bugs", action: "Verify a fix", allowed: "owner admin pm qa", steps: (me) => [...bugAt(f.u.dev, "in_progress", "fixed", "ready_for_qa"), [me, "select transition_bug($1,'verified')", ["$saved.b"]]] },
   { area: "Bugs", action: "Skip the workflow by writing status", allowed: "", steps: (me) => [[me, "update bugs set status='closed' where id=$1 returning id", [ids.bug]]] },
-  one("Meetings", "Record a meeting without a Google link", "owner admin pm", "select save_meeting(null,$1,$2,'{}')", () => [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", starts_at: "2031-01-01T10:00:00Z", ends_at: "2031-01-01T11:00:00Z" })]),
-  { area: "Meetings", action: "Schedule a Google Meet on their project", allowed: "owner admin pm client", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
-  { area: "Meetings", action: "Schedule a Google Meet for the whole workspace", allowed: "owner admin pm", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
+  one("Meetings", "Record a meeting without a Zoom link", "owner admin pm", "select save_meeting(null,$1,$2,'{}')", () => [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", starts_at: "2031-01-01T10:00:00Z", ends_at: "2031-01-01T11:00:00Z" })]),
+  { area: "Meetings", action: "Schedule a Zoom meeting on their project", allowed: "owner admin pm client", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ project_id: f.web, title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
+  { area: "Meetings", action: "Schedule a Zoom meeting for the whole workspace", allowed: "owner admin pm", steps: (me) => [connected, [me, "select schedule_meeting(null,'this',$1,$2,'{}')", [f.ws, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
   { area: "Meetings", action: "Request a meeting", allowed: "owner dev qa", steps: (me) => [[me, "select request_meeting($1,$2,'{}')", [f.web, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]]] },
   { area: "Meetings", action: "Decline a meeting request", allowed: "owner admin pm", steps: (me) => [[f.u.dev, "select request_meeting($1,$2,'{}') id, 'q' save_as", [f.web, JSON.stringify({ title: "Probe", date: "2031-01-01", start_time: "10:00", duration_minutes: 30, timezone: "UTC" })]], [me, "select answer_meeting_request($1,'reject','no')", ["$saved.q"]]] },
   one("AI", "Use AI where it is switched on", "owner admin pm dev qa client", "select 1 where my_access($1)->'permissions' ? 'ai.use'", () => [f.ws]),

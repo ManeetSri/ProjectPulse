@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { dateKey, fmtDate, safeZone } from "@/lib/format";
 import { joinUrl, meetingState } from "@/lib/meetings";
 import type { Meeting } from "@/lib/types";
-import { ScopeChoice } from "../dialogs/google-meeting-dialog";
+import { ScopeChoice } from "../dialogs/zoom-meeting-dialog";
 import { Modal, useFeedback } from "../feedback";
 import { useMeetSync } from "../meet-sync";
 import { Button, Notice } from "../ui";
@@ -15,7 +15,7 @@ export type SyncDetail = { error: string | null; next_attempt_at: string | null;
 
 export function useCopyLink() {
   const { toast } = useFeedback();
-  return (url: string) => void navigator.clipboard.writeText(url).then(() => toast("Meet link copied"), () => toast("Copy failed. Select the link and copy it.", "error"));
+  return (url: string) => void navigator.clipboard.writeText(url).then(() => toast("Meeting link copied"), () => toast("Copy failed. Select the link and copy it.", "error"));
 }
 
 export function CopyLinkButton({ meeting }: { meeting: Meeting }) {
@@ -34,7 +34,7 @@ export function CancelMeetingDialog({ meeting, onClose }: { meeting: Meeting; on
     <Modal title={meeting.series_id ? "Cancel which meetings?" : `Cancel ${meeting.title}?`} onClose={onClose}>
       {meeting.series_id
         ? <ScopeChoice value={scope} onChange={setScope} verb="cancel" one={`Only the occurrence on ${day}. The rest of the series goes ahead.`} all="Every occurrence that has not ended. Past occurrences and their notes are kept." />
-        : <p className="text-[13px] text-muted">Google removes it from calendars and tells the guests. Notes and files stay here.</p>}
+        : <p className="text-[13px] text-muted">It is removed from Zoom, and everyone invited is told by email. Notes and files stay here.</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>Keep it</Button>
         <Button variant="danger" disabled={busy} onClick={async () => {
@@ -47,8 +47,8 @@ export function CancelMeetingDialog({ meeting, onClose }: { meeting: Meeting; on
   );
 }
 
-/** Where a Google meeting stands. While a link is still being made, the page asks again on its own. */
-export function GoogleSyncNotice({ meeting, detail, manages }: { meeting: Meeting; detail: SyncDetail | null; manages: boolean }) {
+/** Where a Zoom meeting stands. While a link is still being made, the page asks again on its own. */
+export function ZoomSyncNotice({ meeting, detail, manages }: { meeting: Meeting; detail: SyncDetail | null; manages: boolean }) {
   const router = useRouter();
   const sync = useMeetSync();
   const pending = meeting.sync_status === "pending";
@@ -67,7 +67,7 @@ export function GoogleSyncNotice({ meeting, detail, manages }: { meeting: Meetin
   if (meeting.sync_status === "failed") {
     return (
       <Notice tone="danger">
-        <span className="font-medium">Google Calendar does not have the latest version of this meeting.</span> {detail?.error ?? "The administrator or organiser can retry."}
+        <span className="font-medium">Zoom does not have the latest version of this meeting.</span> {detail?.error ?? "The administrator or organiser can retry."}
         {manages && <Button small className="ml-2" onClick={() => void sync(meeting.id, "retry")}><RefreshCw size={12} />Retry</Button>}
       </Notice>
     );
@@ -75,8 +75,8 @@ export function GoogleSyncNotice({ meeting, detail, manages }: { meeting: Meetin
   if (!pending) return null;
   return (
     <Notice tone="warning">
-      <span className="font-medium">{state.value === "setting_up" ? "Setting up Google Meet." : state.value === "cancelled" ? "Telling Google about the cancellation." : "Updating Google Calendar."}</span>{" "}
-      {detail?.error ?? (state.value === "setting_up" ? "The join button appears once Google has created the link." : "This usually takes a few seconds.")}
+      <span className="font-medium">{state.value === "setting_up" ? "Setting up the Zoom meeting." : state.value === "cancelled" ? "Cancelling in Zoom." : "Updating Zoom."}</span>{" "}
+      {detail?.error ?? (state.value === "setting_up" ? "The join button appears once Zoom has created the link." : "This usually takes a few seconds.")}
       {manages && <Button small className="ml-2" onClick={() => void sync(meeting.id, "updated")}>Check now</Button>}
     </Notice>
   );

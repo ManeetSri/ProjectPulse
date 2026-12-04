@@ -30,12 +30,12 @@ export const durationLabel = (minutes: number) => (minutes < 60 ? `${minutes} mi
 
 export type MeetingState = { value: "scheduled" | "setting_up" | "attention" | "completed" | "cancelled"; label: string; tone: "accent" | "warning" | "danger" | "success" | "neutral" };
 
-/** A Google meeting counts as scheduled only once its link is stored. */
+/** A Zoom meeting counts as scheduled only once its link is stored. */
 export function meetingState(m: Pick<Meeting, "status" | "provider" | "sync_status" | "meeting_url">): MeetingState {
   if (m.status === "cancelled") return { value: "cancelled", label: "Cancelled", tone: "neutral" };
   if (m.status === "completed") return { value: "completed", label: "Completed", tone: "success" };
-  if (m.provider === "google_meet") {
-    if (m.sync_status === "failed") return { value: "attention", label: "Not sent to Google", tone: "danger" };
+  if (m.provider === "zoom") {
+    if (m.sync_status === "failed") return { value: "attention", label: "Not sent to Zoom", tone: "danger" };
     if (!m.meeting_url) return { value: "setting_up", label: "Setting up", tone: "warning" };
   }
   return { value: "scheduled", label: "Scheduled", tone: "accent" };

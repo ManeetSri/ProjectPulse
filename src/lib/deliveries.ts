@@ -1,7 +1,7 @@
 import "server-only";
 import { dispatchEmails, type DispatchSummary } from "./email/dispatch";
-import { syncMeetings } from "./google/service";
-import type { SyncSummary } from "./google/sync";
+import { syncMeetings } from "./zoom/service";
+import type { SyncSummary } from "./zoom/sync";
 import { dispatchPush, pushServerConfigured } from "./push-server";
 import { createAdminClient } from "./supabase/admin";
 
@@ -15,10 +15,10 @@ const failed = (channel: string, e: unknown) => {
 /** Delivers whatever the database has queued. One channel failing does not stop the other. */
 export async function runDeliveries(): Promise<Deliveries> {
   const admin = createAdminClient();
-  const [push, email, meetings] = await Promise.all([
+  const meetings = admin ? await syncMeetings(admin).then((s) => s ?? ("off" as const), (e) => failed("meeting_sync", e)) : "off" as const;
+  const [push, email] = await Promise.all([
     pushServerConfigured() ? dispatchPush().then(() => "sent" as const, (e) => failed("push", e)) : "off" as const,
     admin ? dispatchEmails(admin).then((s) => s ?? ("off" as const), (e) => failed("email", e)) : "off" as const,
-    admin ? syncMeetings(admin).then((s) => s ?? ("off" as const), (e) => failed("meeting_sync", e)) : "off" as const,
   ]);
   return { push, email, meetings };
 }

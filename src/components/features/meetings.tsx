@@ -14,7 +14,7 @@ import { weekOf } from "@/lib/metrics";
 import type { ActionItem, Attachment, Meeting, MeetingNote, Participant } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { MeetingDialog, NewMeetingButton } from "../dialogs/meeting-dialog";
-import { CancelMeetingDialog, CopyLinkButton, GoogleSyncNotice, useCopyLink, type SyncDetail } from "./meeting-google";
+import { CancelMeetingDialog, CopyLinkButton, ZoomSyncNotice, useCopyLink, type SyncDetail } from "./meeting-zoom";
 import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { useLive, useLiveOne } from "../live";
@@ -35,11 +35,11 @@ function useCanEditMeeting() {
   return (m: Meeting) => isWritable(ws) && ((can(ws, "project.access_all") && can(ws, "meeting.manage")) || (m.organizer_id === ws.userId && isTeam(ws)) || canp(ws, m.project_id, "meeting.manage"));
 }
 
-/** Who may change or cancel it. For Google meetings this includes a client who organised their own. */
+/** Who may change or cancel it. For Zoom meetings this includes a client who organised their own. */
 function useCanReschedule() {
   const { ws } = useLookups();
   const edits = useCanEditMeeting();
-  return (m: Meeting) => (m.provider === "google_meet" ? canRescheduleMeeting(ws, m) : edits(m));
+  return (m: Meeting) => (m.provider === "zoom" ? canRescheduleMeeting(ws, m) : edits(m));
 }
 
 const cancelled = (id: string) => ({ optimistic: { table: "meetings", id, patch: { status: "cancelled" } } });
@@ -54,17 +54,17 @@ function MeetingMenu({ meeting, participantIds }: { meeting: Meeting; participan
   const router = useRouter();
   const editable = useCanEditMeeting()(meeting);
   const reschedule = useCanReschedule()(meeting);
-  const google = meeting.provider === "google_meet";
-  const upcoming = meeting.status === "scheduled" && (!google || meeting.ends_at > new Date().toISOString());
+  const zoom = meeting.provider === "zoom";
+  const upcoming = meeting.status === "scheduled" && (!zoom || meeting.ends_at > new Date().toISOString());
   const copy = useCopyLink();
   const url = joinUrl(meeting);
   const [editing, setEditing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const items: MenuItem[] = [{ label: "View details", icon: SquareArrowOutUpRight, onSelect: () => router.push(`/w/${ws.workspace.id}/meetings/${meeting.id}`) }];
   if (url) items.push({ label: "Join meeting", icon: ExternalLink, onSelect: () => void window.open(url, "_blank", "noopener,noreferrer") }, { label: "Copy link", icon: Link2, onSelect: () => copy(url) });
-  if (reschedule && (upcoming || !google)) items.push({ label: "Edit", icon: Pencil, onSelect: () => setEditing(true) });
+  if (reschedule && (upcoming || !zoom)) items.push({ label: "Edit", icon: Pencil, onSelect: () => setEditing(true) });
   if (reschedule && upcoming) items.push({ label: "Cancel meeting", onSelect: async () => {
-    if (google) return setCancelling(true);
+    if (zoom) return setCancelling(true);
     if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true })) {
       if (await run((db) => mustAffect(db.from("meetings").update({ status: "cancelled" }).eq("id", meeting.id).select("id")), "Meeting cancelled", cancelled(meeting.id))) void invite(meeting.id, "cancel");
     }
@@ -413,8 +413,8 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
   const canEditMeeting = useCanEditMeeting()(meeting);
   const canWrite = canEditMeeting || (isWritable(ws) && !!mine && (meeting.project_id ? canp(ws, meeting.project_id, "meeting.contribute") : can(ws, "meeting.contribute")));
   const reschedules = useCanReschedule()(meeting);
-  const google = meeting.provider === "google_meet";
-  const upcoming = meeting.status === "scheduled" && (!google || meeting.ends_at > new Date().toISOString());
+  const zoom = meeting.provider === "zoom";
+  const upcoming = meeting.status === "scheduled" && (!zoom || meeting.ends_at > new Date().toISOString());
   const url = joinUrl(meeting);
   const state = meetingState(meeting);
   const [cancelling, setCancelling] = useState(false);
@@ -425,7 +425,7 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
     <>
       <div className="mb-4 flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 basis-72">
-          <p className="flex flex-wrap items-center gap-2 text-xs text-muted"><Badge dot tone={state.tone}>{state.label}</Badge>{google && <Badge tone="info">Google Meet</Badge>}<Status options={MEETING_TYPES} value={meeting.meeting_type} /><span>{projectOf(meeting.project_id)?.name ?? "Whole workspace"}</span></p>
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted"><Badge dot tone={state.tone}>{state.label}</Badge>{zoom && <Badge tone="info">Zoom</Badge>}<Status options={MEETING_TYPES} value={meeting.meeting_type} /><span>{projectOf(meeting.project_id)?.name ?? "Whole workspace"}</span></p>
           <h1 className="mt-1.5 text-[21px] leading-7 font-semibold tracking-tight break-words">{meeting.title}</h1>
           <p className="mt-1 text-[13px] text-muted">{fmtDate(dateKey(meeting.starts_at, zone))} · {fmtTime(meeting.starts_at, zone)} – {fmtTime(meeting.ends_at, zone)} ({zone})</p>
         </div>
@@ -434,10 +434,10 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
           <CopyLinkButton meeting={meeting} />
           {canEditMeeting && meeting.status === "scheduled" && <Button disabled={busy} onClick={() => void setStatus("completed", "Meeting marked completed")}>Mark completed</Button>}
           {reschedules && upcoming && <Button disabled={busy} onClick={async () => {
-            if (google) return setCancelling(true);
+            if (zoom) return setCancelling(true);
             if (await confirm({ title: "Cancel this meeting?", body: "Participants are notified.", confirmLabel: "Cancel meeting", danger: true }) && await setStatus("cancelled", "Meeting cancelled")) void invite(meeting.id, "cancel");
           }}>Cancel meeting</Button>}
-          {reschedules && (upcoming || !google) && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <MeetingDialog meeting={meeting} participantIds={participants.map((p) => p.user_id)} onClose={close} />} />}
+          {reschedules && (upcoming || !zoom) && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <MeetingDialog meeting={meeting} participantIds={participants.map((p) => p.user_id)} onClose={close} />} />}
           {canEditMeeting && (
             <Button variant="danger" aria-label="Delete meeting" title="Delete meeting" disabled={busy} onClick={async () => {
               if (await trash("meeting", meeting.id, meeting.title, "Its notes, decisions, action items and files go with it and come back when restored.")) router.push(`/w/${ws.workspace.id}/meetings`);
@@ -446,7 +446,7 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
         </div>
       </div>
       {cancelling && <CancelMeetingDialog meeting={meeting} onClose={() => setCancelling(false)} />}
-      {google && meeting.sync_status !== "synced" && <div className="mb-4"><GoogleSyncNotice meeting={meeting} detail={sync} manages={reschedules} /></div>}
+      {zoom && meeting.sync_status !== "synced" && <div className="mb-4"><ZoomSyncNotice meeting={meeting} detail={sync} manages={reschedules} /></div>}
       {mine && meeting.status === "scheduled" && isWritable(ws) && (
         <div className="card mb-4 flex flex-wrap items-center gap-2 px-4 py-2.5">
           <p className="mr-auto text-[13px]">Your response: <strong className="capitalize">{mine.response}</strong></p>
@@ -474,8 +474,8 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
             <Row label="Your time">{fmtTime(meeting.starts_at, zone)} – {fmtTime(meeting.ends_at, zone)}</Row>
             {meeting.timezone !== zone && <Row label="Meeting zone">{fmtTime(meeting.starts_at, meeting.timezone)} – {fmtTime(meeting.ends_at, meeting.timezone)} ({meeting.timezone})</Row>}
             <Row label="Duration">{durationLabel(minutesOf(meeting))}</Row>
-            {google && <Row label="Repeats">{describeRule(meeting.series_rule)}{meeting.is_exception && meeting.series_id && <span className="block text-[11px] text-faint">This occurrence was changed on its own</span>}</Row>}
-            <Row label="Link">{url ? <a className="break-all text-accent-text hover:underline" href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <span className="text-faint">{google && meeting.status === "scheduled" ? "Not ready yet" : "—"}</span>}</Row>
+            {zoom && <Row label="Repeats">{describeRule(meeting.series_rule)}{meeting.is_exception && meeting.series_id && <span className="block text-[11px] text-faint">This occurrence was changed on its own</span>}</Row>}
+            <Row label="Link">{url ? <a className="break-all text-accent-text hover:underline" href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <span className="text-faint">{zoom && meeting.status === "scheduled" ? "Not ready yet" : "—"}</span>}</Row>
           </dl></Card>
           <Card title={`Participants (${participants.length})`} flush
             actions={canEditMeeting && invitations.some((i) => i.status === "failed" || i.status === "queued") && <Button small onClick={() => void invite(meeting.id, "retry")}>{invitations.some((i) => i.status === "failed") ? "Retry email" : "Send now"}</Button>}>
