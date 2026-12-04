@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
 import { Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
 import { Modal, useFeedback, useModalGuard } from "./feedback";
@@ -164,6 +164,18 @@ function Checklist({ id, options, selected, onChange, disabled }: { id: string; 
       {selected.length > 0 && <p className="border-t border-line px-2.5 py-1 text-[11px] text-muted">{selected.length} selected</p>}
     </div>
   );
+}
+
+/**
+ * Lets something outside a form (an accepted suggestion) fill some of its fields. The form is
+ * started again with what was typed so far plus the new values.
+ */
+export function useFormSeed<T extends FieldValues>(initial: T) {
+  const [seed, setSeed] = useState({ n: 0, defaults: initial });
+  const [values, setValues] = useState<T>(initial);
+  const onValues = useCallback((v: FieldValues) => setValues((before) => (JSON.stringify(before) === JSON.stringify(v) ? before : { ...before, ...v })), []);
+  const patch = (change: Partial<T>) => setSeed((s) => ({ n: s.n + 1, defaults: { ...s.defaults, ...values, ...change } }));
+  return { key: seed.n, defaults: seed.defaults, values, onValues, patch };
 }
 
 /** A button that opens a form in a dialog and closes it when the submit succeeds. */

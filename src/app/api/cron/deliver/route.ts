@@ -21,6 +21,6 @@ export async function GET(request: NextRequest) {
   if (!admin) return NextResponse.json({ error: "SUPABASE_SECRET_KEY is not set" }, { status: 503 });
   const reminders = await admin.rpc("run_reminders");
   const result = await runDeliveries();
-  const ok = !reminders.error && result.push !== "failed" && result.email !== "failed";
+  const ok = !reminders.error && result.push !== "failed" && result.email !== "failed" && result.meetings !== "failed";
   return NextResponse.json({ ok, reminders: reminders.error ? "failed" : "created", ...result }, { status: ok ? 200 : 500 });
 }

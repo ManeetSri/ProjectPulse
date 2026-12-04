@@ -20,12 +20,15 @@
   --text: #202428;
   --muted: #5f6874;
   --faint: #636b76;
-  --accent: #16865b;
-  --accent-hover: #11734d;
+  --accent: #1a4d3a;
+  --accent-hover: #123829;
   --accent-fg: #ffffff;
-  --accent-soft: #e8f5ef;
-  --accent-text: #11734d;
-  --accent-line: #b5dccb;
+  --accent-soft: #e9f1ed;
+  --accent-text: #1a4d3a;
+  --accent-line: #bcd1c6;
+  /* Logo and loading animation. Brand emerald and charcoal; sage and near-white on dark surfaces. */
+  --brand-mark: #1a4d3a;
+  --brand-word: #222629;
   --danger: #bd2f37;
   --danger-soft: #fcedee;
   --danger-line: #f3c8ca;
@@ -58,12 +61,14 @@
   --text: #edeff2;
   --muted: #9ca3ad;
   --faint: #949ca6;
-  --accent: #3ecf8e;
-  --accent-hover: #2eaf77;
-  --accent-fg: #06170f;
-  --accent-soft: #17332a;
-  --accent-text: #5cdaa2;
-  --accent-line: #24604a;
+  --accent: #6b8e7b;
+  --accent-hover: #7fa290;
+  --accent-fg: #08130e;
+  --accent-soft: #1d2c25;
+  --accent-text: #9bbcaa;
+  --accent-line: #3b5448;
+  --brand-mark: #6b8e7b;
+  --brand-word: #edeff2;
   --danger: #f4838a;
   --danger-soft: #38222a;
   --danger-line: #6b3138;
@@ -170,6 +175,7 @@
   .toast-out { animation: leave 0.16s ease-in forwards; }
   .success-pop { animation: tick 0.3s ease-out; }
   .anim-page { animation: appear 0.16s ease-out; }
+  .bell-ring { animation: ring 0.6s ease-in-out; transform-origin: 50% 10%; }
   .drag-lift { transform: rotate(1.5deg) scale(1.02); }
 
   /* Finger-sized targets on touch screens; 16px inputs stop iOS zooming the page. */
@@ -180,6 +186,13 @@
     .check { width: 1.125rem; height: 1.125rem; }
   }
 
+  /* A supplied animation carries the light-theme colours; the active theme's tokens replace them. */
+  .pp-motion .pp-mark path { fill: var(--brand-mark); }
+  .pp-motion .pp-word path { fill: var(--brand-word); }
+  /* Held back briefly, so a load that finishes at once never flashes the loader. */
+  .pp-appear { animation: appear-late 0.35s ease-out; }
+  .pp-enter { animation: appear 0.25s ease-out; }
+
   .anim-pop { animation: pop 0.12s ease-out; }
   .anim-drawer { animation: slide-left 0.18s ease-out; }
   .anim-nav { animation: slide-right 0.18s ease-out; }
@@ -189,6 +202,8 @@
 @keyframes slide-left { from { opacity: 0.4; transform: translateX(2rem); } }
 @keyframes slide-right { from { opacity: 0.4; transform: translateX(-2rem); } }
 @keyframes appear { from { opacity: 0.4; } }
+@keyframes appear-late { 0%, 35% { opacity: 0; } }
+@keyframes ring { 20% { transform: rotate(14deg); } 40% { transform: rotate(-12deg); } 60% { transform: rotate(8deg); } 80% { transform: rotate(-4deg); } }
 @keyframes leave { to { opacity: 0; transform: translateX(1rem); } }
 @keyframes tick { from { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.15); } }
 @keyframes shimmer { to { transform: translateX(100%); } }

@@ -6,9 +6,9 @@ import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { optionOf, PROJECT_ROLES, PROJECT_STATUSES, PROJECT_VISIBILITY, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
+import { PROJECT_STATUSES, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
-import { canManageProject, canp, isClient, isWritable } from "@/lib/permissions";
+import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
 import type { Project, Sprint, Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
@@ -17,10 +17,11 @@ import { NewProjectButton, ProjectDialog } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
-import { AvatarGroup, Badge, Button, buttonClass, Card, Empty, IconButton, Level, Person, Progress, rowLink, Status } from "../ui";
-import { must, mustAffect, useRun } from "../use-run";
-import { choices, DialogButton, useLookups, clientsOf } from "../workspace-context";
+import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Level, Person, Progress, rowLink, Status } from "../ui";
+import { mustAffect, useRun } from "../use-run";
+import { DialogButton, useLookups } from "../workspace-context";
 import { useTrash } from "../use-trash";
+import { AddPeople, ProjectRoleControl, useAssignments } from "./assignments";
 import { TaskTable, useTaskFilters, type SprintName } from "./tasks";
 
 export function EditProjectButton({ project }: { project: Project }) {
@@ -134,7 +135,7 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
                 <div className="flex flex-wrap gap-x-3 text-[11px] text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</div>
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-[11px] text-faint">
-                <span className="flex items-center gap-2"><Status options={PROJECT_STATUSES} value={r.status} />{r.visibility === "workspace" && <Badge tone="info">Workspace-wide</Badge>}</span>
+                <span className="flex items-center gap-2"><Status options={PROJECT_STATUSES} value={r.status} /></span>
                 <span className="flex items-center gap-2"><span>{fmtDate(r.start)} → {due(r)}</span><span className="relative z-10"><AvatarGroup names={r.team} max={3} size={20} /></span></span>
               </div>
             </li>
@@ -174,74 +175,28 @@ export function ProjectTasks({ tasks, sprints }: { tasks: Task[]; sprints: Sprin
 
 export function ProjectMembers({ project }: { project: Project }) {
   const { ws } = useLookups();
-  const { run, busy } = useRun();
-  const { confirm } = useFeedback();
-  const [adding, setAdding] = useState("");
-  const [role, setRole] = useState("");
+  const { remove } = useAssignments();
   const [term, setTerm] = useState("");
-  const manages = isWritable(ws) && canp(ws, project.id, "project.manage_members");
-  const access = isWritable(ws) && canp(ws, project.id, "project.manage_access");
+  const manages = canManageTeam(ws, project.id);
   const inProject = ws.members.filter((m) => project.member_ids.includes(m.user_id));
-  const taken = clientsOf(project, ws.members).length > 0;
-  const outside = ws.members.filter((m) => !project.member_ids.includes(m.user_id) && !(taken && m.role === "client"));
   const shown = inProject.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(term.trim().toLowerCase()));
-  const unrestricted = (r: string) => ["owner", "admin"].includes(r);
-
-  const remove = async (id: string, name: string, role_: string) => {
-    if (!(await confirm({ title: `Remove ${name} from ${project.name}?`, body: unrestricted(role_) ? "As an owner or admin they keep access." : "Access ends immediately and their open work becomes unassigned.", confirmLabel: "Remove", danger: true }))) return;
-    await run((db) => mustAffect(db.from("project_members").delete().eq("project_id", project.id).eq("user_id", id).select("user_id")), "Member removed");
-  };
 
   const columns: Column<(typeof inProject)[number]>[] = [
     { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-40", cell: (m) => <div className="max-w-xs"><Person name={m.name} /><p className="truncate text-[11px] text-faint">{m.email}</p></div> },
     { key: "workspace", header: "Workspace role", from: "md", sort: (m) => m.role, cell: (m) => <Status options={ROLES} value={m.role} /> },
-    { key: "project", header: "Project role", cell: (m) => {
-      const current = project.project_roles[m.user_id] ?? "";
-      return access && !unrestricted(m.role) ? (
-        <select aria-label={`Project role of ${m.name}`} className="control !w-40" disabled={busy} value={current}
-          onChange={(e) => void run((db) => mustAffect(db.from("project_members").update({ project_role: e.target.value || null }).eq("project_id", project.id).eq("user_id", m.user_id).select("user_id")), "Project role updated")}>
-          <option value="">Workspace role</option>{PROJECT_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-        </select>
-      ) : <span className="whitespace-nowrap text-muted">{unrestricted(m.role) ? "Unrestricted" : current ? optionOf(PROJECT_ROLES, current).label : "Workspace role"}</span>;
-    } },
+    { key: "project", header: "Project role", cell: (m) => <ProjectRoleControl project={project} member={m} /> },
     { key: "joined", header: "Joined workspace", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
-    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(m.user_id, m.name, m.role)}><X size={15} /></IconButton> },
+    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && mayStaff(ws, m, project.project_roles[m.user_id]) && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(project, m)}><X size={15} /></IconButton> },
   ];
 
   return (
-    <div className="space-y-4">
-      <Card title="Who can open this project">
-        <div className="flex flex-wrap items-center gap-3">
-          <select aria-label="Project access" className="control !w-52" disabled={!access || busy} value={project.visibility} onChange={async (e) => {
-            const visibility = e.target.value as Project["visibility"];
-            if (!(await confirm({ title: visibility === "workspace" ? "Open this project to the whole team?" : "Restrict this project to its members?",
-              body: visibility === "workspace" ? "Every internal workspace member can open it. Clients still need to be added." : "People who are not listed below lose access immediately.", confirmLabel: "Change access" }))) return;
-            await run((db) => mustAffect(db.from("projects").update({ visibility }).eq("id", project.id).select("id")), "Access updated");
-          }}>{PROJECT_VISIBILITY.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}</select>
-          <p className="min-w-0 flex-1 basis-60 text-xs text-muted">{project.visibility === "workspace" ? "The internal team can open it. Managing it still requires being listed below. Clients only if listed." : "Only the people listed below, plus workspace owners and admins."}</p>
-        </div>
-      </Card>
-      <div>
-        <Toolbar end={manages && outside.length > 0 && (
-          <>
-            <select aria-label="Person to add" className="control !w-52" value={adding} onChange={(e) => setAdding(e.target.value)}>
-              {choices(outside, "Choose a workspace member").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
-            {access && (
-              <select aria-label="Project role for the new member" className="control !w-40" value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="">Workspace role</option>{PROJECT_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-              </select>
-            )}
-            <Button variant="primary" disabled={!adding || busy} onClick={async () => {
-              if (await run((db) => must(db.from("project_members").insert({ project_id: project.id, workspace_id: ws.workspace.id, user_id: adding, project_role: role || null })), "Member added")) { setAdding(""); setRole(""); }
-            }}><UserPlus size={14} />Add</Button>
-          </>
-        )}>
-          <SearchInput value={term} onChange={setTerm} placeholder="Search project members" />
-        </Toolbar>
-        <DataTable label="Project members" rows={shown} columns={columns} rowKey={(m) => m.user_id} />
-        <p className="mt-2 text-xs text-muted">A project role can only narrow what someone&apos;s workspace role allows. A project has at most one client: choose them under Edit project, or invite them from the Invitations page.</p>
-      </div>
+    <div>
+      <Toolbar end={<AddPeople project={project} />}>
+        <SearchInput value={term} onChange={setTerm} placeholder="Search the project team" />
+      </Toolbar>
+      <DataTable label="Project team" rows={shown} columns={columns} rowKey={(m) => m.user_id}
+        empty={<Empty icon={UserPlus} title={inProject.length ? "Nobody matches" : "Nobody is on this project yet"} hint={inProject.length ? undefined : "Joining the workspace does not add anyone to a project."} action={inProject.length ? undefined : <AddPeople project={project} />} />} />
+      <p className="mt-2 text-xs text-muted">Only the people listed here, and workspace owners and admins, can work on this project.{manages && !can(ws, "project.access_all") && " You can add and remove developers and QA; a workspace admin handles managers and clients."}</p>
     </div>
   );
 }
@@ -260,7 +215,7 @@ export function ProjectConfig({ project }: { project: Project }) {
 
   return (
     <div className="max-w-3xl space-y-4">
-      <Card title="Details" description="Name, client, dates, status and access." actions={<EditProjectButton project={project} />}>
+      <Card title="Details" description="Name, client, dates, status and team." actions={<EditProjectButton project={project} />}>
         <p className="text-[13px] text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
       </Card>
       <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
@@ -315,7 +270,7 @@ export function ProjectConfig({ project }: { project: Project }) {
 }
 
 export function ClientTaskList({ rows }: { rows: { id: string; key: string; title: string; status: string; priority: string; due_date: string | null; sprint_name: string | null }[] }) {
-  const { flow } = useLookups();
+  const { ws, flow } = useLookups();
   const f = flow();
   return (
     <div className="overflow-x-auto">
@@ -324,7 +279,7 @@ export function ClientTaskList({ rows }: { rows: { id: string; key: string; titl
         <tbody>
           {rows.map((t) => (
             <tr key={t.id}>
-              <td className="w-full min-w-40"><span className="font-medium">{t.title}</span><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
+              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
               <td><Status options={f.taskStatuses} value={t.status} /></td><td className="hidden md:table-cell"><Level options={TASK_PRIORITIES} value={t.priority} /></td>
               <td className="hidden whitespace-nowrap lg:table-cell">{t.sprint_name ?? "—"}</td><td className="whitespace-nowrap">{fmtDate(t.due_date)}</td>
             </tr>

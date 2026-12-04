@@ -18,7 +18,8 @@ alter default privileges in schema public grant all on functions to anon, authen
 create schema auth;
 create table auth.users (
   id uuid primary key default gen_random_uuid(), email text,
-  raw_user_meta_data jsonb not null default '{}', email_confirmed_at timestamptz);
+  raw_user_meta_data jsonb not null default '{}', email_confirmed_at timestamptz,
+  confirmation_sent_at timestamptz, invited_at timestamptz, email_change_sent_at timestamptz);
 create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant usage on schema auth to anon, authenticated, service_role;
@@ -46,6 +47,10 @@ export async function migrate(db: PGlite, from = "", before = "~") {
   }
 }
 
+/** What the operator does once, outside the application, so someone can start a workspace. */
+export const allowWorkspaces = (db: PGlite, user: string) =>
+  db.query("insert into public.workspace_creators (user_id) values ($1) on conflict do nothing", [user]);
+
 export async function createDb(before?: string) {
   const db = new PGlite();
   await db.exec(SUPABASE_SHIM);
@@ -68,8 +73,9 @@ export async function as<T extends Row = Row>(db: PGlite, uid: string | null, sq
 
 export async function createUser(db: PGlite, email: string, name = email.split("@")[0], id?: string) {
   const { rows } = await db.query<{ id: string }>(
-    `insert into auth.users (id, email, raw_user_meta_data, email_confirmed_at)
-     values (coalesce($1::uuid, gen_random_uuid()), $2, jsonb_build_object('full_name', $3::text), now()) returning id`,
+    // Like a normal sign-up: a confirmation message was sent and its link opened.
+    `insert into auth.users (id, email, raw_user_meta_data, confirmation_sent_at, email_confirmed_at)
+     values (coalesce($1::uuid, gen_random_uuid()), $2, jsonb_build_object('full_name', $3::text), now(), now()) returning id`,
     [id ?? null, email, name]);
   return rows[0].id;
 }

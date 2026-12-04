@@ -57,8 +57,10 @@ describe("deployment configuration", () => {
     const supplied = /^(NODE_ENV|NEXT_RUNTIME|VERCEL.*|NETLIFY|SITE_ID|NEXT_PUBLIC_SUPABASE_ANON_KEY|SUPABASE_SERVICE_ROLE_KEY)$/;
     for (const name of used) if (!supplied.test(name)) assert.match(example, new RegExp(`^#?\\s*${name}=`, "m"), name);
     for (const name of ["SMTP_HOST", "SMTP_PORT", "SMTP_SECURE", "SMTP_FROM"]) assert.match(example, new RegExp(`^${name}=`, "m"), name);
-    assert.doesNotMatch(example, /GOOGLE_|GMAIL_|BREVO_|RESEND_/);
-    for (const name of ["SUPABASE_SECRET_KEY", "SMTP_USER", "SMTP_PASS", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET"]) {
+    assert.doesNotMatch(example, /GMAIL_|BREVO_|RESEND_|ZOOM_/);
+    // Google is used for Calendar and Meet only; email stays on SMTP.
+    assert.deepEqual([...new Set([...example.matchAll(/GOOGLE_[A-Z_]+(?==)/g)].map((m) => m[0]))].sort(), ["GOOGLE_API_BASE", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY"]);
+    for (const name of ["SUPABASE_SECRET_KEY", "SMTP_USER", "SMTP_PASS", "SUPABASE_SEND_EMAIL_HOOK_SECRET", "FIREBASE_PRIVATE_KEY", "CRON_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_TOKEN_KEY", "GEMINI_API_KEY"]) {
       assert.match(example, new RegExp(`^${name}=$`, "m"), name);
     }
   });
@@ -81,7 +83,7 @@ describe("icons", () => {
   });
   test("no framework, hosting or earlier icons remain", () => {
     for (const file of ["src/app/favicon.ico", "src/app/icon.svg", "public/vercel.svg", "public/next.svg", "public/favicon.svg"]) assert.ok(!existsSync(join(root, file)), file);
-    assert.ok(existsSync(join(root, "brand/logo-source.jpg")), "the source the icons are drawn from");
+    assert.ok(!existsSync(join(root, "brand/logo-source.jpg")), "the previous logo");
   });
 });
 

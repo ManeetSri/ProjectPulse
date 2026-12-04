@@ -20,7 +20,7 @@ for (const s of list) {
   writeFileSync(join(out, `${s.name}.txt`), `Subject: ${s.mail.subject}\n\n${s.mail.text}\n`);
 }
 writeFileSync(join(out, "index.html"), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Email previews</title>
-<style>body{font:14px system-ui;margin:24px;color:#202428}td{padding:6px 14px 6px 0;border-bottom:1px solid #e5e7eb}a{color:#11734d}</style>
+<style>body{font:14px system-ui;margin:24px;color:#202428}td{padding:6px 14px 6px 0;border-bottom:1px solid #e5e7eb}a{color:#1a4d3a}</style>
 <h1>ProjectPulse email previews</h1><table>${list.map((s) => `<tr><td>${escapeHtml(s.title)}</td><td>${escapeHtml(s.mail.subject)}</td><td><a href="${s.name}.html">light</a></td><td><a href="${s.name}.dark.html">dark</a></td><td><a href="${s.name}.txt">text</a></td></tr>`).join("")}</table>
 <h2>All, side by side</h2><p><a href="gallery.html">light</a> · <a href="gallery.html?dark">dark</a></p>`);
 writeFileSync(join(out, "gallery.html"), `<!doctype html><meta charset="utf-8"><title>Gallery</title><style>body{font:12px system-ui;margin:0;background:#d9dde2;display:flex;flex-wrap:wrap;gap:12px;padding:12px}figure{margin:0}iframe{border:0;width:440px;height:760px;background:#fff}</style>

@@ -1,11 +1,11 @@
-import { redirect } from "next/navigation";
+import { AccessDenied } from "@/components/access-denied";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
 import { ImportTasksButton } from "@/components/features/import";
 import { TaskExplorer } from "@/components/features/tasks";
 import { PageHeader } from "@/components/ui";
 import { TASK_SCOPES } from "@/lib/constants";
 import { withWorkspace } from "@/lib/data";
-import { isClient } from "@/lib/permissions";
+import { canVisit } from "@/lib/permissions";
 import { loadTasks } from "@/lib/task-list";
 
 export const metadata = { title: "Tasks" };
@@ -14,7 +14,7 @@ export default async function Tasks({ params, searchParams }: { params: Promise<
   const { workspaceId } = await params;
   const { scope: wanted = "all" } = await searchParams;
   const [ctx, { tasks, sprints }] = await withWorkspace(workspaceId, () => loadTasks(workspaceId));
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
+  if (!canVisit(ctx, "tasks")) return <AccessDenied workspaceId={workspaceId} what="the task list" />;
   const scope = TASK_SCOPES.some(([k]) => k === wanted) ? wanted : "all";
   return (
     <>

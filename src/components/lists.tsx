@@ -1,14 +1,15 @@
 /** Server-rendered list blocks shared by dashboards and project pages. */
 import { Bug as BugIcon, ExternalLink, Video } from "lucide-react";
 import Link from "next/link";
-import { BUG_STATUSES, MEETING_STATUSES, MEETING_TYPES, SEVERITIES, optionOf } from "@/lib/constants";
+import { BUG_STATUSES, CLIENT_BUG_LABELS, MEETING_STATUSES, MEETING_TYPES, SEVERITIES, optionOf } from "@/lib/constants";
 import { dateKey, fmtDate, fmtTime } from "@/lib/format";
 import type { Bug, Meeting, Sprint } from "@/lib/types";
 import { Avatar, AvatarGroup, buttonClass, Empty, Level, Progress, Status } from "./ui";
 
-export function BugLines({ bugs, base, empty = "No bugs here", names, projects }: {
-  bugs: Bug[]; base: string; empty?: string; names?: Record<string, string>; projects?: Record<string, string>;
+export function BugLines({ bugs, base, empty = "No bugs here", names, projects, forClient }: {
+  bugs: Bug[]; base: string; empty?: string; names?: Record<string, string>; projects?: Record<string, string>; forClient?: boolean;
 }) {
+  const statuses = forClient ? BUG_STATUSES.map((o) => ({ ...o, label: CLIENT_BUG_LABELS[o.value] ?? o.label })) : BUG_STATUSES;
   if (!bugs.length) return <Empty compact icon={BugIcon} title={empty} />;
   return (
     <ul className="divide-y divide-line">
@@ -19,7 +20,7 @@ export function BugLines({ bugs, base, empty = "No bugs here", names, projects }
             <p className="truncate text-[11px] text-faint"><span className="font-mono">{b.key}</span>{projects?.[b.project_id] && ` · ${projects[b.project_id]}`}</p>
           </div>
           <Level options={SEVERITIES} value={b.severity} />
-          <Status options={BUG_STATUSES} value={b.status} />
+          <Status options={statuses} value={b.status} />
           {names && (b.assignee_id && names[b.assignee_id] ? <Avatar name={names[b.assignee_id]} size={20} /> : <span className="w-5 text-center text-[11px] text-faint" title="Unassigned">—</span>)}
         </li>
       ))}

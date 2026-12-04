@@ -11,13 +11,17 @@ const full = (value: string | undefined) => {
  * Vercel's system variables carry no scheme. Previews link to themselves unless APP_BASE_URL says otherwise.
  */
 export function appBaseUrl(env: Env, requestOrigin?: string) {
-  return full(env.APP_BASE_URL)
+  // A localhost value copied from a developer's settings is ignored on a deployment: nobody could open it.
+  const set = (value: string | undefined) => { const url = full(value); return isHosted(env) && isLocalAddress(url) ? "" : url; };
+  return set(env.APP_BASE_URL)
     || (env.VERCEL_ENV === "preview" ? full(env.VERCEL_BRANCH_URL || env.VERCEL_URL) : "")
-    || full(env.NEXT_PUBLIC_SITE_URL)
+    || set(env.NEXT_PUBLIC_SITE_URL)
     || (isNetlify(env) ? full(env.URL) : "")
     || full(env.VERCEL_PROJECT_PRODUCTION_URL)
-    || full(requestOrigin);
+    || set(requestOrigin);
 }
+
+export const isHosted = (env: Env) => Boolean(env.VERCEL) || isNetlify(env);
 
 export const isNetlify = (env: Env) => Boolean(env.NETLIFY || env.SITE_ID);
 

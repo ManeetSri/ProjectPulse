@@ -1,25 +1,32 @@
 import { AlertTriangle, Bug as BugIcon, CalendarDays, CheckCircle2, ListTodo, Paperclip, Timer } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AssistButton } from "@/components/ai/assist";
 import { NewBugButton } from "@/components/dialogs/bug-dialog";
 import { NewMeetingButton } from "@/components/dialogs/meeting-dialog";
 import { NewTaskButton } from "@/components/dialogs/task-dialog";
+import { AddPeople } from "@/components/features/assignments";
 import { ActivityList } from "@/components/features/discussion";
+import { Documents } from "@/components/features/documents";
 import { Files } from "@/components/features/files";
 import { Backlog, ClientTaskList, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
 import { ClientMilestones, Milestones } from "@/components/features/milestones";
+import { NewRequestButton } from "@/components/features/requests";
+import { Requirements } from "@/components/features/requirements";
 import { SprintList } from "@/components/features/sprints";
 import { FilteredBoard } from "@/components/features/tasks";
+import { TestCases } from "@/components/features/test-cases";
 import { BugLines, MeetingLines, SprintLines } from "@/components/lists";
 import { Crumbs } from "@/components/shell/crumbs";
-import { AvatarGroup, BarList, Card, Empty, Metrics, Person, Progress, Row, Status, Tabs, textLink } from "@/components/ui";
-import { BUG_DONE, PROJECT_STATUSES, PROJECT_VISIBILITY, workflow } from "@/lib/constants";
+import { ProjectSummary } from "@/components/project-summary";
+import { AvatarGroup, BarList, Card, Empty, Metrics, Notice, Person, Progress, Row, Status, Tabs, textLink } from "@/components/ui";
+import { BUG_DONE, PROJECT_STATUSES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
-import { canManageProject, canp, isClient } from "@/lib/permissions";
+import { canManageProject, canManageTeam, canp, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, Sprint, Task } from "@/lib/types";
+import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, ProjectDocument, Requirement, Sprint, Task, TestCase } from "@/lib/types";
 
 export const metadata = { title: "Project" };
 
@@ -28,14 +35,19 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const { tab: requested = "overview", milestone } = await searchParams;
   const ctx = await getWorkspace(workspaceId);
   const project = ctx.projects.find((p) => p.id === projectId);
-  if (!project) notFound();
+  if (!project) {
+    const other = ctx.otherProjects.find((p) => p.id === projectId);
+    if (!other) notFound();
+    return <ProjectSummary project={other} base={`/w/${workspaceId}`} />;
+  }
   const client = isClient(ctx);
   const manages = canManageProject(ctx, projectId) || canp(ctx, projectId, "project.manage_access") || canp(ctx, projectId, "project.delete");
   const base = `/w/${workspaceId}`;
   const here = `${base}/projects/${projectId}`;
+  const may = (permission: Parameters<typeof canp>[2], key: string, label: string) => (canp(ctx, projectId, permission) ? [[key, label]] : []);
   const tabs = client
-    ? [["overview", "Overview"], ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
-    : [["overview", "Overview"], ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Members"], ...(manages ? [["settings", "Settings"]] : [])];
+    ? [["overview", "Overview"], ["work", "Shared work"], ...may("requirement.view", "requirements", "Requirements"), ...may("document.view", "documents", "Documents"), ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
+    : [["overview", "Overview"], ...may("requirement.view", "requirements", "Requirements"), ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ...may("test.view", "tests", "Test cases"), ...may("document.view", "documents", "Documents"), ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Team"], ...(manages ? [["settings", "Settings"]] : [])];
   const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
@@ -58,6 +70,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {client && <NewRequestButton projectId={projectId} />}
           <NewBugButton projectId={projectId} variant="secondary" />
           {!client && <NewTaskButton defaults={{ project_id: projectId }} />}
           <EditProjectButton project={project} />
@@ -79,6 +92,33 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       : tab === "board" ? <FilteredBoard tasks={tasks} sprints={sprints} projectId={projectId} />
       : tab === "tasks" ? <ProjectTasks tasks={tasks} sprints={sprints} />
       : <SprintList project={project} sprints={sprints} tasks={tasks} />;
+    if (tab === "sprints" || tab === "backlog") body = (
+      <>
+        <div className="mb-3 flex flex-wrap justify-end gap-2 empty:hidden">
+          <AssistButton feature="sprint_plan" label="Suggest a sprint" projectId={projectId} />
+          {tab === "sprints" && sprints.length > 0 && <>
+            <AssistButton feature="report" label="Sprint summary" projectId={projectId} initial={{ kind: "sprint" }} />
+            <AssistButton feature="report" label="Retrospective" projectId={projectId} initial={{ kind: "retrospective" }} />
+          </>}
+          {tab === "backlog" && <AssistButton feature="breakdown" label="Break down an idea" projectId={projectId} />}
+        </div>
+        {body}
+      </>
+    );
+  } else if (tab === "work") {
+    const shared = unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: projectId }));
+    body = <Card title={`Shared work items (${shared.length})`} description="Open an item to comment, and to accept finished work or ask for changes." flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>;
+  } else if (tab === "requirements" || tab === "tests" || tab === "documents") {
+    // Row level security limits a client to what has been shared with them.
+    const [requirements, tests, documents] = await Promise.all([
+      tab === "documents" ? null : db.from("requirements").select("*").eq("project_id", projectId).order("number"),
+      tab === "tests" ? db.from("test_cases").select("*").eq("project_id", projectId).is("archived_at", null).order("number") : null,
+      tab === "documents" ? db.from("documents").select("*").eq("project_id", projectId).is("archived_at", null).order("updated_at", { ascending: false }) : null,
+    ]);
+    body = [requirements, tests, documents].some((r) => r?.error) ? <Notice tone="warning">This needs the latest database update.</Notice>
+      : tab === "requirements" ? <Requirements projectId={projectId} rows={requirements!.data as Requirement[]} />
+      : tab === "tests" ? <TestCases projectId={projectId} rows={tests!.data as TestCase[]} requirements={requirements!.data as Requirement[]} />
+      : <Documents projectId={projectId} rows={documents!.data as ProjectDocument[]} />;
   } else if (tab === "milestones") {
     const [list, tasks] = await Promise.all([
       db.from("milestones").select("*").eq("project_id", projectId).order("due_date"),
@@ -87,7 +127,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     body = <Milestones project={project} milestones={list.error ? null : (list.data as Milestone[])} tasks={tasks} initial={milestone} />;
   } else if (tab === "bugs") {
     const bugs = await fetchAll<Bug>(() => db.from("bugs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }));
-    body = <Card title={`Reports (${bugs.length})`} flush actions={<Link href={`${base}/bugs?project=${projectId}`} className={textLink}>Open in bug tracker</Link>}><BugLines bugs={bugs} base={base} names={client ? undefined : names} /></Card>;
+    body = <Card title={`Reports (${bugs.length})`} flush actions={<Link href={`${base}/bugs?project=${projectId}`} className={textLink}>Open in bug tracker</Link>}><BugLines bugs={bugs} base={base} names={client ? undefined : names} forClient={client} /></Card>;
   } else if (tab === "meetings") {
     const meetings = unwrap<Meeting[]>(await db.from("meetings").select("*").eq("project_id", projectId).order("starts_at", { ascending: false }));
     body = <Card title={`Meetings (${meetings.length})`} flush actions={<NewMeetingButton projectId={projectId} small />}><MeetingLines meetings={meetings} base={base} zone={ctx.profile.timezone} empty="No meetings for this project" /></Card>;
@@ -96,18 +136,18 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const files = await fetchAll<Attachment>(() => db.from("attachments").select("*").eq("project_id", projectId).eq("status", "ready").order("created_at", { ascending: false }));
     const own = files.filter((x) => x.entity_type === "project");
     const linked = files.filter((x) => x.entity_type !== "project");
-    const href = (x: Attachment) => `${base}/${x.entity_type === "task" ? "tasks" : x.entity_type === "bug" ? "bugs" : "meetings"}/${x.entity_id}`;
+    const href = (x: Attachment) => `${base}/${{ task: client ? "shared" : "tasks", bug: "bugs", meeting: "meetings", request: "requests" }[x.entity_type as "task"]}/${x.entity_id}`;
     body = (
       <div className="space-y-4">
         <Files title="Project files" place={{ type: "project", id: projectId, projectId }} files={own} />
-        <Card title={`On tasks, bugs and meetings (${linked.length})`} flush>
+        <Card title={`On tasks, bugs, meetings and requests (${linked.length})`} flush>
           {linked.length === 0 ? <Empty compact icon={Paperclip} title="Nothing attached yet" /> : (
             <ul className="divide-y divide-line">
               {linked.map((x) => (
                 <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px] hover:bg-hover">
                   <a href={`/api/attachments/${x.id}`} className="min-w-0 truncate font-medium hover:text-accent-text">{x.file_name}</a>
                   <span className="flex items-center gap-3 text-xs text-muted">{fmtBytes(x.size_bytes)}<span>{names[x.uploaded_by ?? ""] ?? "System"}</span><span>{fmtDate(x.created_at, ctx.profile.timezone)}</span>
-                    {client && x.entity_type === "task" ? <span>task</span> : <Link href={href(x)} scroll={false} className={textLink}>Open {x.entity_type}</Link>}
+                    <Link href={href(x)} scroll={false} className={textLink}>Open {x.entity_type}</Link>
                   </span>
                 </li>
               ))}
@@ -160,12 +200,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         ].slice(0, 6)} />
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
           <div className="min-w-0 space-y-4 xl:col-span-2">
-            <Card title="Progress"><Progress value={done} label="Project completion" />
+            <Card title="Progress" actions={<>
+              <AssistButton feature="progress" label="Explain with AI" projectId={projectId} />
+              {!client && <AssistButton feature="report" label="Status report" projectId={projectId} initial={{ kind: "status" }} />}
+            </>}><Progress value={done} label="Project completion" />
               {!client && <div className="mt-4"><BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${here}?tab=board` }))} /></div>}
             </Card>
             {client && <ClientMilestones rows={(milestonesRes?.data ?? []) as ClientMilestone[]} />}
             {client && <Card title="Shared work items" flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>}
-            <Card title="Latest open bugs" flush actions={<Link href={`${here}?tab=bugs`} className={textLink}>View all</Link>}><BugLines bugs={openBugs.slice(0, 5)} base={base} empty="No open bugs" names={client ? undefined : names} /></Card>
+            <Card title="Latest open bugs" flush actions={<Link href={`${here}?tab=bugs`} className={textLink}>View all</Link>}><BugLines bugs={openBugs.slice(0, 5)} base={base} empty="No open bugs" names={client ? undefined : names} forClient={client} /></Card>
             {!client && <Card title="Recent activity" flush actions={<Link href={`${here}?tab=activity`} className={textLink}>Timeline</Link>}><ActivityList items={activity} /></Card>}
           </div>
           <div className="min-w-0 space-y-4">
@@ -175,10 +218,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <Row label="Due date">{fmtDate(project.deadline)}</Row>
               <Row label="Created">{fmtDate(project.created_at, ctx.profile.timezone)}</Row>
               <Row label="Client">{[ctx.members.filter((m) => m.role === "client" && project.member_ids.includes(m.user_id)).map((m) => m.name).join(", "), project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
-              {!client && <Row label="Access">{PROJECT_VISIBILITY.find((v) => v.value === project.visibility)?.label}</Row>}
             </dl></Card>
-            <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>Manage</Link>}>
-              {team.length === 0 ? <Empty compact title="No members listed" /> : <ul className="divide-y divide-line">{team.slice(0, 8).map((m) => <li key={m.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={m.name} /><span className="truncate text-[11px] text-faint">{m.job_title}</span></li>)}</ul>}
+            <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>{canManageTeam(ctx, projectId) ? "Manage" : "View"}</Link>}>
+              {team.length === 0 ? <Empty compact title="No members listed" action={<AddPeople project={project} small />} /> : <ul className="divide-y divide-line">{team.slice(0, 8).map((m) => <li key={m.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={m.name} /><span className="truncate text-[11px] text-faint">{m.job_title}</span></li>)}</ul>}
             </Card>
             <Card title="Upcoming meetings" flush><MeetingLines meetings={unwrap<Meeting[]>(meetingsRes)} base={base} zone={ctx.profile.timezone} /></Card>
           </div>

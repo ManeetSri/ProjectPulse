@@ -1,15 +1,18 @@
 import "server-only";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { TaskData } from "@/components/features/task-view";
 import { getWorkspace, unwrap } from "./data";
 import { isUuid } from "./ids";
+import { isClient } from "./permissions";
 import { createClient } from "./supabase/server";
 import type { Task } from "./types";
 
 /** One task and everything shown with it, read under the viewer's own permissions. */
 export async function loadTask(workspaceId: string, taskId: string): Promise<TaskData> {
-  await getWorkspace(workspaceId);
+  const ctx = await getWorkspace(workspaceId);
   if (!isUuid(taskId)) notFound();
+  // A link to a task opens the shared view for someone who does not see internal work.
+  if (isClient(ctx)) redirect(`/w/${workspaceId}/shared/${taskId}`);
   const db = await createClient();
   const task = unwrap<Task | null>(await db.from("tasks").select("*").eq("id", taskId).eq("workspace_id", workspaceId).maybeSingle());
   if (!task) notFound();

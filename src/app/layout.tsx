@@ -12,6 +12,7 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icons/favicon.svg", type: "image/svg+xml" },
       { url: "/icons/favicon-32x32.png", sizes: "32x32", type: "image/png" },
       { url: "/icons/favicon-16x16.png", sizes: "16x16", type: "image/png" },
     ],
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: { title: "ProjectPulse" },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#16865b" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#1a4d3a" };
 
 // Runs before paint so a dark-mode user never sees a light flash.
 const theme = `try{var t=localStorage.getItem("pp-theme")||"light";if(t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.classList.add("dark")}catch(e){}`;

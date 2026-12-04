@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { appBaseUrl } from "@/lib/app-url";
 import { roleLabel } from "@/lib/email/compose";
+import { refuseAddress } from "@/lib/email/queue";
 import { emailConfig, sendWorkspaceInvitation } from "@/lib/email/service";
 import { fmtDate } from "@/lib/format";
 import { sameOrigin } from "@/lib/same-origin";
@@ -49,7 +50,7 @@ export async function POST(request: NextRequest) {
 
   const address = invitation.email.toLowerCase();
   const blocked = await admin.from("email_suppressions").select("email").eq("email", address).maybeSingle();
-  if (blocked.data) return record("This address bounced or reported mail as spam earlier, so it is not emailed again");
+  if (blocked.data) return record("The mail server refused this address earlier, so it is not emailed. Check the spelling, or share the link yourself.");
   const since = (ms: number) => new Date(Date.now() - ms).toISOString();
   const [workspaceCount, addressCount] = await Promise.all([
     admin.from("email_outbox").select("id", { count: "exact", head: true }).eq("kind", "invitation").eq("workspace_id", invitation.workspace_id).gte("created_at", since(3_600_000)),
@@ -82,5 +83,6 @@ export async function POST(request: NextRequest) {
   });
   await admin.from("email_outbox").update({ status: result.ok ? "accepted" : "failed", provider_id: result.ok ? result.id : null, error: result.ok ? null : result.error.slice(0, 300), updated_at: new Date().toISOString() }).eq("dedupe_key", dedupe);
   if (result.ok) await admin.from("workspace_invitations").update({ email_status: "accepted" }).eq("id", invitation.id);
+  else if (result.code === "recipient") await refuseAddress(admin, address);
   return record(result.ok ? null : result.error);
 }

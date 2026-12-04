@@ -1,7 +1,8 @@
 "use client";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
-import { workflow } from "@/lib/constants";
+import { CLIENT_BUG_LABELS, workflow } from "@/lib/constants";
 import type { WorkspaceContext } from "@/lib/data";
+import { hasWorkspaceWideAccess, isClient } from "@/lib/permissions";
 import type { Member, Project } from "@/lib/types";
 import { AvatarImages, avatarUrl } from "./avatar";
 import { Button } from "./ui";
@@ -28,15 +29,15 @@ export function useLookups() {
     ws,
     nameOf: (id: string | null | undefined) => (id ? ws.members.find((m) => m.user_id === id)?.name ?? "Former member" : null),
     projectOf: (id: string | null | undefined) => ws.projects.find((p) => p.id === id),
-    flow: (projectId?: string | null) => workflow(ws.workspace.settings.workflow, ws.projects.find((p) => p.id === projectId)?.settings),
+    flow: (projectId?: string | null) => {
+      const named = workflow(ws.workspace.settings.workflow, ws.projects.find((p) => p.id === projectId)?.settings);
+      return isClient(ws) ? { ...named, bugStatuses: named.bugStatuses.map((o) => ({ ...o, label: CLIENT_BUG_LABELS[o.value] ?? o.label })) } : named;
+    },
   };
 }
 
-const SEES_ALL = ["owner", "admin"];
-
 /** Who the project is open to (the database re-checks every operation). */
-export const canOpen = (project: Project, m: Member) =>
-  SEES_ALL.includes(m.role) || project.member_ids.includes(m.user_id) || (project.visibility === "workspace" && m.role !== "client");
+export const canOpen = (project: Project, m: Member) => hasWorkspaceWideAccess(m.role) || project.member_ids.includes(m.user_id);
 
 /** The client on a project. The database allows one; older data may still hold several. */
 export const clientsOf = (project: Project, members: Member[]) =>

@@ -6,7 +6,7 @@ import { ActivityList, Comments, StatusTimeline } from "./discussion";
 
 /** Discussion, activity and status history of one record. */
 export function HistoryPanel({ target, comments, mentionable, activity, history, labels }: {
-  target: { kind: "task" | "bug"; entityId: string; projectId: string }; comments: Comment[]; mentionable: { user_id: string; name: string }[];
+  target: { kind: "task" | "bug"; entityId: string; projectId: string; shared?: boolean }; comments: Comment[]; mentionable: { user_id: string; name: string }[];
   activity?: Activity[]; history: StatusEvent[]; labels: { value: string; label: string }[];
 }) {
   const [tab, setTab] = useState<"comments" | "activity" | "history">("comments");

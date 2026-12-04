@@ -1,6 +1,7 @@
 import "server-only";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { aiConfig } from "./ai/server";
 import { isUuid } from "./ids";
 import type { Viewer } from "./permissions";
 import { createClient, getUser } from "./supabase/server";
@@ -67,6 +68,11 @@ export type WorkspaceContext = Viewer & {
   profile: Profile;
   /** False until the newest database migrations have been applied. */
   upToDate: boolean;
+  /** Projects the viewer may read about but is not on. Their work is not visible. */
+  otherProjects: Project[];
+  mayCreateWorkspace: boolean;
+  /** Whether AI help can be offered: set up on this server, and switched on for this workspace. */
+  ai: { configured: boolean; enabled: boolean };
   members: Member[];
   memberships: MembershipSummary[];
 };
@@ -84,20 +90,25 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
   const db = await createClient();
   // Asked together: Row Level Security returns nothing for a workspace the viewer is not in,
   // and the membership check below still turns them away before anything is shown.
-  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes] = await Promise.all([
+  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes] = await Promise.all([
     requireProfile(),
     getMemberships(),
     db.rpc("my_access", { p_workspace: workspaceId }),
     db.from("projects").select("*, project_members(user_id, project_role)").eq("workspace_id", workspaceId).order("name"),
     db.from("workspace_members").select("user_id, role, created_at, profiles!workspace_members_user_id_fkey!inner(*)").eq("workspace_id", workspaceId).is("deactivated_at", null),
     db.from("member_activity").select("user_id, last_active_at").eq("workspace_id", workspaceId),
+    db.rpc("can_create_workspace"),
+    db.rpc("ai_status", { p_workspace: workspaceId }),
   ]);
   const current = memberships.find((m) => m.workspace.id === workspaceId);
   const access = unwrap<Access | null>(accessRes);
   if (!current || !access) redirect("/workspaces?notice=no-access");
-  const projects = unwrap<ProjectRow[]>(projectsRes).map(({ project_members, ...p }) => ({
+  const readable = unwrap<ProjectRow[]>(projectsRes).map(({ project_members, ...p }) => ({
     ...p, member_ids: project_members.map((m) => m.user_id), project_roles: Object.fromEntries(project_members.map((m) => [m.user_id, m.project_role])),
   }));
+  // Working lists, selectors and totals only ever include projects the viewer holds permissions on.
+  const projects = readable.filter((p) => access.projects[p.id]);
+  const otherProjects = readable.filter((p) => !access.projects[p.id]);
   const members = unwrap<MemberRow[]>(membersRes)
     .map((m) => ({
       user_id: m.user_id, role: m.role, created_at: m.created_at, name: m.profiles.full_name || m.profiles.email, email: m.profiles.email, job_title: m.profiles.job_title,
@@ -105,7 +116,9 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
-    userId: profile.id, profile, upToDate: !activityRes.error, role: access.role, workspace: current.workspace, projects, members,
+    userId: profile.id, profile, upToDate: !activityRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
+    mayCreateWorkspace: createRes.data === true,
+    ai: { configured: aiConfig().ready, enabled: (aiRes.data as { enabled?: boolean } | null)?.enabled === true },
     permissions: access.permissions, projectPermissions: access.projects,
     memberships: memberships.map((m) => ({ role: m.role, workspace: { id: m.workspace.id, name: m.workspace.name, logo_path: m.workspace.logo_path, archived_at: m.workspace.archived_at } })),
   };

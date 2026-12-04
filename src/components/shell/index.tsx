@@ -1,5 +1,5 @@
 "use client";
-import { BrandMark } from "../brand";
+import { BrandLogo, BrandMark } from "../brand";
 import { useIsClient, useStored } from "@/lib/client-store";
 import clsx from "clsx";
 import { ChevronDown, ChevronsLeft, ChevronsRight, ChevronsUpDown, Menu as MenuIcon, Search, X } from "lucide-react";
@@ -39,8 +39,7 @@ function Sidebar({ compact, onToggle, onClose }: { compact: boolean; onToggle?: 
     <div className="flex h-full min-h-0 flex-col bg-sidebar">
       <div className={clsx("flex h-12 shrink-0 items-center gap-2 border-b border-line", compact ? "justify-center px-2" : "px-3")}>
         <Link href={`${base}/overview`} onClick={onClose} className="flex min-w-0 items-center gap-2" aria-label="ProjectPulse dashboard">
-          <BrandMark />
-          {!compact && <span className="truncate text-sm font-semibold tracking-tight">ProjectPulse</span>}
+          {compact ? <BrandMark size={26} /> : <BrandLogo height={24} />}
         </Link>
         {onClose && <IconButton label="Close menu" className="ml-auto" onClick={onClose}><X size={16} /></IconButton>}
       </div>
@@ -124,7 +123,7 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
       <CrumbProvider>
         {/* Moves focus itself: a "#content" history entry would confuse the router when a drawer closes. */}
         <a href="#content" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-accent focus:px-3 focus:py-1.5 focus:text-accent-fg">Skip to content</a>
-        <div className="flex min-h-dvh">
+        <div className="pp-enter flex min-h-dvh">
           <aside className={clsx("sticky top-0 hidden h-dvh shrink-0 border-r border-line transition-[width] duration-150 md:block", collapsed ? "w-14" : "w-60")}><Sidebar compact={collapsed} onToggle={toggle} /></aside>
           {mobile && <Modal title="Menu" variant="nav" onClose={() => setMobile(false)}><div className="h-dvh"><Sidebar compact={false} onClose={() => setMobile(false)} /></div></Modal>}
           <div className="flex min-w-0 flex-1 flex-col">

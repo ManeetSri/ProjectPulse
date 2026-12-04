@@ -38,6 +38,7 @@ export default function Privacy() {
               <li><strong>Supabase:</strong> database, sign-in and file storage. The database is located in Japan (Tokyo).</li>
               <li><strong>Netlify or Vercel:</strong> hosting of the website and its server functions, which run in the United States.</li>
               <li><strong>Google:</strong> sending email through Gmail, and delivering browser push notifications through Firebase Cloud Messaging.</li>
+              <li><strong>Google Gemini (optional AI assistance):</strong> only where a workspace owner or administrator has switched it on, and only when a member asks for help. The relevant project text is then sent to Google. On Google&apos;s free tier, Google may use it to improve its products and human reviewers may read it. We do not add members&apos; names or email addresses, but text people have typed may contain information about people. We keep who asked, when and which feature, not the text sent or received.</li>
             </ul>
             <p>Your information may therefore be processed in countries other than your own, under those providers&apos; terms and safeguards.</p>
           </>

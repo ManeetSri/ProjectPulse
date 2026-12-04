@@ -1,11 +1,11 @@
+import { AccessDenied } from "@/components/access-denied";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { ActivityList } from "@/components/features/discussion";
 import { Button, buttonClass, Card, PageHeader } from "@/components/ui";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { addDays, safeZone, zonedToUtc } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
-import { isClient } from "@/lib/permissions";
+import { canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity } from "@/lib/types";
 
@@ -19,7 +19,7 @@ export default async function ActivityPage({ params, searchParams }: { params: P
   const { workspaceId } = await params;
   const query = await searchParams;
   const ctx = await getWorkspace(workspaceId);
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/overview`);
+  if (!canVisit(ctx, "activity")) return <AccessDenied workspaceId={workspaceId} what="the activity log" />;
   const zone = safeZone(ctx.profile.timezone);
   const filters = {
     actor: isUuid(query.actor) ? query.actor : "", project: isUuid(query.project) ? query.project : "",

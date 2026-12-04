@@ -1,5 +1,5 @@
 /** Shared pieces of the public legal pages. Server components; no session is read. */
-import { BrandMark } from "./brand";
+import { BrandLogo } from "./brand";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LEGAL, LEGAL_PAGES } from "@/lib/legal";
@@ -27,8 +27,7 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: Re
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex h-12 max-w-3xl items-center justify-between gap-3 px-4">
           <Link href="/" className="flex items-center gap-2" aria-label="ProjectPulse home">
-            <BrandMark />
-            <span className="text-sm font-semibold tracking-tight">ProjectPulse</span>
+            <BrandLogo height={24} />
           </Link>
           <Link href="/login" className={textLink}>Sign in</Link>
         </div>

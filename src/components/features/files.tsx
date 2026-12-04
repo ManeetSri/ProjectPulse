@@ -8,10 +8,11 @@ import { canManageFile, canShareFiles, canUpload, isClient } from "@/lib/permiss
 import type { Attachment, AttachmentTarget } from "@/lib/types";
 import { UploadCancelled, uploadAttachment } from "@/lib/upload";
 import { Modal, useFeedback } from "../feedback";
+import { ProjectPulseLoader } from "../loader";
 import { Badge, Button, Card, IconButton, iconButtonClass } from "../ui";
 import { friendlyError, must, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
-import { useLookups } from "../workspace-context";
+import { canOpen, useLookups } from "../workspace-context";
 
 export type FilePlace = { type: AttachmentTarget; id: string; projectId: string | null; canContribute?: boolean; canEditMeeting?: boolean };
 
@@ -57,7 +58,7 @@ function Preview({ file, onClose }: { file: Attachment; onClose: () => void }) {
       {image
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={src} alt={file.file_name} className="mx-auto max-h-[65vh] max-w-full" />
-        : !content ? <p className="text-[13px] text-muted">Loading preview…</p>
+        : !content ? <ProjectPulseLoader variant="compact" message="Loading preview…" className="py-8" />
         : content.error ? <p className="text-[13px] text-danger">{content.error}</p>
         : content.url ? <iframe src={content.url} title={file.file_name} className="h-[65vh] w-full rounded border border-line bg-white" />
         : <pre className="max-h-[65vh] overflow-auto rounded-lg bg-surface-2 p-3 text-xs break-words whitespace-pre-wrap">{content.text || "This file is empty."}</pre>}
@@ -73,8 +74,7 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
   const [visibility, setVisibility] = useState<string>(file.visibility);
   const [people, setPeople] = useState<string[]>([]);
   const project = ws.projects.find((p) => p.id === file.project_id);
-  const candidates = ws.members.filter((m) => m.user_id !== file.uploaded_by &&
-    (!project || project.member_ids.includes(m.user_id) || ["owner", "admin"].includes(m.role) || (project.visibility === "workspace" && m.role !== "client")));
+  const candidates = ws.members.filter((m) => m.user_id !== file.uploaded_by && (!project || canOpen(project, m)));
   const options = FILE_VISIBILITY.filter((o) => (place.type === "workspace" ? ["workspace", "private"] : ["project", "client", "private"]).includes(o.value)
     && (o.value !== "client" || canShareFiles(ws, place) || file.visibility === "client"));
   return (

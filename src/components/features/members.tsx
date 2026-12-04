@@ -3,10 +3,11 @@ import { Copy, KeyRound, LogOut, MailPlus, RefreshCw, UserMinus, UserPlus, Users
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { PROJECT_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
+import clsx from "clsx";
+import { ASSIGNABLE_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabase } from "@/lib/supabase/client";
-import { can, isClient, isWritable } from "@/lib/permissions";
+import { can, hasWorkspaceWideAccess, isClient, isWritable } from "@/lib/permissions";
 import { play } from "@/lib/sound";
 import { inviteSchema } from "@/lib/schemas";
 import type { Member } from "@/lib/types";
@@ -19,7 +20,8 @@ import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Person, Row, rowLink, Status, textLink } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
-import { canOpen, choices, clientsOf, useLookups } from "../workspace-context";
+import { choices, clientsOf, useLookups } from "../workspace-context";
+import { MemberProjects } from "./assignments";
 
 export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null };
 const MAIL_PROBLEMS: Record<string, string> = { bounced: "Bounced", complained: "Marked as spam", failed: "Failed", delayed: "Delayed" };
@@ -37,9 +39,12 @@ export type RemovedMember = { user_id: string; role: string; deactivated_at: str
 export type Workload = Record<string, { tasks: number; bugs: number }>;
 
 export const ROLE_HELP: Record<string, string> = {
-  owner: "Full control, including ownership, export and deletion.", admin: "Manages members, projects, workflows and reports.",
-  project_manager: "Runs assigned projects: sprints, tasks, bugs, meetings.", developer: "Works on authorised projects and assigned items.",
-  qa: "Tests, reports, verifies and reopens bugs.", client: "Sees only what is shared with them; reports bugs.",
+  owner: "Owns the workspace: full control, including ownership and deleting it. Given through Transfer ownership.",
+  admin: "Runs the workspace: members, every project, roles, settings, trash, audit and reports.",
+  project_manager: "Runs the projects they are assigned to; can view information about the others.",
+  developer: "Works on the projects they are assigned to.",
+  qa: "Tests, reports, verifies and reopens bugs on assigned projects.",
+  client: "External stakeholder: sees their project's progress and shared work, and submits requests.",
 };
 
 export function InviteDialog({ onClose, initial }: { onClose: () => void; initial?: { email: string; role: string; project_ids: string[] } }) {
@@ -61,7 +66,7 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
     }
     router.refresh();
   };
-  const roles = ROLES.filter((r) => r.value !== "owner" && ROLE_RANK[r.value] <= ROLE_RANK[ws.role]);
+  const roles = ASSIGNABLE_ROLES.filter((r) => ROLE_RANK[r.value] <= ROLE_RANK[ws.role]);
   return (
     <Modal title={link ? "Share this invitation link" : initial ? "New link for this invitation" : "Invite to workspace"} onClose={onClose}>
       {link ? (
@@ -83,7 +88,7 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
             { name: "email", label: "Email address", type: "email", required: true, disabled: !!initial },
             { name: "role", label: "Workspace role", type: "select", options: roles, required: true },
             { name: "project_ids", label: "Give access to projects", type: "checklist", options: (v) => ws.projects.filter((p) => v.role !== "client" || !clientsOf(p, ws.members).length).map((p) => ({ value: p.id, label: p.name })),
-              help: "For an external client, choose the Client role and tick the projects to share. Projects that already have a client are not offered." },
+              help: "Without a project they join but see no project work until someone adds them. For a client, projects that already have one are not offered." },
           ]}
           onSubmit={async (v) => {
             const chosen = (v.project_ids as string[]).filter((id) => v.role !== "client" || ws.projects.some((p) => p.id === id && !clientsOf(p, ws.members).length));
@@ -159,7 +164,8 @@ function useMemberRules() {
     return {
       self, lastOwner, editable: manageRoles && within && !lastOwner && (m.role !== "owner" || ownership),
       removable: !lastOwner && (self || (manageMembers && within)),
-      options: ROLES.filter((r) => ROLE_RANK[r.value] <= myRank && (r.value !== "owner" || ownership)),
+      // "Owner" is listed only for someone who already is one, so their role can be shown and lowered.
+      options: [...(m.role === "owner" ? ROLES.filter((r) => r.value === "owner") : []), ...ASSIGNABLE_ROLES.filter((r) => ROLE_RANK[r.value] <= myRank)],
     };
   };
   const changeRole = (m: Member, role: string) =>
@@ -238,7 +244,6 @@ function MemberDetails({ member, workload, onClose }: { member: Member; workload
   const { rules, remove, busy } = useMemberRules();
   const r = rules(member);
   const base = `/w/${ws.workspace.id}`;
-  const open = ws.projects.filter((p) => canOpen(p, member));
   const load = workload?.[member.user_id];
   return (
     <Modal title="Member details" variant="drawer" onClose={onClose}>
@@ -261,23 +266,14 @@ function MemberDetails({ member, workload, onClose }: { member: Member; workload
             <Row label="Open bugs">{load.bugs}</Row>
           </dl></Card>
         )}
-        <Card title={`Project access (${open.length})`} flush>
-          {open.length === 0 ? <Empty compact title="No projects" /> : (
-            <ul className="divide-y divide-line">{open.map((p) => (
-              <li key={p.id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]">
-                <Link href={`${base}/projects/${p.id}`} className={rowLink}>{p.name}</Link>
-                <span className="text-[11px] text-faint">{["owner", "admin"].includes(member.role) ? "Through workspace role" : !p.member_ids.includes(member.user_id) ? "Workspace-wide project" : p.project_roles[member.user_id] ? optionOf(PROJECT_ROLES, p.project_roles[member.user_id]!).label : "Project member"}</span>
-              </li>
-            ))}</ul>
-          )}
-        </Card>
+        <MemberProjects member={member} />
         {r.removable && <Button variant="danger" disabled={busy} onClick={async () => { if (await remove(member)) onClose(); }}>{r.self ? <><LogOut size={14} />Leave workspace</> : <><UserMinus size={14} />Remove from workspace</>}</Button>}
       </div>
     </Modal>
   );
 }
 
-export function Members({ removed = [], workload, initialMember }: { removed?: RemovedMember[]; workload?: Workload; initialMember?: string }) {
+export function Members({ removed = [], workload, initialMember, only }: { removed?: RemovedMember[]; workload?: Workload; initialMember?: string; only?: string[] }) {
   const { ws } = useLookups();
   const { run, busy } = useRun();
   const { rules, remove, manageMembers, myRank } = useMemberRules();
@@ -286,9 +282,12 @@ export function Members({ removed = [], workload, initialMember }: { removed?: R
   const [status, setStatus] = useState<"active" | "removed">("active");
   const [open, setOpen] = useState(initialMember ?? "");
   const q = term.trim().toLowerCase();
-  const shown = ws.members.filter((m) => (!role || m.role === role) && `${m.name} ${m.email} ${m.job_title}`.toLowerCase().includes(q));
+  // A project manager sees the people on their projects; admins see everyone.
+  const people = only ? ws.members.filter((m) => only.includes(m.user_id)) : ws.members;
+  const shown = people.filter((m) => (!role || m.role === role) && `${m.name} ${m.email} ${m.job_title}`.toLowerCase().includes(q));
   const gone = removed.filter((m) => (!role || m.role === role) && `${m.name} ${m.email}`.toLowerCase().includes(q));
-  const access = (m: Member) => (["owner", "admin"].includes(m.role) ? "All projects" : ws.projects.filter((p) => p.member_ids.includes(m.user_id)).map((p) => p.key).join(", ") || "None assigned");
+  const access = (m: Member) => (hasWorkspaceWideAccess(m.role) ? "All projects" : ws.projects.filter((p) => p.member_ids.includes(m.user_id)).map((p) => p.key).join(", ") || "None assigned");
+  const unassigned = manageMembers ? ws.members.filter((m) => access(m) === "None assigned") : [];
   const detail = ws.members.find((m) => m.user_id === open);
   const menu = (m: Member) => {
     const r = rules(m);
@@ -305,7 +304,9 @@ export function Members({ removed = [], workload, initialMember }: { removed?: R
     { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-52", cell: name },
     { key: "role", header: "Role", sort: (m) => -ROLE_RANK[m.role], cell: (m) => <RoleControl member={m} /> },
     { key: "title", header: "Job title", from: "2xl", sort: (m) => m.job_title || "~", cell: (m) => <span className="whitespace-nowrap text-muted">{m.job_title || "—"}</span> },
-    { key: "projects", header: "Project access", from: "lg", cell: (m) => <span className="block max-w-44 truncate text-xs text-muted" title={access(m)}>{access(m)}</span> },
+    { key: "projects", header: "Project access", from: "lg", cell: (m) => (
+      <button type="button" className={clsx("block max-w-44 truncate text-left text-xs hover:underline", access(m) === "None assigned" ? "font-medium text-warning" : "text-muted")} title={`${access(m)}. Open to change.`} onClick={() => setOpen(m.user_id)}>{access(m)}</button>
+    ) },
     ...(workload ? [
       { key: "tasks", header: "Open tasks", from: "xl" as const, sort: (m: Member) => workload[m.user_id]?.tasks ?? 0, cell: (m: Member) => (m.role === "client" ? "—" : workload[m.user_id]?.tasks ?? 0) },
       { key: "bugs", header: "Open bugs", from: "xl" as const, sort: (m: Member) => workload[m.user_id]?.bugs ?? 0, cell: (m: Member) => (m.role === "client" ? "—" : workload[m.user_id]?.bugs ?? 0) },
@@ -324,10 +325,13 @@ export function Members({ removed = [], workload, initialMember }: { removed?: R
 
   return (
     <>
-      <Toolbar end={can(ws, "workspace.manage_members") && <Segmented label="Membership status" value={status} onChange={setStatus} options={[{ value: "active", label: "Active", count: ws.members.length }, { value: "removed", label: "Removed", count: removed.length }]} />}>
+      <Toolbar end={can(ws, "workspace.manage_members") && <Segmented label="Membership status" value={status} onChange={setStatus} options={[{ value: "active", label: "Active", count: people.length }, { value: "removed", label: "Removed", count: removed.length }]} />}>
         <SearchInput value={term} onChange={setTerm} placeholder="Search members" />
         <Select label="Role" value={role} onChange={setRole} options={ROLES} />
       </Toolbar>
+      {status === "active" && unassigned.length > 0 && (
+        <div className="mb-3"><Notice tone="warning">{unassigned.length === 1 ? "1 person is" : `${unassigned.length} people are`} not on any project: {unassigned.slice(0, 4).map((m, i) => <span key={m.user_id}>{i > 0 && ", "}<button type="button" className="font-medium underline" onClick={() => setOpen(m.user_id)}>{m.name}</button></span>)}{unassigned.length > 4 && ` and ${unassigned.length - 4} more`}.</Notice></div>
+      )}
       {status === "active" ? (
         <DataTable label="Members" rows={shown} columns={columns} rowKey={(m) => m.user_id} empty={<Empty icon={Users} title="No member matches" />}
           card={(m) => <div className="flex items-start justify-between gap-2"><div className="min-w-0 space-y-1.5">{name(m)}<RoleControl member={m} /><p className="text-[11px] text-faint">{access(m)}</p></div>{menu(m)}</div>} />
@@ -357,7 +361,7 @@ export function Invitations({ invitations: source }: { invitations: Invitation[]
   const now = new Date().toISOString();
   const stateOf = (i: Invitation): InviteState => (i.accepted_at ? "accepted" : i.revoked_at ? "revoked" : i.expires_at < now ? "expired" : "pending");
   const shown = invitations.filter((i) => (!state || stateOf(i) === state) && i.email.toLowerCase().includes(term.trim().toLowerCase()));
-  const projects = (i: Invitation) => i.project_ids.map((id) => ws.projects.find((p) => p.id === id)?.key).filter(Boolean).join(", ") || "None";
+  const projects = (i: Invitation) => i.project_ids.map((id) => ws.projects.find((p) => p.id === id)?.key).filter(Boolean).join(", ");
   const menu = (i: Invitation) => {
     const s = stateOf(i);
     if (!manage || s === "accepted" || ROLE_RANK[i.role] > ROLE_RANK[ws.role]) return null;
@@ -371,7 +375,7 @@ export function Invitations({ invitations: source }: { invitations: Invitation[]
   const columns: Column<Invitation>[] = [
     { key: "email", header: "Email", sort: (i) => i.email, className: "w-full min-w-48", cell: (i) => <span className="font-medium break-all">{i.email}</span> },
     { key: "role", header: "Role", from: "md", sort: (i) => i.role, cell: (i) => <Status options={ROLES} value={i.role} /> },
-    { key: "projects", header: "Projects", from: "lg", cell: (i) => <span className="text-xs text-muted">{projects(i)}</span> },
+    { key: "projects", header: "Projects", from: "lg", cell: (i) => (projects(i) ? <span className="text-xs text-muted">{projects(i)}</span> : <span className="text-xs font-medium text-warning" title="They will join without a project. Create a new link to add one.">None</span>) },
     { key: "status", header: "Status", sort: stateOf, cell: (i) => <Badge dot tone={STATE_TONE[stateOf(i)]}><span className="capitalize">{stateOf(i)}</span></Badge> },
     { key: "mail", header: "Email", from: "xl", cell: (i) => <MailStatus invitation={i} zone={ws.profile.timezone} /> },
     { key: "by", header: "Invited by", from: "2xl", cell: (i) => <span className="whitespace-nowrap text-muted">{nameOf(i.invited_by) ?? "—"}</span> },

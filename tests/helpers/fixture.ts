@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import type { PGlite } from "@electric-sql/pglite";
-import { as, createDb, createUser } from "./db";
+import { allowWorkspaces, as, createDb, createUser } from "./db";
 
 /** Two tenants with one person in every role, used by the platform security tests. */
 export async function createFixture() {
@@ -22,6 +22,8 @@ export async function createFixture() {
   const project = async (uid: string, ws: string, key: string, extra: object = {}) =>
     (await one(uid, "select create_project($1,$2) id", [ws, JSON.stringify({ name: `Project ${key}`, key, ...extra })])).id as string;
 
+  await allowWorkspaces(db, u.owner);
+  await allowWorkspaces(db, u.rival);
   const ws = (await one(u.owner, "select create_workspace('Acme Studio') id")).id as string;
   const rivalWs = (await one(u.rival, "select create_workspace('Rival Inc') id")).id as string;
   const web = await project(u.owner, ws, "WEB");

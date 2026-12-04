@@ -26,16 +26,34 @@ export const workspaceSchema = z.object({
   slug: z.string().trim().toLowerCase().regex(/^([a-z0-9][a-z0-9-]{1,46}[a-z0-9])?$/, "3–48 lowercase letters, digits or hyphens"),
 });
 export const inviteSchema = z.object({ email, role: z.string().min(1), project_ids: z.array(z.string()) });
+export const requestSchema = z.object({
+  project_id: z.string().min(1, "Choose a project"), type: z.string().min(1), priority: z.string().min(1), title: optional(160), description: text(1, 5000, "Description"),
+  sprint_name: optional(80), objective: optional(1000), start_date: date, end_date: date, items: optional(4000), justification: optional(4000),
+}).superRefine((v, ctx) => {
+  const missing = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (v.type !== "sprint") { if (v.title.length < 3) missing("title", "Title needs at least 3 characters"); return; }
+  if (v.sprint_name.length < 2) missing("sprint_name", "Name the sprint");
+  if (!v.objective) missing("objective", "Say what it should achieve");
+  if (!v.start_date) missing("start_date", "Choose a start date");
+  if (!v.end_date) missing("end_date", "Choose an end date");
+  else if (v.start_date && v.end_date < v.start_date) missing("end_date", "End date is before the start date");
+});
+export const requirementSchema = z.object({
+  title: text(3, 200, "Title"), kind: z.string(), priority: z.string(), description: optional(10000), user_story: optional(2000), acceptance_criteria: optional(10000), client_visible: z.boolean(),
+});
+export const testCaseSchema = z.object({
+  title: text(3, 200, "Title"), kind: z.string(), requirement_id: z.string(), preconditions: optional(4000), steps: optional(10000), expected_result: optional(4000),
+});
+export const documentSchema = z.object({ title: text(3, 200, "Title"), kind: z.string(), body: optional(60000), client_visible: z.boolean() });
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
 const projectFields = {
   name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_user: z.string(),
-  start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), visibility: z.string().min(1),
+  start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), member_ids: z.array(z.string()),
 };
 export const projectCreateSchema = z.object({
   ...projectFields,
   key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,5}$/, "2–6 letters or digits, starting with a letter"),
-  member_ids: z.array(z.string()),
 }).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 export const projectEditSchema = z.object(projectFields).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 
@@ -55,7 +73,7 @@ export const bugSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), kind: z.string(), title: text(2, 200, "Title"), description: optional(20000),
   related_task_id: z.string(), environment: z.string(), app_version: optional(60), steps: optional(10000),
   expected_result: optional(5000), actual_result: optional(5000), severity: z.string(), priority: z.string(),
-  assignee_id: z.string(), client_visible: z.boolean(),
+  assignee_id: z.string(), client_visible: z.boolean(), reporter_priority: z.string(),
 });
 
 export const meetingSchema = z.object({
@@ -64,6 +82,11 @@ export const meetingSchema = z.object({
   timezone: text(1, 64, "Time zone"), meeting_url: httpsUrl, agenda: optional(10000), participants: z.array(z.string()), status: z.string(),
 }).refine((v) => v.end_time > v.start_time, { path: ["end_time"], message: "End time must be after the start time" });
 
+export const meetingRequestSchema = z.object({
+  project_id: z.string().min(1, "Choose a project"), title: text(3, 160, "Title"), agenda: optional(5000), description: optional(5000),
+  date: date.min(1, "Date is required"), start_time: z.string().min(1, "Time is required"), timezone: text(1, 64, "Time zone"),
+  duration_minutes: z.string().min(1), priority: z.string(), suggested: z.array(z.string()),
+});
 export const noteSchema = z.object({ kind: z.string(), body: text(1, 20000, "Text"), shared_with_client: z.boolean() });
 export const milestoneSchema = z.object({ name: text(2, 120, "Name"), description: optional(5000), due_date: date, status: z.string(), client_visible: z.boolean() });
 export const actionSchema = z.object({ title: text(2, 300, "Title"), assignee_id: z.string(), due_date: date, shared_with_client: z.boolean() });

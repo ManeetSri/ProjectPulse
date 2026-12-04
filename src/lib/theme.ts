@@ -13,5 +13,6 @@ export function storedTheme(): Theme {
 
 /** Only same-site relative paths are allowed as post-login destinations. */
 export function safeNext(value: string | null | undefined) {
-  return value && value.startsWith("/") && !value.startsWith("//") && !value.includes("\\") ? value : "/";
+  // Control characters are refused: address parsing drops tabs and newlines, which would turn "/<tab>/host" into "//host".
+  return value && value.startsWith("/") && !value.startsWith("//") && !/[\\\u0000-\u001f\u007f]/.test(value) ? value : "/";
 }

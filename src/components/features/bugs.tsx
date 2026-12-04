@@ -2,7 +2,7 @@
 import { TimeAgo } from "../time-ago";
 import { DndContext, DragOverlay, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import clsx from "clsx";
-import { Bug as BugIcon, Check, Link2, MoreHorizontal, Pencil, SearchX, ShieldCheck, SquareArrowOutUpRight, Trash2 } from "lucide-react";
+import { Bug as BugIcon, Check, CircleHelp, Link2, MoreHorizontal, Pencil, SearchX, ShieldCheck, SquareArrowOutUpRight, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -12,6 +12,7 @@ import { dateKey, fmtDate, fmtDateTime } from "@/lib/format";
 import { canEdit, canp, canTransitionBug, canTriage, editableBugFields, isClient, isWritable } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import type { Activity, Attachment, Bug, Comment, StatusEvent } from "@/lib/types";
+import { AssistButton } from "../ai/assist";
 import { DataTable, type Column } from "../data-table";
 import { SavedViews } from "../saved-views";
 import { BugDialog, NewBugButton } from "../dialogs/bug-dialog";
@@ -19,7 +20,7 @@ import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Toolbar, type FilterDef } from "../toolbar";
-import { Avatar, Badge, Button, buttonClass, Card, Empty, iconButtonClass, Level, Person, Row, rowLink, Status, Tabs } from "../ui";
+import { Avatar, Badge, Button, buttonClass, Card, Empty, iconButtonClass, Level, Notice, Person, Row, rowLink, Status, Tabs } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
@@ -306,6 +307,7 @@ export function BugView({ bug: source, comments, attachments, history, activity,
   const bug = useLiveOne("bugs", source);
   const { run, busy } = useRun();
   const [to, setTo] = useState<string | null>(null);
+  const { prompt } = useFeedback();
   const f = flow(bug.project_id);
   const client = isClient(ws);
   const zone = ws.profile.timezone;
@@ -334,10 +336,21 @@ export function BugView({ bug: source, comments, attachments, history, activity,
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {actions.map((s) => <Button key={s} variant={main === s ? "primary" : s === "rejected" || s === "reopened" ? "danger" : "secondary"} onClick={() => setTo(s)}>{actionLabel(bug, s)}</Button>)}
+          {canTriage(ws, bug.project_id) && isWritable(ws) && bug.reporter_id && bug.reporter_id !== ws.userId && !BUG_DONE.includes(bug.status) && (
+            <Button disabled={busy} onClick={async () => {
+              const question = await prompt({ title: "Ask the reporter for more information", body: "Your question is posted in the discussion where the reporter can see it, and they are notified.", inputLabel: "Question", confirmLabel: "Send question" });
+              if (question?.trim()) await run((db) => must(db.rpc("request_bug_info", { p_bug: bug.id, p_question: question.trim() })), "Question sent");
+            }}><CircleHelp size={14} aria-hidden />Ask for information</Button>
+          )}
+          {!client && <AssistButton feature="bug_analysis" label="Analyse with AI" small={false} projectId={bug.project_id} ids={{ bugId: bug.id }} />}
+          {!client && <AssistButton feature="test_cases" label="Regression tests" small={false} projectId={bug.project_id} ids={{ bugId: bug.id }} />}
           {fields.size > 0 && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <BugDialog bug={bug} onClose={close} />} />}
           <BugMenu bug={bug} page triggerClass={`${buttonClass()} !px-2`} />
         </div>
       </div>
+      {bug.awaiting_reporter && !BUG_DONE.includes(bug.status) && (
+        <div className="mb-4"><Notice tone="warning">{bug.reporter_id === ws.userId ? "The team has a question for you. Reply in the discussion below." : "Waiting for the reporter to answer a question."}</Notice></div>
+      )}
       <Lifecycle bug={bug} labels={f.bugStatuses} />
       {to && <TransitionDialog bug={bug} to={to} onClose={() => setTo(null)} />}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] 2xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -372,6 +385,7 @@ export function BugView({ bug: source, comments, attachments, history, activity,
             <Row label="Status"><Status options={f.bugStatuses} value={bug.status} /></Row>
             <Row label="Severity">{canEdit(fields, "severity") ? select("severity", "Severity", f.severities) : <Level options={f.severities} value={bug.severity} />}</Row>
             <Row label="Priority">{canEdit(fields, "priority") ? select("priority", "Priority", BUG_PRIORITIES) : <Level options={BUG_PRIORITIES} value={bug.priority} />}</Row>
+            {bug.reporter_priority && <Row label="Reporter says"><Level options={BUG_PRIORITIES} value={bug.reporter_priority} /></Row>}
             <Row label="Assignee">{canEdit(fields, "assignee_id") ? (
               <select aria-label="Assignee" className="control" disabled={busy} value={bug.assignee_id ?? ""} onChange={(e) => patch({ assignee_id: e.target.value || null }, "Assignee updated")}>
                 {choices(teamOf(ws, bug.project_id), "Unassigned").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}

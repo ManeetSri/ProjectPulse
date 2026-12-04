@@ -11,10 +11,17 @@ import { supabase } from "@/lib/supabase/client";
 import type { Notification } from "@/lib/types";
 import { useFeedback } from "../feedback";
 import { Popover } from "../menu";
-import { CATEGORIES, categoryOf } from "../notification-meta";
+import { CATEGORIES, categoryOf, needsAttention, PRIORITY_TAG, priorityOf } from "../notification-meta";
 import { Segmented } from "../toolbar";
-import { Button, Empty, iconButtonClass, textLink } from "../ui";
+import { Badge, Button, Empty, iconButtonClass, textLink } from "../ui";
 import { useWorkspace } from "../workspace-context";
+
+/** Unread things that need a decision come first; everything else stays in time order. */
+function groupsOf(items: Notification[]): [string, Notification[]][] {
+  const first = items.filter((n) => !n.read_at && needsAttention(n));
+  const rest = items.filter((n) => !first.includes(n));
+  return ([["Needs attention", first], [first.length ? "Everything else" : "Latest", rest]] as [string, Notification[]][]).filter(([, list]) => list.length);
+}
 
 export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const ws = useWorkspace();
@@ -24,6 +31,8 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const known = useRef<number | null>(initialUnread);
+  const [urgent, setUrgent] = useState(false);
+  const [ring, setRing] = useState(0);
   const { toast } = useFeedback();
   const [fromServer, setFromServer] = useState(initialUnread);
   if (fromServer !== initialUnread) { setFromServer(initialUnread); setUnread(initialUnread); }
@@ -34,16 +43,30 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     // Someone removed while a page is open is moved off it at the next check.
     const access = await db.rpc("my_access", { p_workspace: ws.workspace.id });
     if (!access.error && access.data === null) { router.push("/workspaces?notice=no-access"); return; }
-    const { count: n } = await db.from("notifications").select("id", { count: "exact", head: true }).eq("workspace_id", ws.workspace.id).is("read_at", null);
+    const { data, count: n } = await db.from("notifications").select("id, title, link, priority", { count: "exact" })
+      .eq("workspace_id", ws.workspace.id).is("read_at", null).order("created_at", { ascending: false }).limit(20);
     if (n === null) return;
-    // A gentle tone only when something new has arrived since the last check.
-    if (known.current !== null && n > known.current) { play("notify"); toast(n - known.current === 1 ? "You have a new notification" : `You have ${n - known.current} new notifications`, "info"); }
+    const latest = (data ?? []) as Pick<Notification, "id" | "title" | "link" | "priority">[];
+    setUrgent(latest.some(needsAttention));
+    // Only what arrived since the last check is announced; routine updates just move the counter.
+    if (known.current !== null && n > known.current) {
+      const arrived = latest.slice(0, n - known.current).filter(needsAttention);
+      setRing((r) => r + 1);
+      if (arrived.length) {
+        play("notify");
+        const first = arrived[0];
+        toast(arrived.length === 1 ? first.title : `${arrived.length} notifications need your attention`, arrived.some((x) => x.priority === "critical") ? "warning" : "info",
+          { label: "Open", run: () => router.push(arrived.length === 1 && first.link ? first.link : `/w/${ws.workspace.id}/notifications`) });
+      }
+      router.refresh();
+    }
     known.current = n;
     setUnread(n);
   }, [ws.workspace.id, router, toast]);
   useEffect(() => {
+    const first = setTimeout(() => void count(), 0);
     const timer = setInterval(() => { if (!document.hidden) void count(); }, 60_000);
-    return () => clearInterval(timer);
+    return () => { clearTimeout(first); clearInterval(timer); };
   }, [count]);
 
   const load = useCallback(async (which: "all" | "unread") => {
@@ -70,8 +93,11 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
   };
 
   return (
-    <Popover label={`Notifications, ${unread} unread`} width={380} onOpen={() => { setItems(null); void load(filter); }} triggerClass={clsx(iconButtonClass, "relative !size-8")}
-      trigger={<><Bell size={16} aria-hidden />{unread > 0 && <span aria-hidden className="absolute top-0.5 right-0 min-w-3.5 rounded-full bg-accent px-1 text-center text-[9px] leading-3.5 font-semibold text-accent-fg">{unread > 99 ? "99+" : unread}</span>}</>}>
+    <Popover label={`Notifications, ${unread} unread${urgent ? ", some need attention" : ""}`} width={380} onOpen={() => { setItems(null); void load(filter); }} triggerClass={clsx(iconButtonClass, "relative !size-8", unread > 0 && "!text-ink")}
+      trigger={<>
+        <Bell key={ring} size={17} aria-hidden className={clsx(ring > 0 && "bell-ring", urgent && unread > 0 && "text-danger")} />
+        {unread > 0 && <span aria-hidden className={clsx("absolute -top-0.5 -right-1 min-w-4 rounded-full border border-bg px-1 text-center text-[10px] leading-3.5 font-bold", urgent ? "bg-danger text-white" : "bg-accent text-accent-fg")}>{unread > 99 ? "99+" : unread}</span>}
+      </>}>
       {(close) => (
         <>
           <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
@@ -82,21 +108,28 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
             {items === null && <div className="space-y-3 p-3" role="status"><span className="sr-only">Loading notifications…</span>{[0, 1, 2].map((i) => <div key={i} className="skeleton h-10" />)}</div>}
             {items && failed && <Empty compact title="Notifications could not be loaded" action={<Button small onClick={() => void load(filter)}>Try again</Button>} />}
             {items && !failed && items.length === 0 && <Empty compact icon={BellOff} title={filter === "unread" ? "No unread notifications" : "No notifications yet"} />}
-            {items?.map((n) => {
-              const Icon = CATEGORIES[categoryOf(n.type)].icon;
-              return (
-                <Link key={n.id} href={n.link || `/w/${ws.workspace.id}/notifications`} onClick={() => { close(); if (!n.read_at) void markRead(n.id); }}
-                  className="flex gap-2.5 border-b border-line px-3 py-2.5 last:border-0 hover:bg-hover focus-visible:bg-hover">
-                  <Icon size={15} className="mt-0.5 shrink-0 text-faint" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className={clsx("block text-[13px]", !n.read_at && "font-semibold")}>{n.title}</span>
-                    {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
-                    <span className="block text-[11px] text-faint"><TimeAgo value={n.created_at} /></span>
-                  </span>
-                  {!n.read_at && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" role="img" />}
-                </Link>
-              );
-            })}
+            {items && !failed && groupsOf(items).map(([label, list]) => (
+              <section key={label} aria-label={label}>
+                <h3 className="sticky top-0 border-b border-line bg-surface-2 px-3 py-1 text-[11px] font-semibold text-muted">{label}</h3>
+                {list.map((n) => {
+                  const category = CATEGORIES[categoryOf(n.type)];
+                  const tag = PRIORITY_TAG[priorityOf(n)];
+                  return (
+                    <Link key={n.id} href={n.link || `/w/${ws.workspace.id}/notifications`} onClick={() => { close(); if (!n.read_at) void markRead(n.id); }}
+                      className={clsx("flex gap-2.5 border-b border-line px-3 py-2.5 hover:bg-hover focus-visible:bg-hover", !n.read_at && "bg-accent-soft/40",
+                        !n.read_at && priorityOf(n) === "critical" && "border-l-2 border-l-danger")}>
+                      <category.icon size={15} className="mt-0.5 shrink-0 text-faint" aria-label={category.label} />
+                      <span className="min-w-0 flex-1">
+                        <span className={clsx("block text-[13px] break-words", !n.read_at && "font-semibold")}>{n.title}</span>
+                        {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
+                        <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint"><TimeAgo value={n.created_at} />{tag && !n.read_at && <Badge tone={tag.tone}>{tag.label}</Badge>}</span>
+                      </span>
+                      {!n.read_at && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" role="img" />}
+                    </Link>
+                  );
+                })}
+              </section>
+            ))}
           </div>
           <div className="border-t border-line px-3 py-2 text-center"><Link href={`/w/${ws.workspace.id}/notifications`} onClick={close} className={textLink}>View all notifications</Link></div>
         </>

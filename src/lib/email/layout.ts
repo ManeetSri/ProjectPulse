@@ -10,8 +10,6 @@ export type Detail = { label: string; value?: string | null; tone?: Tone };
 
 export type EmailContent = {
   subject: string;
-  /** The grey line an inbox shows after the subject. */
-  preheader: string;
   eyebrow: string;
   tone?: Tone;
   title: string;
@@ -27,10 +25,10 @@ export type EmailContent = {
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
-export const LIGHT = { page: "#f7f8fa", surface: "#ffffff", inset: "#f8f9fa", line: "#e5e7eb", text: "#202428", muted: "#5f6874", faint: "#636b76", accent: "#16865b", accentFg: "#ffffff", link: "#11734d" };
-export const DARK = { page: "#101214", surface: "#1c1f23", inset: "#202429", line: "#30343a", text: "#edeff2", muted: "#9ca3ad", faint: "#949ca6", accent: "#3ecf8e", accentFg: "#06170f", link: "#5cdaa2" };
+export const LIGHT = { page: "#f7f8fa", surface: "#ffffff", inset: "#f8f9fa", line: "#e5e7eb", text: "#202428", muted: "#5f6874", faint: "#636b76", accent: "#1a4d3a", accentFg: "#ffffff", link: "#1a4d3a" };
+export const DARK = { page: "#101214", surface: "#1c1f23", inset: "#202429", line: "#30343a", text: "#edeff2", muted: "#9ca3ad", faint: "#949ca6", accent: "#6b8e7b", accentFg: "#08130e", link: "#9bbcaa" };
 const TONES: Record<Tone, { light: [string, string]; dark: [string, string] }> = {
-  accent: { light: ["#e8f5ef", "#11734d"], dark: ["#17332a", "#5cdaa2"] },
+  accent: { light: ["#e9f1ed", "#1a4d3a"], dark: ["#1d2c25", "#9bbcaa"] },
   info: { light: ["#e9f2fc", "#1c62b3"], dark: ["#192c42", "#7ab7f3"] },
   warning: { light: ["#fdf3e2", "#8a5100"], dark: ["#342b18", "#e9b457"] },
   danger: { light: ["#fcedee", "#bd2f37"], dark: ["#38222a", "#f4838a"] },
@@ -70,8 +68,7 @@ const MOBILE_RULES = `
 .pp-button a{display:block!important}
 .pp-key,.pp-value{display:block!important;width:auto!important}
 .pp-key{padding-bottom:0!important;border-bottom:0!important}
-.pp-value{padding-top:2px!important}
-.pp-head-label{display:none!important}`;
+.pp-value{padding-top:2px!important}`;
 
 const badge = (label: string, tone: Tone) =>
   `<span class="pp-tone-${tone}" style="display:inline-block;padding:3px 9px;border-radius:999px;background:${TONES[tone].light[0]};color:${TONES[tone].light[1]};font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:1.5">${e(label)}</span>`;
@@ -128,7 +125,6 @@ table{border-collapse:separate;border-spacing:0}
 </style>
 </head>
 <body class="pp-page" style="margin:0;padding:0;background:${LIGHT.page};font-family:${FONT}">
-<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;opacity:0">${e(content.preheader)}${"&#847;&zwnj;&nbsp;".repeat(40)}</div>
 <table role="presentation" class="pp-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${LIGHT.page}" style="background:${LIGHT.page};font-family:${FONT}">
 <tr><td class="pp-outer" align="center" style="padding:36px 16px">
 <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
@@ -137,7 +133,6 @@ table{border-collapse:separate;border-spacing:0}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="30" valign="middle">${LETTER_MARK}</td>
 <td class="pp-text" valign="middle" style="padding-left:10px;font-size:15px;font-weight:600;letter-spacing:-.01em;color:${LIGHT.text}">ProjectPulse</td>
-<td class="pp-faint pp-head-label" valign="middle" align="right" style="font-size:12px;color:${LIGHT.faint}">Project and issue tracking</td>
 </tr></table>
 </td></tr>
 <tr><td class="pp-surface" bgcolor="${LIGHT.surface}" style="background:${LIGHT.surface};border:1px solid ${LIGHT.line};border-radius:10px;overflow:hidden">
@@ -171,7 +166,7 @@ ${url ? `<tr><td class="pp-pad" style="padding:18px 32px 0"><table role="present
 <tr><td style="padding:18px 4px 0" align="center">
 <p class="pp-faint" style="margin:0;font-size:12px;line-height:19px;color:${LIGHT.faint};word-break:break-word;overflow-wrap:anywhere">${e(content.reason)}</p>
 ${links.length ? `<p style="margin:8px 0 0;font-size:12px;line-height:19px">${links.map((l) => `<a class="pp-link" href="${escapeHtml(l.url)}" target="_blank" style="color:${LIGHT.link};text-decoration:none;font-weight:500">${e(l.label)}</a>`).join(`<span class="pp-faint" style="color:${LIGHT.faint}">&nbsp;&nbsp;&middot;&nbsp;&nbsp;</span>`)}</p>` : ""}
-<p class="pp-faint" style="margin:8px 0 0;font-size:11px;line-height:17px;color:${LIGHT.faint}">ProjectPulse &middot; Projects, sprints, bugs and meetings in one place</p>
+<p class="pp-faint" style="margin:8px 0 0;font-size:11px;line-height:17px;color:${LIGHT.faint}">ProjectPulse</p>
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

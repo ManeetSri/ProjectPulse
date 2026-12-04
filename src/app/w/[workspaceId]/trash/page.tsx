@@ -1,8 +1,8 @@
-import { redirect } from "next/navigation";
+import { AccessDenied } from "@/components/access-denied";
 import { TrashView } from "@/components/features/trash";
 import { PageHeader } from "@/components/ui";
 import { getWorkspace, unwrap } from "@/lib/data";
-import { isTeam } from "@/lib/permissions";
+import { canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { TrashRow } from "@/lib/types";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "Trash" };
 export default async function Trash({ params }: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await params;
   const ctx = await getWorkspace(workspaceId);
-  if (!isTeam(ctx)) redirect(`/w/${workspaceId}/overview`);
+  if (!canVisit(ctx, "trash")) return <AccessDenied workspaceId={workspaceId} what="the trash" />;
   const db = await createClient();
   const [rows, retention] = await Promise.all([
     db.rpc("list_trash", { p_workspace: workspaceId }),

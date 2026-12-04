@@ -4,7 +4,7 @@ import { isConfigured, SUPABASE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 import { serverRealtime } from "@/lib/supabase/node-realtime";
 
 // The sign-in email hook and the scheduled route carry their own secrets instead of a session.
-const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup", "/privacy", "/terms", "/api/auth", "/api/cron"];
+const PUBLIC = ["/login", "/signup", "/forgot-password", "/auth", "/invite", "/setup", "/privacy", "/terms", "/api/auth", "/api/cron", "/verify-email", "/api/email/verify/confirm"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to the login page. */
 export async function proxy(request: NextRequest) {
@@ -36,5 +36,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|firebase-messaging-sw.js|.*\\.(?:png|jpg|svg|webp)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|firebase-messaging-sw.js|brand/animations/|.*\\.(?:png|jpg|svg|webp)$).*)"],
 };

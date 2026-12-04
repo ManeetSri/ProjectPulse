@@ -1,5 +1,6 @@
-import { BrandMark } from "@/components/brand";
+import { BrandLogo, BrandMark } from "@/components/brand";
 import Link from "next/link";
+import { aiConfig } from "@/lib/ai/server";
 import { NewWorkspaceButton, SignOutButton, TrashedWorkspaces, WorkspaceDirectory, type WorkspaceRow } from "@/components/workspaces";
 import { buttonClass, Notice, PageHeader } from "@/components/ui";
 import { getMemberships, requireProfile, unwrap } from "@/lib/data";
@@ -13,6 +14,8 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
   const profile = await requireProfile();
   const memberships = await getMemberships();
   const db = await createClient();
+  // Refused by the database for everyone else; this only decides whether to offer it.
+  const mayCreate = (await db.rpc("can_create_workspace")).data === true;
   const trashed = unwrap<{ id: string; name: string; deleted_at: string; purge_after: string }[]>(await db.rpc("list_trashed_workspaces"));
   const owners = memberships.length ? (await db.from("profiles").select("id, full_name").in("id", memberships.map((m) => m.workspace.owner_id))).data ?? [] : [];
   // Counts are read under the viewer's own permissions and only shown to the internal team.
@@ -33,15 +36,15 @@ export default async function Workspaces({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="flex h-12 items-center gap-2 border-b border-line px-3 sm:px-5">
-        <BrandMark />
-        <span className="font-semibold">ProjectPulse</span>
+        <BrandMark size={26} label="ProjectPulse" className="sm:hidden" />
+        <BrandLogo height={26} className="hidden sm:block" />
         <span className="ml-auto hidden truncate text-xs text-muted sm:block">{profile.email}</span>
         <span className="ml-auto flex gap-2 sm:ml-0">{back && <Link className={buttonClass("ghost")} href={`/w/${back.id}/overview`}>Back to {back.name.length > 18 ? "workspace" : back.name}</Link>}<SignOutButton /></span>
       </header>
       <main className="mx-auto max-w-6xl p-4 sm:p-7">
-        <PageHeader title="Workspaces" description="Everything you belong to. Each workspace has its own roles, projects and data." actions={<NewWorkspaceButton />} />
+        <PageHeader title="Workspaces" description="Everything you belong to. Each workspace has its own roles, projects and data." actions={mayCreate && <NewWorkspaceButton ai={aiConfig().ready} />} />
         {notice === "no-access" && <div className="mb-4"><Notice tone="warning">You no longer have access to that workspace.</Notice></div>}
-        <WorkspaceDirectory rows={rows} />
+        <WorkspaceDirectory rows={rows} mayCreate={mayCreate} />
         {trashed.length > 0 && <div className="mt-6"><TrashedWorkspaces rows={trashed} /></div>}
       </main>
     </>

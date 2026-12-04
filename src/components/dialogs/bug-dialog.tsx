@@ -7,8 +7,11 @@ import { canEdit, canReportBug, canTriage, editableBugFields, isClient } from "@
 import { bugSchema, nullable } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
 import type { Bug } from "@/lib/types";
+import type { Proposal } from "@/lib/ai/features";
+import { bugRow } from "@/lib/ai/rows";
+import { AssistButton } from "../ai/assist";
 import { Modal } from "../feedback";
-import { Form, type Field } from "../form";
+import { Form, useFormSeed, type Field } from "../form";
 import { must, mustAffect, useRun } from "../use-run";
 import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
 
@@ -28,6 +31,17 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
   }, [ws.workspace.id, client]);
 
   const editable = bug ? editableBugFields(ws, bug) : new Set<string>(["*"]);
+  const form = useFormSeed({
+    project_id: projectId, kind: bug?.kind ?? "bug", title: bug?.title ?? "", description: bug?.description ?? "",
+    related_task_id: bug?.related_task_id ?? taskId ?? "", environment: bug?.environment ?? "web", app_version: bug?.app_version ?? "",
+    steps: bug?.steps ?? "", expected_result: bug?.expected_result ?? "", actual_result: bug?.actual_result ?? "",
+    severity: bug?.severity ?? "major", priority: bug?.priority ?? "medium", assignee_id: bug?.assignee_id ?? "", client_visible: bug?.client_visible ?? false, reporter_priority: "",
+  });
+  const fill = (o: Proposal) => {
+    const { title, description, steps, expected_result, actual_result, severity, priority } = bugRow(o, projectId, "web");
+    // Only fields this person may change are filled; priority belongs to triage once a bug exists.
+    form.patch({ title, description, steps, expected_result, actual_result, severity, ...(client ? (bug ? {} : { reporter_priority: priority }) : !bug || triage ? { priority } : {}) });
+  };
   const lock = (n: string) => !canEdit(editable, n);
   const triage = canTriage(ws, projectId);
 
@@ -43,6 +57,7 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
     { name: "environment", label: "Environment", section: "Environment and triage", type: "select", half: true, options: ENVIRONMENTS, disabled: lock("environment") },
     { name: "app_version", label: "App / build version", half: true, disabled: lock("app_version") },
     { name: "priority", label: "Priority", type: "select", half: true, options: BUG_PRIORITIES, hidden: client, disabled: lock("priority") },
+    { name: "reporter_priority", label: "How urgent is it for you? (optional)", type: "select", half: true, options: [{ value: "", label: "Not stated" }, ...BUG_PRIORITIES], hidden: !client || !!bug },
     { name: "assignee_id", label: "Assigned developer", type: "select", half: true, hidden: !triage, options: (v) => choices(teamOf(ws, v.project_id), "Unassigned") },
     {
       name: "related_task_id", label: "Related task", type: "select", hidden: client, disabled: lock("related_task_id"),
@@ -51,18 +66,14 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
     { name: "client_visible", label: "Visible to clients on this project (internal comments stay hidden)", type: "checkbox", hidden: !triage },
   ];
 
-  const initial = {
-    project_id: projectId, kind: bug?.kind ?? "bug", title: bug?.title ?? "", description: bug?.description ?? "",
-    related_task_id: bug?.related_task_id ?? taskId ?? "", environment: bug?.environment ?? "web", app_version: bug?.app_version ?? "",
-    steps: bug?.steps ?? "", expected_result: bug?.expected_result ?? "", actual_result: bug?.actual_result ?? "",
-    severity: bug?.severity ?? "major", priority: bug?.priority ?? "medium", assignee_id: bug?.assignee_id ?? "", client_visible: bug?.client_visible ?? false,
-  };
-
   return (
     <Modal title={bug ? `Edit ${bug.key}` : "Report a bug"} onClose={onClose} wide>
       {tasks === null ? <div className="space-y-3" role="status"><span className="sr-only">Loading…</span><div className="skeleton h-8" /><div className="skeleton h-24" /></div> : (
-        <Form fields={fields} schema={bugSchema} defaults={initial} submitLabel={bug ? "Save changes" : "Submit report"} onCancel={onClose}
-          onValues={(v) => setProjectId(v.project_id)}
+        <>
+        {(!bug || canEdit(editable, "description")) && <div className="mb-3 empty:hidden"><AssistButton feature="bug_draft" label={bug ? "Improve with AI" : "Structure with AI"} projectId={projectId}
+          initial={{ idea: [form.values.title, form.values.description, form.values.steps && `Steps: ${form.values.steps}`, form.values.expected_result && `Expected: ${form.values.expected_result}`, form.values.actual_result && `Actual: ${form.values.actual_result}`].filter(Boolean).join("\n\n") }} use={{ label: "Fill the form", run: fill }} /></div>}
+        <Form key={form.key} fields={fields} schema={bugSchema} defaults={form.defaults} submitLabel={bug ? "Save changes" : "Submit report"} onCancel={onClose}
+          onValues={(v) => { setProjectId(v.project_id); form.onValues(v); }}
           onSubmit={async (v) => {
             const row = {
               kind: v.kind, title: v.title, description: v.description, related_task_id: nullable(v.related_task_id), environment: v.environment,
@@ -72,7 +83,8 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
             const changes = bug ? Object.fromEntries(Object.entries(row).filter(([k, val]) => val !== (bug as unknown as Record<string, unknown>)[k])) : {};
             const ok = await run(async (db, apply) => {
               if (!bug) {
-                const created = await must<Bug>(db.from("bugs").insert({ ...row, project_id: v.project_id }).select("*").single());
+                const stated = client && v.reporter_priority ? { reporter_priority: v.reporter_priority } : {};
+                const created = await must<Bug>(db.from("bugs").insert({ ...row, ...stated, project_id: v.project_id }).select("*").single());
                 apply({ table: "bugs", id: created.id, insert: created });
                 router.push(`/w/${ws.workspace.id}/bugs/${created.id}`);
                 return;
@@ -81,6 +93,7 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
             }, bug ? "Bug updated" : "Report submitted", { optimistic: bug ? { table: "bugs", id: bug.id, patch: changes } : undefined, sound: "success" });
             if (ok) onClose();
           }} />
+        </>
       )}
     </Modal>
   );

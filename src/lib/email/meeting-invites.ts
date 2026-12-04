@@ -4,6 +4,8 @@ import { appBaseUrl } from "../app-url";
 import { EMAIL_DEFAULTS } from "../constants";
 import { safeZone } from "../format";
 import { meetingLength, meetingWhen } from "./compose";
+import { blockReason, PAUSE_MS } from "./eligibility";
+import { refuseAddress } from "./queue";
 import { calendarInvite, meetingUid, type Calendar } from "./ics";
 import type { RenderedEmail } from "./layout";
 import type { SendResult } from "./smtp";
@@ -19,7 +21,8 @@ export type InviteRecords = {
   member: boolean;
   participant: boolean;
   wanted: boolean;
-  suppressed: boolean;
+  /** Why the account must not be emailed (app.email_block), or null. */
+  blocked?: string | null;
   /** Names of everyone on the participant list. Their addresses are not shared. */
   attendees: string[];
   meeting: { title: string; description: string; agenda: string; meeting_url: string; starts_at: string; ends_at: string; status: string; deleted_at: string | null; project: string | null; organiser: { name: string; email: string } | null } | null;
@@ -31,7 +34,7 @@ export function composeInvite(row: InviteRow, r: InviteRecords, now = new Date()
   const meeting = r.meeting;
   if (!meeting || !r.workspace || r.workspace.deleted_at) return { skip: "The meeting or workspace is no longer available" };
   if (!r.recipient?.email) return { skip: "The recipient no longer has an account" };
-  if (r.suppressed) return { skip: "This address bounced or reported earlier mail as spam" };
+  if (r.blocked) return { skip: blockReason(r.blocked) };
   if (!r.baseUrl) return { skip: "The application address (APP_BASE_URL) is not configured" };
   if (!r.member) return { skip: "The recipient is no longer a member of the workspace" };
   const gone = meeting.deleted_at !== null || meeting.status === "cancelled";
@@ -71,7 +74,7 @@ const one = async <T>(query: PromiseLike<One>) => {
 async function records(db: SupabaseClient, row: InviteRow, sender: string): Promise<InviteRecords> {
   const [recipient, workspace, membership, participants, preference, meeting] = await Promise.all([
     one<InviteRecords["recipient"]>(db.from("profiles").select("email, full_name, timezone").eq("id", row.user_id).maybeSingle()),
-    one<InviteRecords["workspace"]>(db.from("workspaces").select("name, deleted_at").eq("id", row.workspace_id).maybeSingle()),
+    one<NonNullable<InviteRecords["workspace"]> & { settings?: { muted_notifications?: string[] } }>(db.from("workspaces").select("name, deleted_at, settings").eq("id", row.workspace_id).maybeSingle()),
     one(db.from("workspace_members").select("user_id").eq("workspace_id", row.workspace_id).eq("user_id", row.user_id).is("deactivated_at", null).maybeSingle()),
     one<{ user_id: string }[]>(db.from("meeting_participants").select("user_id").eq("meeting_id", row.meeting_id)),
     one<{ email: boolean | null }>(db.from("notification_preferences").select("email").eq("user_id", row.user_id).eq("type", "meeting_invite").maybeSingle()),
@@ -79,16 +82,17 @@ async function records(db: SupabaseClient, row: InviteRow, sender: string): Prom
       .select("title, description, agenda, meeting_url, starts_at, ends_at, status, deleted_at, project_id, organizer_id").eq("id", row.meeting_id).eq("workspace_id", row.workspace_id).maybeSingle()),
   ]);
   const ids = (participants ?? []).map((p) => p.user_id);
-  const [project, organiser, suppressed, people] = await Promise.all([
+  const [project, organiser, blocked, people] = await Promise.all([
     meeting?.project_id ? one<{ name: string }>(db.from("projects").select("name").eq("id", meeting.project_id).eq("workspace_id", row.workspace_id).maybeSingle()) : null,
     meeting?.organizer_id ? one<{ full_name: string; email: string }>(db.from("profiles").select("full_name, email").eq("id", meeting.organizer_id).maybeSingle()) : null,
-    recipient ? one(db.from("email_suppressions").select("email").eq("email", recipient.email.toLowerCase()).maybeSingle()) : null,
+    one<string>(db.rpc("email_block", { p_user: row.user_id })),
     ids.length ? one<{ full_name: string }[]>(db.from("profiles").select("full_name").in("id", ids)) : null,
   ]);
   return {
     baseUrl: appBaseUrl(process.env), sender, recipient, workspace, member: Boolean(membership), participant: ids.includes(row.user_id),
     attendees: (people ?? []).map((p) => p.full_name).filter(Boolean).sort((a, b) => a.localeCompare(b)),
-    wanted: preference?.email ?? EMAIL_DEFAULTS.meeting_invite ?? true, suppressed: Boolean(suppressed),
+    // A workspace that switched meeting notices off sends no meeting mail either.
+    wanted: !workspace?.settings?.muted_notifications?.includes("meeting_invite") && (preference?.email ?? EMAIL_DEFAULTS.meeting_invite ?? true), blocked,
     meeting: meeting && { ...(meeting as unknown as NonNullable<InviteRecords["meeting"]>), project: project?.name ?? null, organiser: organiser ? { name: organiser.full_name || organiser.email, email: organiser.email } : null },
   };
 }
@@ -102,6 +106,7 @@ export async function runMeetingInvites(db: SupabaseClient, deliver: DeliverInvi
   const claimed = await db.rpc("claim_meeting_invites", { p_meeting: meetingId ?? null, p_limit: 50 });
   if (claimed.error) throw new Error(claimed.error.message);
   const summary: InviteSummary = { sent: 0, skipped: 0, retried: 0, failed: 0 };
+  let paused: { reason: string; until: number } | null = null;
   for (const row of (claimed.data ?? []) as InviteRow[]) {
     const mine = () => db.from("meeting_invitations");
     const finish = async (change: Record<string, unknown>) => {
@@ -116,7 +121,13 @@ export async function runMeetingInvites(db: SupabaseClient, deliver: DeliverInvi
       summary[last ? "failed" : "retried"]++;
       await finish({ status: last ? "failed" : "queued", error: reason.slice(0, 300), next_attempt_at: new Date(Date.now() + 2 ** row.attempts * 60_000).toISOString() });
     };
+    /** Put back untouched: this attempt does not count against the invitation. */
+    const hold = async (reason: string, until: number) => {
+      summary.retried++;
+      await finish({ status: "queued", attempts: Math.max(0, row.attempts - 1), error: reason, next_attempt_at: new Date(until).toISOString() });
+    };
     try {
+      if (paused) { await hold(paused.reason, paused.until); continue; }
       const composed = composeInvite(row, await records(db, row, sender));
       if ("skip" in composed) {
         summary.skipped++;
@@ -128,11 +139,15 @@ export async function runMeetingInvites(db: SupabaseClient, deliver: DeliverInvi
         summary.sent++;
         await reached();
         await finish({ status: "sent", provider_id: result.id, error: null, sent_at: new Date().toISOString() });
+      } else if (PAUSE_MS[result.code]) {
+        paused = { reason: result.error.slice(0, 300), until: Date.now() + PAUSE_MS[result.code] };
+        await hold(paused.reason, paused.until);
       } else if (result.retryable) await retry(result.error);
       else {
         summary.failed++;
         if (result.unconfirmed) await reached();
         await finish({ status: "failed", error: result.error.slice(0, 300) });
+        if (result.code === "recipient") await refuseAddress(db, composed.to);
       }
     } catch (e) {
       await retry((e as Error).message);

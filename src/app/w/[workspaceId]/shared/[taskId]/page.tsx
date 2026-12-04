@@ -1,0 +1,30 @@
+import { notFound } from "next/navigation";
+import { SharedTaskView } from "@/components/features/shared-work";
+import { Crumbs } from "@/components/shell/crumbs";
+import { PageHeader } from "@/components/ui";
+import { getWorkspace } from "@/lib/data";
+import { isUuid } from "@/lib/ids";
+import { createClient } from "@/lib/supabase/server";
+import type { Attachment, SharedTask } from "@/lib/types";
+
+export const metadata = { title: "Shared work" };
+
+export default async function SharedWork({ params }: { params: Promise<{ workspaceId: string; taskId: string }> }) {
+  const { workspaceId, taskId } = await params;
+  const ctx = await getWorkspace(workspaceId);
+  if (!isUuid(taskId)) notFound();
+  const db = await createClient();
+  // The database builds this view and returns nothing for work that was not shared with the viewer.
+  const { data } = await db.rpc("shared_task", { p_task: taskId });
+  const task = data as SharedTask | null;
+  if (!task || task.workspace_id !== workspaceId) notFound();
+  const files = await db.from("attachments").select("*").eq("entity_type", "task").eq("entity_id", taskId).eq("status", "ready").order("created_at");
+  const project = ctx.projects.find((p) => p.id === task.project_id);
+  return (
+    <>
+      <Crumbs items={[{ label: "Projects", href: "/projects" }, { label: project?.name ?? "Project", href: `/projects/${task.project_id}?tab=work` }, { label: task.key }]} />
+      <PageHeader title={task.title} description={<span className="font-mono text-xs">{task.key}</span>} />
+      <SharedTaskView task={task} files={(files.data ?? []) as Attachment[]} />
+    </>
+  );
+}
