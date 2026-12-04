@@ -55,7 +55,7 @@ export function AISettings({ status, server, requests }: { status: AIStatus; ser
       <Card title="AI assistant" description="Drafts and suggestions inside your projects. Nothing is saved until a person applies it."
         actions={<Badge dot tone={!server.ready ? "warning" : status.enabled ? "success" : "neutral"}>{!server.ready ? "Configuration required" : status.enabled ? "On" : "Off"}</Badge>}>
         <div className="space-y-4">
-          {!server.ready && <Notice tone="warning">{server.problem} AI cannot run until the person who deploys ProjectPulse sets it up (docs/ai-setup.md). Everything else works as usual.</Notice>}
+          {!server.ready && <Notice tone="warning">{server.problem} AI cannot run until the person who deploys ProjectPulse sets it up (see SETUP.md). Everything else works as usual.</Notice>}
           <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
             <div><dt className="text-xs text-muted">Provider</dt><dd>{server.provider}</dd></div>
             <div><dt className="text-xs text-muted">Model</dt><dd className="font-mono text-xs">{server.model}</dd></div>

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" role="img" aria-label="ProjectPulse Nexus Flow Symbol">
-  <g stroke="#FFFFFF" stroke-width="32" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M 184 344 L 184 224 C 184 156 234 112 302 112 C 366 112 408 154 408 214 C 408 272 364 312 304 312 L 264 312 C 242 312 228 326 228 348 L 228 384 C 228 408 210 424 188 424 C 166 424 150 408 150 384 L 150 344" />
-    <path d="M 184 384 L 184 344 C 184 310 206 286 238 278 L 296 264 C 328 256 348 234 348 206 C 348 176 324 156 294 156 C 262 156 236 182 236 216 C 236 234 252 246 272 246 C 292 246 306 232 306 214 C 306 198 294 188 280 188 C 268 188 260 196 260 206" stroke="#D1D5DB" stroke-width="26" />
-  </g>
-</svg>

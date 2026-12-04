@@ -15,6 +15,7 @@ export type Behaviour = {
 
 export async function startSmtp(behaviour: Behaviour = {}) {
   const messages: Received[] = [];
+  const greetings: string[] = [];
   let connections = 0;
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
@@ -42,7 +43,7 @@ export async function startSmtp(behaviour: Behaviour = {}) {
         const line = buffer.slice(0, at);
         buffer = buffer.slice(at + 2);
         const command = line.slice(0, 4).toUpperCase();
-        if (command === "EHLO") say("250-test\r\n250 AUTH PLAIN LOGIN");
+        if (command === "EHLO") { greetings.push(line.slice(5)); say("250-test\r\n250 AUTH PLAIN LOGIN"); }
         else if (command === "AUTH") {
           const given = Buffer.from(line.split(" ")[2] ?? "", "base64").toString().split("\0")[2];
           say(given === (behaviour.password ?? "abcdabcdabcdabcd") ? "235 2.7.0 ok" : "535 5.7.8 Username and Password not accepted for secret.account@gmail.com");
@@ -60,7 +61,7 @@ export async function startSmtp(behaviour: Behaviour = {}) {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
   return {
-    port, messages,
+    port, messages, greetings,
     connections: () => connections,
     env: { SMTP_HOST: "127.0.0.1", SMTP_PORT: String(port), SMTP_SECURE: "false", SMTP_USER: "sender@gmail.com", SMTP_PASS: "abcdabcdabcdabcd", SMTP_FROM: "ProjectPulse <sender@gmail.com>" },
     close: () => new Promise<void>((resolve) => { for (const s of sockets) s.destroy(); server.close(() => resolve()); }),

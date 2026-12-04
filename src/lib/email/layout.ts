@@ -10,8 +10,6 @@ export type Detail = { label: string; value?: string | null; tone?: Tone };
 
 export type EmailContent = {
   subject: string;
-  /** The grey line an inbox shows after the subject. */
-  preheader: string;
   eyebrow: string;
   tone?: Tone;
   title: string;
@@ -70,8 +68,7 @@ const MOBILE_RULES = `
 .pp-button a{display:block!important}
 .pp-key,.pp-value{display:block!important;width:auto!important}
 .pp-key{padding-bottom:0!important;border-bottom:0!important}
-.pp-value{padding-top:2px!important}
-.pp-head-label{display:none!important}`;
+.pp-value{padding-top:2px!important}`;
 
 const badge = (label: string, tone: Tone) =>
   `<span class="pp-tone-${tone}" style="display:inline-block;padding:3px 9px;border-radius:999px;background:${TONES[tone].light[0]};color:${TONES[tone].light[1]};font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;line-height:1.5">${e(label)}</span>`;
@@ -128,7 +125,6 @@ table{border-collapse:separate;border-spacing:0}
 </style>
 </head>
 <body class="pp-page" style="margin:0;padding:0;background:${LIGHT.page};font-family:${FONT}">
-<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;opacity:0">${e(content.preheader)}${"&#847;&zwnj;&nbsp;".repeat(40)}</div>
 <table role="presentation" class="pp-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${LIGHT.page}" style="background:${LIGHT.page};font-family:${FONT}">
 <tr><td class="pp-outer" align="center" style="padding:36px 16px">
 <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
@@ -137,7 +133,6 @@ table{border-collapse:separate;border-spacing:0}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 <td width="30" valign="middle">${LETTER_MARK}</td>
 <td class="pp-text" valign="middle" style="padding-left:10px;font-size:15px;font-weight:600;letter-spacing:-.01em;color:${LIGHT.text}">ProjectPulse</td>
-<td class="pp-faint pp-head-label" valign="middle" align="right" style="font-size:12px;color:${LIGHT.faint}">Project and issue tracking</td>
 </tr></table>
 </td></tr>
 <tr><td class="pp-surface" bgcolor="${LIGHT.surface}" style="background:${LIGHT.surface};border:1px solid ${LIGHT.line};border-radius:10px;overflow:hidden">

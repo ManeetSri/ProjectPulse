@@ -1,6 +1,7 @@
 import "server-only";
 import { appBaseUrl } from "../app-url";
 import { readEmailConfig } from "./config";
+import { deliveryRecord } from "./diagnostics";
 import type { Calendar } from "./ics";
 import { withLogo, type RenderedEmail } from "./layout";
 import { sendWithSmtp, type SendResult } from "./smtp";
@@ -11,11 +12,8 @@ export const emailConfig = () => readEmailConfig(process.env);
 
 export async function deliver(kind: string, key: string, to: string, mail: RenderedEmail, toName?: string, extra?: { calendar?: Calendar; maxAttempts?: number }): Promise<SendResult> {
   const result = await sendWithSmtp(emailConfig(), to, withLogo(mail, appBaseUrl(process.env)), { key, toName, ...extra });
-  // One structured line per attempt. Addresses, subjects, links and tokens stay out of the log.
-  console.info(JSON.stringify({
-    event: "email.send", provider: "smtp", kind, key, ok: result.ok, attempts: result.attempts,
-    ...(result.ok ? { messageId: result.id } : { code: result.code, retryable: result.retryable }),
-  }));
+  // One structured line per message: type and recipient domain, never the address, subject, links or tokens.
+  console.info(JSON.stringify(deliveryRecord(kind, key, to, result)));
   return result;
 }
 

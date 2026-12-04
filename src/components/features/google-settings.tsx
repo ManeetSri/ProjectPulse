@@ -53,7 +53,7 @@ export function GoogleSettings({ status, problems, result }: { status: GoogleSta
               <Row label="Last success">{status.last_success_at ? fmtDateTime(status.last_success_at, zone) : "—"}</Row>
             </dl>
             {status.last_error && <div className="mb-3"><Notice tone="warning">{status.last_error}</Notice></div>}
-            {problems.length > 0 && <div className="mb-3"><Notice tone="danger">The server cannot connect yet: {problems.join(" ")} See docs/google-meet-setup.md.</Notice></div>}
+            {problems.length > 0 && <div className="mb-3"><Notice tone="danger">The server cannot connect yet: {problems.join(" ")} See SETUP.md.</Notice></div>}
             <div className="flex flex-wrap gap-2">
               {problems.length === 0 && <a className={buttonClass("primary")} href={connect}>{status.state === "disconnected" ? "Connect Google account" : "Reconnect"}</a>}
               {status.state !== "disconnected" && <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>Disconnect</Button>}

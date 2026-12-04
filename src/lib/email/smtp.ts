@@ -10,8 +10,8 @@ import type { Calendar } from "./ics";
 import type { RenderedEmail } from "./layout";
 
 export type SendResult =
-  | { ok: true; id: string; attempts: number }
-  | { ok: false; code: string; error: string; retryable: boolean; /** It may have been sent, so it must not be repeated without a person deciding. */ unconfirmed?: boolean; attempts: number };
+  | { ok: true; id: string; /** The server's reply code. */ status?: number; attempts: number }
+  | { ok: false; code: string; error: string; retryable: boolean; /** It may have been sent, so it must not be repeated without a person deciding. */ unconfirmed?: boolean; status?: number; attempts: number };
 
 export type SendOptions = {
   /** Identifies one intended message; it becomes the Message-ID. */
@@ -42,6 +42,8 @@ const REUSE_MS = 20_000;
 
 const options = (config: EmailConfig) => ({
   host: config.host, port: config.port, secure: config.secure,
+  // The greeting would otherwise carry this machine's own name into the headers recipients can read.
+  name: "[127.0.0.1]",
   // Never fall back to sending the password in clear text.
   requireTLS: !config.secure && !isLoopback(config.host),
   auth: { user: config.user, pass: config.pass },
@@ -64,13 +66,18 @@ export function closeConnection() {
 }
 
 type SmtpError = Error & { code?: string; originalCode?: string; syscall?: string; timeoutType?: string; command?: string; responseCode?: number; response?: string };
-type Failure = { code: string; error: string; retryable: boolean; soon: boolean; unconfirmed?: boolean };
+type Failure = { code: string; error: string; retryable: boolean; soon: boolean; unconfirmed?: boolean; status?: number };
 
 /**
  * What a failure means for the message. The wording is the application's own: server replies can
  * quote addresses and account details, so they are never shown or logged.
  */
 export function explain(error: unknown): Failure {
+  const reply = (error as SmtpError).responseCode;
+  return { ...classify(error), ...(reply ? { status: reply } : {}) };
+}
+
+function classify(error: unknown): Failure {
   const e = error as SmtpError;
   const status = e.responseCode ?? 0;
   if (status === 454 || status === 421) return { code: "temporary", error: "The mail server asked us to try again later", retryable: true, soon: status === 421 };
@@ -91,16 +98,13 @@ export function explain(error: unknown): Failure {
   return { code: "unconfirmed", error: "The mail server did not confirm the message. It may or may not have been sent; check the Sent folder before retrying.", retryable: false, soon: false, unconfirmed: true };
 }
 
-export async function sendWithSmtp(config: EmailConfig, to: string, mail: RenderedEmail, send: SendOptions): Promise<SendResult> {
-  const { sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxAttempts = 3 } = send;
-  if (!config.ready) return { ok: false, code: "not_configured", error: "Email delivery is not configured", retryable: false, attempts: 0 };
-  const invalid = addressProblem(to);
-  if (invalid) return { ok: false, code: "invalid_recipient", error: invalid, retryable: false, attempts: 0 };
-
+/** The message exactly as it is handed to Nodemailer. */
+export function buildMessage(config: EmailConfig, to: string, mail: RenderedEmail, send: Pick<SendOptions, "key" | "toName" | "calendar">) {
   const domain = config.sender.email.split("@")[1];
-  const message = {
+  return {
     from: { name: flat(config.sender.name), address: config.sender.email },
     to: { name: flat(send.toName ?? "").slice(0, 70), address: to.trim() },
+    replyTo: config.replyTo,
     subject: flat(mail.subject),
     text: mail.text,
     html: mail.html,
@@ -111,6 +115,14 @@ export async function sendWithSmtp(config: EmailConfig, to: string, mail: Render
     disableFileAccess: true,
     disableUrlAccess: true,
   };
+}
+
+export async function sendWithSmtp(config: EmailConfig, to: string, mail: RenderedEmail, send: SendOptions): Promise<SendResult> {
+  const { sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxAttempts = 3 } = send;
+  if (!config.ready) return { ok: false, code: "not_configured", error: "Email delivery is not configured", retryable: false, attempts: 0 };
+  const invalid = addressProblem(to);
+  if (invalid) return { ok: false, code: "invalid_recipient", error: invalid, retryable: false, attempts: 0 };
+  const message = buildMessage(config, to, mail, send);
 
   let last: SendResult = { ok: false, code: "network", error: "The mail server could not be reached", retryable: true, attempts: 0 };
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -118,10 +130,11 @@ export async function sendWithSmtp(config: EmailConfig, to: string, mail: Render
     shared.busy++;
     try {
       const info = await shared.transport.sendMail(message);
-      return { ok: true, id: String(info.messageId ?? message.messageId).replace(/^<|>$/g, ""), attempts: attempt };
+      const status = Number(/^\d{3}/.exec(String(info.response ?? ""))?.[0]) || undefined;
+      return { ok: true, id: String(info.messageId ?? message.messageId).replace(/^<|>$/g, ""), status, attempts: attempt };
     } catch (e) {
       const why = explain(e);
-      last = { ok: false, code: why.code, error: why.error, retryable: why.retryable, unconfirmed: why.unconfirmed, attempts: attempt };
+      last = { ok: false, code: why.code, error: why.error, retryable: why.retryable, unconfirmed: why.unconfirmed, status: why.status, attempts: attempt };
       // A connection that failed is not reused.
       if (pool === shared) closeConnection();
       if (!why.soon) return last;

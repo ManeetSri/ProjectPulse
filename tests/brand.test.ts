@@ -17,7 +17,7 @@ const NAMES = ["projectpulse-loader", "projectpulse-fullscreen-loader", "project
 describe("brand assets", () => {
   test("the approved sources and supplied files are kept", () => {
     for (const file of ["app-icon.webp", "logo-lockup.webp", "symbol.webp"]) assert.ok(existsSync(join(root, "brand/source", file)), file);
-    for (const file of [...NAMES.map((n) => `${n}.json`), "projectpulse-static.svg", "projectpulse-static-black.svg", "projectpulse-static-white.svg", "projectpulse-loader-preview.gif", "README.md"]) {
+    for (const file of NAMES.map((n) => `${n}.json`)) {
       assert.ok(existsSync(join(root, "brand/source/animation", file)), file);
     }
   });

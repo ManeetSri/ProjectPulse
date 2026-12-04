@@ -16,7 +16,7 @@ import { configurationProblems } from "../src/lib/startup-check";
 import { parts, startSmtp, type Behaviour } from "./helpers/smtp";
 
 const env = { SMTP_USER: "team.pulse@gmail.com", SMTP_PASS: "abcd efgh ijkl mnop", SMTP_FROM: "ProjectPulse <team.pulse@gmail.com>" };
-const mail = renderEmail({ subject: "S", preheader: "P", eyebrow: "E", title: "T", greeting: "Hi", paragraphs: [["Body"]], reason: "R" });
+const mail = renderEmail({ subject: "S", eyebrow: "E", title: "T", greeting: "Hi", paragraphs: [["Body"]], reason: "R" });
 
 describe("email configuration", () => {
   test("defaults to Gmail on port 587 with STARTTLS and accepts a grouped app password", () => {

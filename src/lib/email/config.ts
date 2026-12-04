@@ -13,6 +13,8 @@ export type EmailConfig = {
   pass: string;
   /** The only sender the application uses. It comes from the environment, never from a request. */
   sender: { name: string; email: string };
+  /** Where a reply goes: SMTP_REPLY_TO, or the sender. */
+  replyTo: string;
   /** Reasons delivery cannot happen. Safe to log. */
   problems: string[];
   /** Delivery can happen, but something is worth knowing. Safe to log. */
@@ -39,7 +41,8 @@ export function readEmailConfig(env: Env): EmailConfig {
   const email = ((named ? named[2] : from) || user).trim().toLowerCase();
   const name = (named?.[1] ?? "").replace(/["<>\r\n]+/g, "").trim().slice(0, 70) || "ProjectPulse";
   const flag = get("EMAIL_ENABLED").toLowerCase();
-  const base = { host, port, secure, user, pass, sender: { name, email }, problems: [] as string[], warnings: [] as string[] };
+  const reply = get("SMTP_REPLY_TO").toLowerCase();
+  const base = { host, port, secure, user, pass, sender: { name, email }, replyTo: ADDRESS.test(reply) ? reply : email, problems: [] as string[], warnings: [] as string[] };
 
   if (["false", "0", "no", "off"].includes(flag)) return { ...base, ready: false, state: "off" };
   if (!user && !pass && !from && !flag) return { ...base, ready: false, state: "missing" };
@@ -56,6 +59,7 @@ export function readEmailConfig(env: Env): EmailConfig {
   if (!ADDRESS.test(email)) problems.push("SMTP_FROM is not an email address.");
   else if (/(\.test|\.example|\.invalid|\.localhost|\.vercel\.app|\.netlify\.app)$/.test(email) || email.endsWith("@example.com")) problems.push("SMTP_FROM is not a mailbox that mail can be sent from.");
   else if (gmail && user && email !== user.toLowerCase()) warnings.push("SMTP_FROM differs from SMTP_USER. Gmail replaces it unless it is a verified alias of that account.");
+  if (reply && !ADDRESS.test(reply)) warnings.push("SMTP_REPLY_TO is not an email address, so replies go to the sender.");
   if (!gmail && !isLoopback(host)) warnings.push("SMTP_HOST is not Gmail.");
   if (gmail && /@(gmail|googlemail)\.com$/i.test(user)) warnings.push("A personal Gmail account can send to about 500 recipients a day.");
   return { ...base, ready: problems.length === 0, state: problems.length === 0 ? "ready" : "invalid" };
