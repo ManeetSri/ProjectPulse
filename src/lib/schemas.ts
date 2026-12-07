@@ -26,6 +26,10 @@ export const workspaceSchema = z.object({
   slug: z.string().trim().toLowerCase().regex(/^([a-z0-9][a-z0-9-]{1,46}[a-z0-9])?$/, "3–48 lowercase letters, digits or hyphens"),
 });
 export const inviteSchema = z.object({ email, role: z.string().min(1), project_ids: z.array(z.string()) });
+export const assignClientsSchema = z.object({
+  client_ids: z.array(z.uuid()).min(1, "Choose at least one client"),
+  project_ids: z.array(z.uuid()).min(1, "Choose at least one project"),
+});
 export const requestSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), type: z.string().min(1), priority: z.string().min(1), title: optional(160), description: text(1, 5000, "Description"),
   sprint_name: optional(80), objective: optional(1000), start_date: date, end_date: date, items: optional(4000), justification: optional(4000),
@@ -48,7 +52,7 @@ export const documentSchema = z.object({ title: text(3, 200, "Title"), kind: z.s
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
 const projectFields = {
-  name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_user: z.string(),
+  name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_ids: z.array(z.string()),
   start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), member_ids: z.array(z.string()),
 };
 export const projectCreateSchema = z.object({

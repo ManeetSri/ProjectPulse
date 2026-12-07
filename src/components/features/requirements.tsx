@@ -28,7 +28,7 @@ function RequirementDialog({ projectId, requirement, onClose }: { projectId: str
           { name: "description", label: "Description", type: "textarea", rows: 4 },
           { name: "user_story", label: "User story", type: "textarea", rows: 2, placeholder: "As a [user], I want [capability], so that [benefit]." },
           { name: "acceptance_criteria", label: "Acceptance criteria", type: "textarea", rows: 4, help: "One testable statement per line." },
-          { name: "client_visible", label: "Visible to the client on this project", type: "checkbox" },
+          { name: "client_visible", label: "Visible to clients on this project", type: "checkbox" },
         ]}
         onSubmit={async (v) => {
           const ok = await run((db) => requirement

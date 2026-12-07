@@ -20,7 +20,7 @@ import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Person, Row, rowLink, Status, textLink } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
-import { choices, clientsOf, useLookups } from "../workspace-context";
+import { choices, useLookups } from "../workspace-context";
 import { MemberProjects } from "./assignments";
 
 export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null };
@@ -87,13 +87,12 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
           fields={[
             { name: "email", label: "Email address", type: "email", required: true, disabled: !!initial },
             { name: "role", label: "Workspace role", type: "select", options: roles, required: true },
-            { name: "project_ids", label: "Give access to projects", type: "checklist", options: (v) => ws.projects.filter((p) => v.role !== "client" || !clientsOf(p, ws.members).length).map((p) => ({ value: p.id, label: p.name })),
-              help: "Without a project they join but see no project work until someone adds them. For a client, projects that already have one are not offered." },
+            { name: "project_ids", label: "Give access to projects", type: "checklist", options: ws.projects.map((p) => ({ value: p.id, label: p.name })),
+              help: "You can also assign projects after they join." },
           ]}
           onSubmit={async (v) => {
-            const chosen = (v.project_ids as string[]).filter((id) => v.role !== "client" || ws.projects.some((p) => p.id === id && !clientsOf(p, ws.members).length));
             await run(async (db) => {
-              const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: chosen }));
+              const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: v.project_ids }));
               setLink({ url: `${window.location.origin}/invite/${res.token}`, email: v.email ?? initial?.email ?? "", token: res.token });
               void deliver(res.token);
             });

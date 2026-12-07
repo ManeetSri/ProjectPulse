@@ -204,6 +204,17 @@ describe("shared work", () => {
     assert.equal(await f.count(f.u.dev, "work_reviews", "task_id=$1", [task]), 1);
     assert.equal(await f.count(f.u.clientB, "work_reviews"), 0);
   });
+  test("clients on the same project each see their own reviews in the shared task", async () => {
+    await f.rows(f.u.owner, "select update_project_clients($1,$2,$3)", [f.web, [f.u.clientB], []]);
+    try {
+      await review(f.u.clientB, "accepted");
+      assert.deepEqual((await view(f.u.client)).reviews.map((r: { verdict: string }) => r.verdict), ["changes_requested"]);
+      assert.deepEqual((await view(f.u.clientB)).reviews.map((r: { verdict: string }) => r.verdict), ["accepted"]);
+      assert.equal((await view(f.u.pm)).reviews.length, 2);
+    } finally {
+      await f.rows(f.u.owner, "select update_project_clients($1,$2,$3)", [f.web, [], [f.u.clientB]]);
+    }
+  });
 });
 
 describe("questions on a bug report", () => {

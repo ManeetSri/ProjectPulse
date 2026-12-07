@@ -74,7 +74,7 @@ describe("meeting invitations", () => {
   });
 });
 
-describe("one client per project", () => {
+describe("multiple clients per project", () => {
   let second = "";
   before(async () => {
     second = f.u.client2 = await createUser(f.db, "client2@test.dev");
@@ -83,33 +83,63 @@ describe("one client per project", () => {
   const clients = async (project: string) => (await server<{ user_id: string }>(
     "select pm.user_id from project_members pm join workspace_members wm using (workspace_id, user_id) where pm.project_id=$1 and wm.role='client'", [project])).map((r) => r.user_id);
 
-  test("a second client cannot be added, invited or created by changing a role", async () => {
-    await assert.rejects(f.rows(f.u.owner, "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3)", [f.web, f.ws, second]), /already has a client/);
-    await assert.rejects(f.rows(f.u.owner, "select create_invitation($1,'third@test.dev','client',$2)", [f.ws, [f.web]]), /already has a client/);
-    await assert.rejects(f.rows(f.u.owner, "update workspace_members set role='client' where workspace_id=$1 and user_id=$2", [f.ws, f.u.dev]), /already has a client/);
-    assert.deepEqual(await clients(f.web), [f.u.client]);
+  test("admins can add multiple client accounts when creating a project or adding people", async () => {
+    const project = (await f.one(f.u.owner, "select create_project($1,$2,$3) id", [f.ws, JSON.stringify({ name: "Clients", key: "CLT" }), [f.u.client, second]])).id;
+    assert.deepEqual(new Set(await clients(project)), new Set([f.u.client, second]));
+    await f.rows(f.u.owner, "insert into project_members (project_id, workspace_id, user_id) values ($1,$2,$3)", [f.web, f.ws, second]);
+    assert.deepEqual(new Set(await clients(f.web)), new Set([f.u.client, second]));
   });
 
-  test("only one client invitation may wait for a project", async () => {
-    const empty = await f.project(f.u.owner, f.ws, "NEW");
-    await f.rows(f.u.owner, "select create_invitation($1,'first@test.dev','client',$2)", [f.ws, [empty]]);
-    await assert.rejects(f.rows(f.u.owner, "select create_invitation($1,'other@test.dev','client',$2)", [f.ws, [empty]]), /already waiting/);
-    // A new link for the same person is still allowed, and team invitations are unaffected.
-    await f.rows(f.u.owner, "select create_invitation($1,'first@test.dev','client',$2)", [f.ws, [empty]]);
-    await f.rows(f.u.owner, "select create_invitation($1,'mate@test.dev','developer',$2)", [f.ws, [empty]]);
+  test("invitations for the same project can be pending and accepted by different clients", async () => {
+    const users = await Promise.all(["first", "other"].map(async (name) => {
+      const email = `${name}@test.dev`;
+      const id = await createUser(f.db, email);
+      const { r } = await f.one(f.u.owner, "select create_invitation($1,$2,'client',$3) r", [f.ws, email, [f.web]]);
+      return { id, token: r.token };
+    }));
+    for (const { id, token } of users) {
+      await f.rows(id, "select accept_invitation($1)", [token]);
+      assert.ok((await clients(f.web)).includes(id));
+    }
   });
 
-  test("the client is replaced in one step, by those allowed to manage members", async () => {
-    await f.denied(f.rows(f.u.dev, "select set_project_client($1,$2)", [f.web, second]));
-    await f.denied(f.rows(f.u.dev, "select set_project_client($1,null)", [f.web]));
-    await f.denied(f.rows(f.u.rival, "select set_project_client($1,null)", [f.web]), /not found|permission|cannot/i);
-    await assert.rejects(f.rows(f.u.owner, "select set_project_client($1,$2)", [f.web, f.u.dev2]), /Client role/);
-    assert.deepEqual(await clients(f.web), [f.u.client]);
-    await f.rows(f.u.owner, "select set_project_client($1,$2)", [f.web, second]);
-    assert.deepEqual(await clients(f.web), [second]);
-    await f.rows(f.u.owner, "select set_project_client($1,null)", [f.web]);
-    assert.deepEqual(await clients(f.web), []);
+  test("the project form changes only the specified accounts and only for admins", async () => {
+    const edit = (by: string, add: string[], remove: string[]) =>
+      f.rows(by, "select update_project_clients($1,$2,$3)", [f.web, add, remove]);
+    for (const who of [f.u.pm, f.u.dev, f.u.rival]) await f.denied(edit(who, [], [f.u.client]));
+    const before = await clients(f.web);
+    await assert.rejects(edit(f.u.owner, [f.u.dev2], [f.u.client]), /Client role/);
+    assert.deepEqual(new Set(await clients(f.web)), new Set(before));
+    await f.rows(f.u.owner, "update workspace_members set role='client' where workspace_id=$1 and user_id=$2", [f.ws, f.u.dev2]);
+    await edit(f.u.admin, [second], [f.u.client]);
+    assert.deepEqual(new Set(await clients(f.web)), new Set([...before.filter((id) => id !== f.u.client), f.u.dev2]));
+    assert.equal(await f.count(f.u.client, "projects", "id=$1", [f.web]), 0);
     assert.equal(await f.count(f.u.owner, "workspace_members", "workspace_id=$1 and user_id=$2 and deactivated_at is null", [f.ws, f.u.client]), 1, "the account and membership stay");
+    assert.equal(await f.count(second, "projects", "id=$1", [f.web]), 1);
+    assert.equal(await f.count(f.u.dev2, "projects", "id=$1", [f.web]), 1);
+  });
+
+  test("workspace assignment grants only the selected projects to the selected clients", async () => {
+    const project = await f.project(f.u.owner, f.ws, "BULK");
+    const other = await f.project(f.u.owner, f.ws, "OTHER");
+    const internal = await f.task(f.u.owner, project, "Internal work");
+    const accounts = [f.u.client, second];
+    const assign = (by: string, projects: string[], users = accounts) =>
+      f.rows(by, "select assign_workspace_clients($1,$2,$3)", [f.ws, users, projects]);
+
+    await f.denied(assign(f.u.pm, [f.web]));
+    await assert.rejects(assign(f.u.admin, [project, f.rivalProject]), /projects from this workspace/);
+    await assert.rejects(assign(f.u.admin, [project], [...accounts, f.u.dev]), /Client role/);
+    assert.deepEqual(await clients(project), []);
+
+    await assign(f.u.admin, [f.web, project]);
+    await assign(f.u.admin, [project, f.web, project]);
+    assert.deepEqual(new Set(await clients(project)), new Set(accounts));
+    for (const account of accounts) {
+      assert.equal(await f.count(account, "projects", "id in ($1,$2)", [f.web, project]), 2);
+      assert.equal(await f.count(account, "projects", "id=$1", [other]), 0);
+      assert.equal(await f.count(account, "tasks", "id=$1", [internal]), 0);
+    }
   });
 
   test("upgrading keeps projects that already have several clients", async () => {
@@ -124,7 +154,7 @@ describe("one client per project", () => {
     await migrate(db, "20261206");
     const { rows } = await db.query("select 1 from project_members where project_id=$1 and user_id in ($2,$3)", [project, a, b]);
     assert.equal(rows.length, 2);
-    await as(db, owner, "select set_project_client($1,$2)", [project, a]);
+    await as(db, owner, "select update_project_clients($1,$2,$3)", [project, [], [b]]);
     assert.equal((await db.query("select 1 from project_members where project_id=$1 and user_id in ($2,$3)", [project, a, b])).rows.length, 1);
   });
 });

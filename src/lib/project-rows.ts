@@ -19,7 +19,7 @@ export function projectRows(projects: Project[], members: Member[], progress: Pr
     });
     return {
       id: p.id, name: p.name, key: p.key, description: p.description, status: p.status, visibility: p.visibility,
-      client: p.client_name || members.find((m) => m.role === "client" && p.member_ids.includes(m.user_id))?.name || "",
+      client: p.client_name || team.filter((m) => m.role === "client").map((m) => m.name).join(", "),
       start: p.start_date, due: p.deadline, updated: p.updated_at ?? p.created_at,
       done: row?.done_tasks ?? 0, total: row?.total_tasks ?? 0,
       team: team.map((m) => m.name), managers: managers.map((m) => m.name), managerIds: managers.map((m) => m.user_id),

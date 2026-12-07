@@ -217,7 +217,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <Row label="Start date">{fmtDate(project.start_date)}</Row>
               <Row label="Due date">{fmtDate(project.deadline)}</Row>
               <Row label="Created">{fmtDate(project.created_at, ctx.profile.timezone)}</Row>
-              <Row label="Client">{[ctx.members.filter((m) => m.role === "client" && project.member_ids.includes(m.user_id)).map((m) => m.name).join(", "), project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
+              <Row label="Clients">{[ctx.members.filter((m) => m.role === "client" && project.member_ids.includes(m.user_id)).map((m) => m.name).join(", "), project.client_name, project.client_contact].filter(Boolean).join(" · ") || "—"}</Row>
             </dl></Card>
             <Card title={`Team (${team.length})`} flush actions={!client && <Link href={`${here}?tab=members`} className={textLink}>{canManageTeam(ctx, projectId) ? "Manage" : "View"}</Link>}>
               {team.length === 0 ? <Empty compact title="No members listed" action={<AddPeople project={project} small />} /> : <ul className="divide-y divide-line">{team.slice(0, 8).map((m) => <li key={m.user_id} className="flex items-center justify-between gap-2 px-4 py-2 text-[13px]"><Person name={m.name} /><span className="truncate text-[11px] text-faint">{m.job_title}</span></li>)}</ul>}
