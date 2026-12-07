@@ -203,8 +203,8 @@ function Toasts({ items, dismiss }: { items: Toast[]; dismiss: (id: number) => v
     if (ids) el.showPopover();
   }, [ids]);
   return (
-    <div ref={ref} popover="manual" className="fixed inset-auto right-4 bottom-4 m-0 w-88 max-w-[calc(100vw-2rem)] overflow-visible border-0 bg-transparent p-0">
-      <div className="flex flex-col gap-2">
+    <div ref={ref} popover="manual" className="fixed inset-auto top-[max(3.5rem,calc(env(safe-area-inset-top)+0.5rem))] right-3 left-3 m-0 w-auto max-w-none overflow-visible border-0 bg-transparent p-0 text-ink sm:right-5 sm:left-auto sm:w-100">
+      <div className="flex max-h-[calc(100dvh-max(3.5rem,calc(env(safe-area-inset-top)+0.5rem))-1rem)] flex-col gap-2.5 overflow-y-auto p-1">
         {items.map((t) => <ToastCard key={t.id} toast={t} dismiss={dismiss} />)}
       </div>
     </div>
@@ -233,14 +233,14 @@ function ToastCard({ toast, dismiss }: { toast: Toast; dismiss: (id: number) => 
   const { icon: Icon, tone, name } = TOAST_STYLE[toast.kind];
   return (
     <div onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}
-      className={clsx("flex items-start gap-2.5 rounded-lg border bg-elevated py-2.5 pr-2 pl-3 text-[13px] text-ink shadow-pop", leaving ? "toast-out" : "toast-in",
+      className={clsx("flex shrink-0 items-start gap-3 rounded-xl border bg-elevated p-3.5 text-sm leading-6 text-ink shadow-pop", leaving ? "toast-out" : "toast-in",
         toast.kind === "error" ? "border-danger-line" : toast.kind === "warning" ? "border-warning-line" : "border-line-strong")}>
-      <Icon size={16} className={clsx("mt-0.5 shrink-0", tone, toast.kind === "success" && "success-pop")} aria-label={name} role="img" />
+      <Icon size={20} className={clsx("mt-0.5 shrink-0", tone, toast.kind === "success" && "success-pop")} aria-label={name} role="img" />
       <div className="min-w-0 flex-1">
-        <p className="break-words">{toast.message}</p>
-        {toast.action && <button type="button" className="mt-1 text-xs font-semibold text-accent-text hover:underline" onClick={() => { close(); toast.action!.run(); }}>{toast.action.label}</button>}
+        <p className="wrap-anywhere">{toast.message}</p>
+        {toast.action && <button type="button" className="mt-1 text-sm font-semibold text-accent-text hover:underline" onClick={() => { close(); toast.action!.run(); }}>{toast.action.label}</button>}
       </div>
-      <IconButton label="Dismiss" className="!size-6" onClick={close}><X size={13} /></IconButton>
+      <IconButton label="Dismiss" className="-my-1 -mr-1 !size-8" onClick={close}><X size={16} /></IconButton>
     </div>
   );
 }

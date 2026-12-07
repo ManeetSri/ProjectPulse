@@ -4,19 +4,18 @@ import Link from "next/link";
 import { useState } from "react";
 import { PROJECT_ROLES, projectRoleLabel, ROLES, optionOf } from "@/lib/constants";
 import { can, canManageTeam, canp, hasWorkspaceWideAccess, isWritable, mayStaff, projectRoleChoices } from "@/lib/permissions";
+import { assignClientsSchema } from "@/lib/schemas";
 import type { Member, Project } from "@/lib/types";
 import { Modal, useFeedback } from "../feedback";
+import { Form } from "../form";
 import { Avatar, Button, Card, Empty, IconButton, Notice, rowLink, textLink } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
-import { clientsOf, useLookups } from "../workspace-context";
+import { DialogButton, useLookups } from "../workspace-context";
 
-/** Active members the viewer could put on this project. A project takes one client. */
+/** Active members the viewer could put on this project. */
 export function useEligible() {
   const { ws } = useLookups();
-  return (project: Project) => {
-    const taken = clientsOf(project, ws.members).length > 0;
-    return ws.members.filter((m) => !project.member_ids.includes(m.user_id) && mayStaff(ws, m) && !(taken && m.role === "client"));
-  };
+  return (project: Project) => ws.members.filter((m) => !project.member_ids.includes(m.user_id) && mayStaff(ws, m));
 }
 
 export function useAssignments() {
@@ -126,8 +125,7 @@ export function MemberProjects({ member }: { member: Member }) {
   const [adding, setAdding] = useState("");
   const wide = hasWorkspaceWideAccess(member.role);
   const assigned = ws.projects.filter((p) => !wide && p.member_ids.includes(member.user_id));
-  const open = ws.projects.filter((p) => canManageTeam(ws, p.id) && !p.member_ids.includes(member.user_id) && mayStaff(ws, member)
-    && !(member.role === "client" && clientsOf(p, ws.members).length));
+  const open = ws.projects.filter((p) => canManageTeam(ws, p.id) && !p.member_ids.includes(member.user_id) && mayStaff(ws, member));
   const base = `/w/${ws.workspace.id}`;
   if (wide) return <Card title="Project access"><p className="text-xs text-muted">Owners and workspace admins can open every project.</p></Card>;
   return (
@@ -155,5 +153,39 @@ export function MemberProjects({ member }: { member: Member }) {
         </div>
       )}
     </Card>
+  );
+}
+
+export function AssignClientsButton() {
+  const { ws } = useLookups();
+  const { run } = useRun();
+  const projects = ws.projects.filter((project) => canManageTeam(ws, project.id));
+  if (!can(ws, "project.access_all") || projects.length === 0) return null;
+  const clients = ws.members.filter((member) => member.role === "client");
+
+  return (
+    <DialogButton label={<><FolderPlus size={14} />Assign clients</>} dialog={(close) => (
+      <Modal title="Assign clients to projects" wide onClose={close}>
+        {clients.length === 0 ? (
+          <Empty compact title="No clients have joined this workspace" hint="Use Invite member and choose the Client role. You can assign projects here after they join." />
+        ) : (
+          <>
+            <p className="mb-4 text-sm text-muted">Each selected client gets access to the selected projects’ progress and shared work.</p>
+            <Form schema={assignClientsSchema} defaults={{ client_ids: [], project_ids: [] }} submitLabel="Grant access" onCancel={close}
+              fields={[
+                { name: "client_ids", label: "Client accounts", type: "checklist", half: true,
+                  options: clients.map((client) => ({ value: client.user_id, label: `${client.name} (${client.email})` })) },
+                { name: "project_ids", label: "Projects", type: "checklist", half: true,
+                  options: projects.map((project) => ({ value: project.id, label: `${project.key} · ${project.name}` })) },
+              ]}
+              onSubmit={async ({ client_ids, project_ids }) => {
+                if (await run((db) => must(db.rpc("assign_workspace_clients", {
+                  p_workspace: ws.workspace.id, p_client_ids: client_ids, p_project_ids: project_ids,
+                })), "Client project access updated")) close();
+              }} />
+          </>
+        )}
+      </Modal>
+    )} />
   );
 }

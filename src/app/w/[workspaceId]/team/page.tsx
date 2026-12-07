@@ -1,4 +1,5 @@
 import { AccessDenied } from "@/components/access-denied";
+import { AssignClientsButton } from "@/components/features/assignments";
 import { InviteButton, Members, TransferButton, type Workload } from "@/components/features/members";
 import { PageHeader } from "@/components/ui";
 import { BUG_DONE } from "@/lib/constants";
@@ -32,7 +33,11 @@ export default async function Team({ params, searchParams }: { params: Promise<{
   return (
     <>
       <PageHeader title="Members" description={everyone ? `Everyone in ${ctx.workspace.name}.` : "People on the projects you manage."}
-        actions={isWritable(ctx) && <>{can(ctx, "workspace.manage_ownership") && <TransferButton />}{can(ctx, "workspace.manage_members") && <InviteButton />}</>} />
+        actions={isWritable(ctx) && <>
+          {can(ctx, "workspace.manage_ownership") && <TransferButton />}
+          <AssignClientsButton />
+          {can(ctx, "workspace.manage_members") && <InviteButton />}
+        </>} />
       <Members key={member ?? ""} removed={removed} workload={workload} only={only} initialMember={isUuid(member) ? member : undefined} />
     </>
   );

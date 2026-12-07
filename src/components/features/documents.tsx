@@ -24,7 +24,7 @@ function DocumentDialog({ projectId, document: doc, onClose }: { projectId: stri
           { name: "title", label: "Title", required: true },
           { name: "kind", label: "Kind", type: "select", options: DOCUMENT_KINDS },
           { name: "body", label: "Text (Markdown)", type: "textarea", rows: 14 },
-          { name: "client_visible", label: "Visible to the client on this project", type: "checkbox" },
+          { name: "client_visible", label: "Visible to clients on this project", type: "checkbox" },
         ]}
         onSubmit={async (v) => {
           const ok = await run((db) => doc
@@ -64,8 +64,8 @@ function Detail({ document: d, onClose }: { document: ProjectDocument; onClose: 
           {manage && <>
             <Button small onClick={() => setEditing(true)}><Pencil size={13} />Edit</Button>
             <Button small disabled={busy} onClick={async () => {
-              if (!d.client_visible && !(await confirm({ title: "Share with the client?", body: "The client on this project will be able to read the whole document.", confirmLabel: "Share" }))) return;
-              await set({ client_visible: !d.client_visible }, d.client_visible ? "No longer shared" : "Shared with the client");
+              if (!d.client_visible && !(await confirm({ title: "Share with project clients?", body: "Clients on this project will be able to read the whole document.", confirmLabel: "Share" }))) return;
+              await set({ client_visible: !d.client_visible }, d.client_visible ? "No longer shared" : "Shared with project clients");
             }}>{d.client_visible ? "Stop sharing" : "Share with client"}</Button>
             <Button small variant="danger" disabled={busy} onClick={async () => {
               if (await confirm({ title: "Archive this document?", body: "It leaves the list for everyone.", confirmLabel: "Archive", danger: true }) && await set({ archived_at: new Date().toISOString() }, "Document archived")) onClose();
