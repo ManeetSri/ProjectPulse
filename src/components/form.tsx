@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
+import { passwordFill } from "@/lib/auth-messages";
 import { Modal, useFeedback, useModalGuard } from "./feedback";
 import { Button } from "./ui";
 
@@ -17,6 +18,8 @@ export type Field = {
   options?: Choice[] | ((values: FieldValues) => Choice[]);
   placeholder?: string;
   help?: string;
+  /** For number fields; quarter steps suit hours, whole numbers need "1". */
+  step?: string;
   half?: boolean;
   rows?: number;
   disabled?: boolean;
@@ -100,8 +103,8 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                     ) : f.type === "checklist" ? (
                       <Controller control={control} name={f.name} render={({ field }) => <Checklist id={id} options={options} selected={field.value ?? []} onChange={field.onChange} disabled={f.disabled} />} />
                     ) : (
-                      <input {...common} type={f.type ?? "text"} step={f.type === "number" ? "0.25" : undefined} min={f.type === "number" ? 0 : undefined} placeholder={f.placeholder}
-                        autoComplete={f.type === "password" ? (f.name === "password" && defaults.current === undefined ? "current-password" : "new-password") : f.type === "email" ? "email" : undefined}
+                      <input {...common} type={f.type ?? "text"} step={f.type === "number" ? f.step ?? "0.25" : undefined} min={f.type === "number" ? 0 : undefined} placeholder={f.placeholder}
+                        autoComplete={f.type === "password" ? passwordFill(f.name, fields.map((x) => x.name)) : f.type === "email" ? "email" : undefined}
                         {...register(f.name)} />
                     )}
                   </>

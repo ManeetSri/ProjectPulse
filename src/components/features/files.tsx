@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { FILE_VISIBILITY, optionOf } from "@/lib/constants";
 import { fmtBytes } from "@/lib/format";
 import { canManageFile, canShareFiles, canUpload, isClient } from "@/lib/permissions";
+import { supabase } from "@/lib/supabase/client";
 import type { Attachment, AttachmentTarget } from "@/lib/types";
 import { UploadCancelled, uploadAttachment } from "@/lib/upload";
 import { Modal, useFeedback } from "../feedback";
@@ -72,7 +73,20 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
   const { run, busy } = useRun();
   const { confirm } = useFeedback();
   const [visibility, setVisibility] = useState<string>(file.visibility);
-  const [people, setPeople] = useState<string[]>([]);
+  // Saving replaces the list of people, so a private file's current list is loaded before it can be saved.
+  const stored = file.visibility === "private";
+  const [people, setPeople] = useState<string[] | null>(stored ? null : []);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!stored) return;
+    let live = true;
+    void supabase().from("attachment_access").select("user_id").eq("attachment_id", file.id).then(({ data, error }) => {
+      if (!live) return;
+      if (error || !data) setFailed(true);
+      else setPeople(data.map((r) => r.user_id as string));
+    });
+    return () => { live = false; };
+  }, [file.id, stored]);
   const project = ws.projects.find((p) => p.id === file.project_id);
   const candidates = ws.members.filter((m) => m.user_id !== file.uploaded_by && (!project || canOpen(project, m)));
   const options = FILE_VISIBILITY.filter((o) => (place.type === "workspace" ? ["workspace", "private"] : ["project", "client", "private"]).includes(o.value)
@@ -85,7 +99,9 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
       <p className="mt-2 text-[13px] text-muted">
         {visibility === "client" ? "Clients who can open this record will be able to download the file." : visibility === "private" ? "Only the uploader and the people ticked below." : visibility === "workspace" ? "Everyone on the internal team of this workspace." : "Internal people who can access this project."}
       </p>
-      {visibility === "private" && (
+      {visibility === "private" && failed && <p className="mt-3 text-[13px] text-danger" role="alert">The current list could not be loaded, so it cannot be changed. Close this and try again.</p>}
+      {visibility === "private" && !failed && !people && <p className="mt-3 text-[13px] text-muted" role="status">Loading who has access…</p>}
+      {visibility === "private" && people && (
         <div className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-line p-1">
           {candidates.map((m) => (
             <label key={m.user_id} className="flex items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-surface-2">
@@ -96,9 +112,9 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
       )}
       <div className="mt-5 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={busy} onClick={async () => {
+        <Button variant="primary" disabled={busy || (visibility === "private" && !people)} onClick={async () => {
           if (visibility === "client" && file.visibility !== "client" && !(await confirm({ title: "Share this file with clients?", body: "Clients who can open this record will be able to download it.", confirmLabel: "Share" }))) return;
-          if (await run((db) => must(db.rpc("set_attachment_visibility", { p_id: file.id, p_visibility: visibility, p_user_ids: people })), "Visibility updated")) onClose();
+          if (await run((db) => must(db.rpc("set_attachment_visibility", { p_id: file.id, p_visibility: visibility, p_user_ids: people ?? [] })), "Visibility updated")) onClose();
         }}>Save</Button>
       </div>
     </Modal>

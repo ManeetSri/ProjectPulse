@@ -52,7 +52,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
     { name: "title", label: "Title", required: true, placeholder: "What needs to be done?", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
     { name: "type", label: "Type", type: "select", half: true, options: TASK_TYPES, disabled: lock("type"), hidden: !ws.upToDate },
-    { name: "story_points", label: "Story points", type: "number", half: true, placeholder: "Not estimated", disabled: lock("story_points"), hidden: !ws.upToDate },
+    { name: "story_points", label: "Story points", type: "number", step: "1", half: true,placeholder: "Not estimated", disabled: lock("story_points"), hidden: !ws.upToDate },
     { name: "parent_id", label: "Parent task", type: "select", disabled: lock("parent_id") || planning.hasSubtasks, hidden: !ws.upToDate,
       help: planning.hasSubtasks ? "This task has subtasks, so it cannot become one." : "Subtasks are one level deep.",
       options: [{ value: "", label: "None" }, ...planning.parents.filter((p) => p.project_id === projectId && p.id !== task?.id).map((p) => ({ value: p.id, label: `${p.key} ${p.title}` }))] },

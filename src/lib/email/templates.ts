@@ -153,9 +153,9 @@ export function bugResolved(c: WorkItem & { headline: string; status?: string | 
 }
 
 /** A comment, review or question passed between the team and a client. */
-export const collaboration = (c: WorkItem & { headline: string; message?: string | null; question?: boolean }) => renderEmail({
+export const collaboration = (c: WorkItem & { headline: string; message?: string | null; question?: boolean; reply?: boolean }) => renderEmail({
   subject: c.headline,
-  eyebrow: c.question ? "Question" : "Client feedback",
+  eyebrow: c.question ? "Question" : c.reply ? "Reply" : "Client feedback",
   tone: c.question ? "warning" : "info",
   title: c.headline,
   greeting: hello(c.recipientName),

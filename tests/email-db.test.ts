@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { EMAIL_DEFAULTS } from "../src/lib/constants";
+import { runQueue } from "../src/lib/email/queue";
 import { createFixture, type Fixture } from "./helpers/fixture";
+import { pgClient } from "./helpers/supabase";
 
 let f: Fixture;
 before(async () => { f = await createFixture(); });
@@ -105,5 +107,30 @@ describe("email outbox", () => {
     const id = await assign("Still saved", f.u.dev2);
     assert.equal((await server<{ assignee_id: string }>("select assignee_id from tasks where id=$1", [id]))[0].assignee_id, f.u.dev2);
     await server("alter table email_outbox drop constraint force_failure");
+  });
+});
+
+describe("a reply to a client on shared work", () => {
+  test("is emailed to them, unless the work is no longer shared", async () => {
+    process.env.APP_BASE_URL = "https://pp.netlify.app";
+    await server("update email_outbox set status='skipped' where status in ('queued','sending')");
+    const reply = async (title: string, text: string) => {
+      const id = await f.task(f.u.owner, f.web, title);
+      await f.rows(f.u.owner, "update tasks set client_visible=true where id=$1", [id]);
+      await f.rows(f.u.owner, "select comment_shared_task($1,$2)", [id, text]);
+      return id;
+    };
+    const kept = await reply("Shared page", "It is ready to look at");
+    const hidden = await reply("Withdrawn page", "Please check this");
+    await f.rows(f.u.owner, "update tasks set client_visible=false where id=$1", [hidden]);
+    const sent: { to: string; subject: string; text: string }[] = [];
+    await runQueue(pgClient(f.db, null), async (_kind, _key, to, mail) => { sent.push({ to, subject: mail.subject, text: mail.text }); return { ok: true, id: "x", attempts: 1 }; });
+    delete process.env.APP_BASE_URL;
+    const replies = sent.filter((m) => m.to === "client@test.dev" && m.subject.startsWith("Reply on"));
+    assert.equal(replies.length, 1);
+    assert.match(replies[0].subject, /Shared page/);
+    assert.match(replies[0].text, /It is ready to look at/);
+    assert.match(replies[0].text, new RegExp(`/w/${f.ws}/shared/${kept}`));
+    assert.equal((await server("select 1 from email_outbox where data->>'link' like '%' || $1 and status='skipped' and error like 'The shared work%'", [hidden])).length, 1);
   });
 });

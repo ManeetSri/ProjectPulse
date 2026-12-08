@@ -10,7 +10,7 @@ import { canp, canScheduleWorkspaceMeeting } from "@/lib/permissions";
 import { supabase } from "@/lib/supabase/client";
 import { timeZones } from "@/lib/timezones";
 import type { Meeting, MeetingRequest, ZoomStatus } from "@/lib/types";
-import { Modal } from "../feedback";
+import { Modal, useModalGuard } from "../feedback";
 import { useMeetSync } from "../meet-sync";
 import { Badge, Button, Notice, Row, textLink } from "../ui";
 import { must, useRun } from "../use-run";
@@ -124,6 +124,18 @@ function Loader({ meeting, projectId, date, request, scope, onClose }: Props & {
   return <Editor meeting={meeting} request={request} scope={scope} initial={initial} onClose={onClose} />;
 }
 
+/** Tells the surrounding dialog there is typed input, so closing it by accident asks first. */
+function Unsaved({ dirty }: { dirty: boolean }) {
+  const guard = useModalGuard();
+  useEffect(() => { guard?.setDirty(dirty); }, [guard, dirty]);
+  return null;
+}
+
+function Cancel() {
+  const guard = useModalGuard();
+  return <Button onClick={guard?.requestClose}>Cancel</Button>;
+}
+
 function Field({ label, children, help, wide }: { label: string; children: ReactNode; help?: ReactNode; wide?: boolean }) {
   return <div className={wide ? "sm:col-span-2" : ""}><label className="block text-xs font-medium"><span className="mb-1 block">{label}</span>{children}</label>{help && <p className="mt-1 text-xs text-muted">{help}</p>}</div>;
 }
@@ -194,6 +206,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
   const title = meeting ? (scope === "series" ? "Edit the series" : meeting.series_id ? "Edit this occurrence" : "Edit meeting") : request ? "Schedule the requested meeting" : "Schedule meeting";
   return (
     <Modal title={step === "confirm" ? "Check before sending" : title} onClose={onClose} wide>
+      <Unsaved dirty={JSON.stringify(v) !== JSON.stringify(initial)} />
       <div className="space-y-4">
         {identity}
         {zoom && !connected && !meeting && <Notice tone="warning">Meetings cannot be scheduled until Zoom is connected.{zoom.can_manage ? <> <Link className={textLink} href={`/w/${ws.workspace.id}/settings?tab=zoom`}>Connect it in Settings</Link>.</> : " Ask the administrator who looks after the connection."}</Notice>}
@@ -261,7 +274,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
             <Field label="Agenda" wide><textarea className="control" rows={3} maxLength={10000} value={v.agenda} onChange={(e) => set("agenda", e.target.value)} /></Field>
             <Field label="Description" wide><textarea className="control" rows={2} maxLength={5000} value={v.description} onChange={(e) => set("description", e.target.value)} /></Field>
             {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-            <div className="flex justify-end gap-2"><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!meeting && !!zoom && !connected}>Review</Button></div>
+            <div className="flex justify-end gap-2"><Cancel /><Button type="submit" variant="primary" disabled={!meeting && !!zoom && !connected}>Review</Button></div>
           </form>
         ) : (
           <div className="space-y-3">

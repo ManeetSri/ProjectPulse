@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { afterFailedLink } from "@/lib/auth-messages";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/theme";
 
@@ -15,7 +16,7 @@ export async function GET(request: NextRequest) {
   if (!failed && (params.get("change") === "email" || type === "email_change")) await supabase.auth.signOut({ scope: "others" });
   const message = params.get("message"); // shown by Supabase after the first of two email-change confirmations
   // Only a fixed code reaches the login page: neither library errors nor text from the link are displayed.
-  const target = failed ? (message && !code && !tokenHash ? safeNext(params.get("next")) : "/login?error=link")
+  const target = failed ? (message && !code && !tokenHash ? safeNext(params.get("next")) : afterFailedLink(safeNext(params.get("next"))))
     : type === "recovery" ? "/reset-password" : safeNext(params.get("next"));
   return NextResponse.redirect(new URL(target, request.url));
 }

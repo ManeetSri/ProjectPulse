@@ -22,7 +22,7 @@ export type EmailRecords = {
   blocked?: string | null;
   request?: { title: string; type: string; status: string; requested_by: string | null; project: string | null } | null;
   meetingRequest?: { title: string; status: string; preferred_date: string; preferred_time: string; timezone: string; project: string | null } | null;
-  task?: { key: string; title: string; priority: string; status: string; due_date: string | null; project: string | null; deleted_at: string | null } | null;
+  task?: { key: string; title: string; priority: string; status: string; due_date: string | null; project: string | null; deleted_at: string | null; client_visible?: boolean } | null;
   bug?: { key: string; title: string; severity: string; priority: string; status: string; project: string | null; deleted_at: string | null } | null;
   meeting?: { title: string; description?: string; meeting_url?: string; starts_at: string; ends_at: string; status: string; project: string | null; organiser: string | null; deleted_at: string | null } | null;
   project?: { name: string; key: string; deleted_at: string | null } | null;
@@ -67,6 +67,12 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   const headline = row.data.title || "ProjectPulse update";
 
   if (row.kind === "member_joined") return done(t.invitationAccepted({ ...shared, headline, detail: row.data.body }));
+  // A reply on work shared with a client points at the task, not at a request.
+  if (row.kind === "client_request_update" && linkTarget(link)?.area === "shared") {
+    const task = r.task;
+    if (!task || task.deleted_at || !task.client_visible) return { skip: "The shared work is no longer available" };
+    return done(t.collaboration({ ...shared, headline, message: row.data.body ?? null, itemKey: task.key, itemTitle: task.title, project: task.project, reply: true }));
+  }
   if (row.kind === "client_request" || row.kind === "client_request_update") {
     const request = r.request;
     if (!request) return { skip: "The request is no longer available" };

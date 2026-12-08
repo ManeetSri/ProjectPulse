@@ -124,7 +124,6 @@ export default async function Reports({ params, searchParams }: { params: Promis
             data={projects.map((p) => ({ name: p.name, done: tasks.filter((t) => t.project_id === p.id && t.status === "done").length, open: pending.filter((t) => t.project_id === p.id).length }))} empty="No tasks" />
           <Card title="Projects by status"><BarList empty="No projects" items={PROJECT_STATUSES.map((s) => ({ label: s.label, tone: s.tone, count: ctx.projects.filter((p) => p.status === s.value && (!project || p.id === project.id)).length }))} /></Card>
         </div>
-        <Notice>ProjectPulse has no separate milestone records; sprints and project due dates mark progress.</Notice>
       </div>
     );
   } else if (tab === "sprints") {
