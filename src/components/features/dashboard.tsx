@@ -16,7 +16,6 @@ import { DataTable, type Column } from "../data-table";
 import { NewProjectButton } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, Popover } from "../menu";
-import { useCreate } from "../shell/create";
 import { SearchInput, Segmented, Select } from "../toolbar";
 import { AvatarGroup, Badge, Button, buttonClass, Empty, IconButton, Progress, rowLink, Status, textLink } from "../ui";
 import { friendlyError } from "../use-run";
@@ -25,7 +24,6 @@ import { inScope, TaskTable } from "./tasks";
 
 export function DashboardControls({ range, project, layout }: { range: Pick<Range, "since" | "until" | "period">; project: string; layout: DashboardLayout }) {
   const { ws } = useLookups();
-  const { items, create } = useCreate();
   const { toast } = useFeedback();
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -42,7 +40,6 @@ export function DashboardControls({ range, project, layout }: { range: Pick<Rang
     if (ws.upToDate) void saveDashboard(supabase(), ws.workspace.id, { ...layout, range: choice }).catch((e) => toast(friendlyError(e), "error"));
   };
   const current: SavedRange = range.period ? { period: range.period } : { from: range.since, to: range.until };
-  const quick = items.filter((i) => ["task", "bug", "meeting"].includes(i.kind));
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <Select label="Project" value={project} onChange={(v) => go(current, v)} all="All projects" options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />
@@ -52,9 +49,6 @@ export function DashboardControls({ range, project, layout }: { range: Pick<Rang
         {(close) => <RangeForm since={range.since} until={range.until} today={today} onCancel={close} onApply={(from, to) => { close(); pick({ from, to }); }} onReset={() => { close(); pick({ period: 30 }); }} />}
       </Popover>
       <IconButton label="Refresh data" className="!size-8" disabled={pending} onClick={() => start(() => router.refresh())}><RefreshCw size={15} className={pending ? "animate-spin" : undefined} /></IconButton>
-      <div className="ml-auto flex flex-wrap gap-2">
-        {quick.map((i, n) => <Button key={i.kind} variant={n === 0 ? "primary" : "secondary"} onClick={() => create(i.kind)}><i.icon size={14} aria-hidden />{i.label}</Button>)}
-      </div>
     </div>
   );
 }

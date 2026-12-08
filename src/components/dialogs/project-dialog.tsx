@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { can, canCreateProject, canManageTeam, mayStaff } from "@/lib/permissions";
-import { nullable, projectCreateSchema, projectEditSchema } from "@/lib/schemas";
+import { nullable, projectCreateSchema, projectEditSchema, suggestKey } from "@/lib/schemas";
 import type { Project } from "@/lib/types";
 import { AssistButton } from "../ai/assist";
 import { useAssignments } from "../features/assignments";
@@ -30,20 +30,23 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   const team = ws.members.filter((m) => m.role !== "client" && (project ? mayStaff(ws, m, project.project_roles[m.user_id]) : m.user_id !== ws.userId && mayStaff(ws, m)));
   const onTeam = project ? team.filter((m) => project.member_ids.includes(m.user_id)).map((m) => m.user_id) : [];
 
+  // With no client accounts to tick, the client is just a name to write down.
+  const tickable = choosable && clients.length > 0;
   const fields: Field[] = [
-    { name: "name", label: "Project name", section: "Basics", half: !project, required: true },
-    { name: "key", label: "Key", required: true, half: true, hidden: !!project, placeholder: "WEB", help: "Prefix for task and bug IDs. Cannot be changed later." },
-    { name: "description", label: "Description", type: "textarea" },
-    { name: "client_ids", label: "Client accounts", section: "Client", type: "checklist", hidden: !choosable, disabled: clients.length === 0,
+    { name: "name", label: "Project name", required: true },
+    { name: "client_ids", label: "Which clients can follow it?", type: "checklist", hidden: !tickable,
       options: clients.map((m) => ({ value: m.user_id, label: `${m.name} (${m.email})` })),
-      help: clients.length === 0 ? "Invite someone with the Client role to choose them here." : ["Selected clients can see this project's progress and shared work.", everywhereNote].filter(Boolean).join(" ") },
-    { name: "client_name", label: "Client company (optional)", section: choosable ? undefined : "Client", half: true, help: choosable ? undefined : everywhereNote || undefined },
-    { name: "start_date", label: "Start date", section: "Schedule", type: "date", half: true },
-    { name: "deadline", label: "Deadline", type: "date", half: true },
-    { name: "status", label: "Status", type: "select", half: true, options: PROJECT_STATUSES },
-    { name: "member_ids", label: project ? "Project team" : "Project team (you are added automatically)", section: "Team", type: "checklist", hidden: !mayStaffTeam, options: choices(team),
+      help: ["They see its progress and the work you share with them.", everywhereNote].filter(Boolean).join(" ") },
+    { name: "client_name", label: tickable ? "Client company" : "Client (optional)", advanced: tickable, help: tickable ? undefined : everywhereNote || undefined },
+    { name: "member_ids", label: project ? "Project team" : "Who works on it? (you are added automatically)", type: "checklist", hidden: !mayStaffTeam, options: choices(team),
       help: project ? "Unticking someone ends their access and unassigns their open work on this project." : "Only the people ticked here, and workspace admins, can work on it." },
-    { name: "allow_parallel_sprints", label: "Allow more than one active sprint at the same time", type: "checkbox" },
+    { name: "deadline", label: "Deadline", type: "date", half: true },
+    { name: "start_date", label: "Start date", type: "date", half: true, advanced: true },
+    { name: "description", label: "Description", type: "textarea", advanced: true },
+    { name: "status", label: "Status", type: "select", half: true, options: PROJECT_STATUSES, advanced: true },
+    { name: "key", label: "Short code", half: true, hidden: !!project, placeholder: "Made from the name", advanced: true,
+      help: "Starts task and bug numbers, like WEB-12. It cannot be changed later." },
+    { name: "allow_parallel_sprints", label: "Allow more than one active sprint at the same time", type: "checkbox", advanced: true },
   ];
 
   const initial = {
@@ -56,6 +59,7 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
     <Modal title={project ? "Edit project" : "New project"} onClose={onClose} wide>
       {!project && <div className="mb-3 empty:hidden"><AssistButton feature="project_proposal" label="Draft with AI" onDone={onClose} /></div>}
       <Form fields={fields} schema={project ? projectEditSchema : projectCreateSchema} defaults={initial} submitLabel={project ? "Save changes" : "Create project"} onCancel={onClose}
+        moreOpen={!!project}
         onSubmit={async ({ member_ids, key, client_ids, ...v }) => {
           const row = { ...v, start_date: nullable(v.start_date), deadline: nullable(v.deadline) };
           const chosen = member_ids as string[];
@@ -73,7 +77,15 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
           let id = project?.id ?? "";
           const ok = await run(async (db) => {
             if (project) return mustAffect(db.from("projects").update(row).eq("id", project.id).select("id"));
-            id = await must<string>(db.rpc("create_project", { p_workspace: ws.workspace.id, p_data: { ...row, key }, p_member_ids: [...chosen, ...selectedClients] }));
+            // A suggested code can already belong to a project this person cannot see; try the next one.
+            const taken = new Set(ws.projects.map((p) => p.key));
+            for (let attempt = 0; ; attempt++) {
+              const code: string = key || suggestKey(v.name, taken);
+              const created = await db.rpc("create_project", { p_workspace: ws.workspace.id, p_data: { ...row, key: code }, p_member_ids: [...chosen, ...selectedClients] });
+              if (!created.error) return void (id = created.data as string);
+              if (key || created.error.code !== "23505" || attempt >= 8) throw created.error;
+              taken.add(code);
+            }
           }, project ? "Project updated" : "Project created", { optimistic: project ? { table: "projects", id: project.id, patch: row } : undefined, sound: "success" });
           if (!ok) return false;
           if (project && (clientsJoining.length || clientsLeaving.length)) {

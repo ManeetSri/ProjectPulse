@@ -61,16 +61,16 @@ export const APPLIERS: Partial<Record<FeatureKey, Applier>> = {
     },
   },
   breakdown: {
-    label: "Add to the backlog", confirm: "The selected items are created in the backlog. Nobody is assigned and no sprint changes.",
+    label: "Add as tasks", confirm: "The selected items are created as tasks that are not planned yet. Nobody is assigned and no sprint changes.",
     allowed: (ws, p) => canp(ws, p, "task.create"),
     async run(c) {
       const rows = need(taskRows(items(c.output, "items"), c.projectId));
       await must(c.db.from("tasks").insert(rows));
-      return { summary: count(rows.length, "backlog item"), href: `/w/${c.ws.workspace.id}/backlog?project=${c.projectId}` };
+      return { summary: count(rows.length, "task"), href: `/w/${c.ws.workspace.id}/tasks?scope=backlog&project=${c.projectId}` };
     },
   },
   sprint_plan: {
-    label: "Create planned sprint", confirm: "A planned sprint is created and the selected backlog items are moved into it. It is not started.",
+    label: "Create planned sprint", confirm: "A planned sprint is created and the selected tasks are moved into it. It is not started.",
     allowed: (ws, p) => canp(ws, p, "sprint.manage"),
     extras: (ws) => {
       const today = todayIn(ws.profile.timezone);
@@ -120,7 +120,7 @@ export const APPLIERS: Partial<Record<FeatureKey, Applier>> = {
     },
   },
   project_proposal: {
-    label: "Create the project", confirm: "A new project is created with the selected requirements, backlog, milestones and a brief. Nobody else is added to it.",
+    label: "Create the project", confirm: "A new project is created with the selected requirements, tasks, milestones and a brief. Nobody else is added to it.",
     allowed: (ws) => can(ws, "project.create"),
     async run(c) {
       const o = c.output;
@@ -141,7 +141,7 @@ export const APPLIERS: Partial<Record<FeatureKey, Applier>> = {
         for (const t of await must<{ id: string; title: string }[]>(c.db.from("tasks").insert(epics).select("id, title"))) parents[t.title.toLowerCase()] = t.id;
       });
       const backlog = taskRows(items(o, "backlog"), id, undefined, parents);
-      await part("backlog item", backlog.length, () => must(c.db.from("tasks").insert(backlog)));
+      await part("task", backlog.length, () => must(c.db.from("tasks").insert(backlog)));
       const milestones = items(o, "milestones").map((m) => ({ project_id: id, name: str(m.name, 120), description: str(m.description, 5000) })).filter((m) => m.name.length >= 2);
       await part("milestone", milestones.length, () => must(c.db.from("milestones").insert(milestones)));
       const brief = projectBrief(o);

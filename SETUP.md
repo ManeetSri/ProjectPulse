@@ -8,11 +8,10 @@ State on 8 December 2026. **Deployed and in use; some live checks remain.**
 |---|---|
 | Supabase project | ✅ Created |
 | Test data | ✅ Removed: no accounts, workspaces or files. Leftover queue rows cleared; 344 audit rows kept |
-| Database updates 01–28 | ✅ Applied (checked 8 December) |
-| Database update 29 (shared sprints) | ❌ Not applied |
+| Database updates 01–30 | ✅ Applied (checked 8 December) |
 | Gmail SMTP | ✅ Settings in `.env.local`; invitations accepted by Gmail from the live site. Inbox (not spam) not yet confirmed |
 | Firebase (push) | ⚠️ Settings in `.env.local`; never tried on a device |
-| Code | ✅ Merged into `main` up to 7 December (pull request 8) |
+| Code | ⚠️ `main` holds work up to pull request 8. Client access levels, shared sprints and the simpler screens are ready to merge |
 | Netlify | ✅ Deployed; sends invitation and welcome email (accepted by Gmail) |
 | Supabase sign-up email | ✅ Sign-up and confirmation work (Supabase SMTP, hook off). Password reset not yet checked |
 | First administrator | ✅ Created, with one workspace and three projects; one project manager joined by invitation |
@@ -21,21 +20,17 @@ State on 8 December 2026. **Deployed and in use; some live checks remain.**
 
 ## What is left, in order
 
-### 1. Database: update 29 is waiting
+### 1. Database: done
 
-Updates 01–28 are applied. Update 29 lets one sprint cover several projects. Run it before deploying the code that uses it; the current site keeps working with it, and it changes no record. Build and copy it, then paste into Supabase → SQL Editor and press **Run** once:
-
-```bash
-npm run db:bundle -- --from 20261215 && pbcopy < supabase/upgrade.sql
-```
+Updates 01–30 are applied.
 
 For this or any later update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.
 
 ### 2. Cleanup: done
 
-### 3. Code: done
+### 3. Code: ready to merge
 
-`main` holds the released code. The repository is public; make it private if that is not intended.
+`main` is what Netlify deploys; merge the newer work into it. The repository is public; make it private if that is not intended.
 
 ### 4. Netlify
 

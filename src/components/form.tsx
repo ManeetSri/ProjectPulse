@@ -1,7 +1,7 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
@@ -29,6 +29,8 @@ export type Field = {
   required?: boolean;
   /** Starts a titled group of fields. */
   section?: string;
+  /** Rarely needed: kept under "More options", where it still saves its value. */
+  advanced?: boolean;
 };
 
 type Props = {
@@ -43,9 +45,11 @@ type Props = {
   footer?: ReactNode;
   /** Notified on every change, for dialogs whose options depend on a chosen value. */
   onValues?: (values: FieldValues) => void;
+  /** Start with "More options" open, for example when it already holds something. */
+  moreOpen?: boolean;
 };
 
-export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit, onCancel, footer, onValues }: Props) {
+export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit, onCancel, footer, onValues, moreOpen }: Props) {
   const { register, handleSubmit, getValues, control, reset, formState: { errors, isSubmitting, isDirty } } = useForm<FieldValues>({
     resolver: zodResolver(schema), defaultValues: defaults,
   });
@@ -60,6 +64,10 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
   useUnsavedWarning(isDirty && !guard);
   useEffect(() => { onValues?.(getValues()); }, [values, onValues, getValues]);
   const visible = fields.filter((f) => !f.hidden);
+  const basic = visible.filter((f) => !f.advanced), extra = visible.filter((f) => f.advanced);
+  const [more, setMore] = useState(!!moreOpen);
+  // An error is never left out of sight.
+  const showMore = more || extra.some((f) => errors[f.name]);
   // A dialog that loaded data first mounts its form late; move the focus in then.
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -68,13 +76,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
     // Only when the form first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return (
-    <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
-      // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
-      if ((await onSubmit(v, () => reset(defaults))) === true) reset(getValues(), { keepValues: true });
-    })}>
-      <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">
-        {visible.map((f, index) => {
+  const field = (f: Field, index: number) => {
           const options = typeof f.options === "function" ? f.options(values) : f.options ?? [];
           const error = errors[f.name]?.message as string | undefined;
           const id = `f-${f.name}`;
@@ -126,8 +128,22 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
               </div>
             </Fragment>
           );
-        })}
-      </div>
+  };
+  return (
+    <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
+      // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
+      if ((await onSubmit(v, () => reset(defaults))) === true) reset(getValues(), { keepValues: true });
+    })}>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">{basic.map(field)}</div>
+      {extra.length > 0 && (
+        <>
+          <button type="button" aria-expanded={showMore} onClick={() => setMore(!showMore)} className="mt-3.5 flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">
+            <ChevronDown size={14} className={clsx("transition-transform", !showMore && "-rotate-90")} aria-hidden />{showMore ? "Fewer options" : "More options"}
+          </button>
+          {/* Hidden, not removed, so what is already there is saved either way. */}
+          <div hidden={!showMore} className={clsx("mt-3 grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2", showMore && "grid")}>{extra.map(field)}</div>
+        </>
+      )}
       <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
         {footer && <div className="mr-auto">{footer}</div>}
         {onCancel && <Button onClick={guard ? guard.requestClose : onCancel}>Cancel</Button>}

@@ -59,28 +59,29 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
     { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
     { name: "title", label: "Title", required: true, placeholder: "What needs to be done?", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
-    { name: "type", label: "Type", type: "select", half: true, options: TASK_TYPES, disabled: lock("type"), hidden: !ws.upToDate },
-    { name: "story_points", label: "Story points", type: "number", step: "1", half: true,placeholder: "Not estimated", disabled: lock("story_points"), hidden: !ws.upToDate },
-    { name: "parent_id", label: "Parent task", type: "select", disabled: lock("parent_id") || planning.hasSubtasks, hidden: !ws.upToDate,
-      help: planning.hasSubtasks ? "This task has subtasks, so it cannot become one." : "Subtasks are one level deep.",
-      options: [{ value: "", label: "None" }, ...planning.parents.filter((p) => p.project_id === projectId && p.id !== task?.id).map((p) => ({ value: p.id, label: `${p.key} ${p.title}` }))] },
-    { name: "status", label: "Status", section: "Workflow", type: "select", half: true, options: f.taskStatuses, disabled: lock("status") },
+    { name: "assignee_id", label: "Who does it", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
+    { name: "due_date", label: "Due date", type: "date", half: true, disabled: lock("due_date") },
     { name: "priority", label: "Priority", type: "select", half: true, options: f.taskPriorities, disabled: lock("priority") },
-    { name: "assignee_id", label: "Assignee", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
+    // Where an existing task stands is the thing most often changed; a new one starts at the beginning.
+    { name: "status", label: "Status", type: "select", half: true, options: f.taskStatuses, disabled: lock("status"), advanced: !task },
+    { name: "client_visible", label: "Show to clients on this project (title, status, priority and due date only)", type: "checkbox", disabled: !manages, hidden: !manages && !task },
     {
-      name: "sprint_id", label: "Sprint", type: "select", half: true, disabled: lock("sprint_id"),
-      options: [{ value: "", label: "Backlog (no sprint)" }, ...(sprints ?? [])
+      name: "sprint_id", label: "Sprint", type: "select", half: true, disabled: lock("sprint_id"), advanced: true,
+      options: [{ value: "", label: "No sprint yet" }, ...(sprints ?? [])
         .filter((s) => s.project_id === projectId && (s.status !== "completed" || s.id === task?.sprint_id))
         .map((s) => ({ value: sprintKey(s), label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
     },
-    { name: "milestone_id", label: "Milestone", type: "select", disabled: !canp(ws, projectId, "sprint.manage"), hidden: !ws.upToDate,
+    { name: "type", label: "Type", type: "select", half: true, options: TASK_TYPES, disabled: lock("type"), hidden: !ws.upToDate, advanced: true },
+    { name: "start_date", label: "Start date", type: "date", half: true, disabled: lock("start_date"), advanced: true },
+    { name: "story_points", label: "Effort points", type: "number", step: "1", half: true, placeholder: "Not estimated", disabled: lock("story_points"), hidden: !ws.upToDate, advanced: true },
+    { name: "estimate_hours", label: "Estimated hours", type: "number", half: true, disabled: lock("estimate_hours"), advanced: true },
+    { name: "actual_hours", label: "Hours spent", type: "number", half: true, disabled: lock("actual_hours"), advanced: true },
+    { name: "parent_id", label: "Part of a larger task", type: "select", disabled: lock("parent_id") || planning.hasSubtasks, hidden: !ws.upToDate, advanced: true,
+      help: planning.hasSubtasks ? "This task has subtasks, so it cannot become one." : undefined,
+      options: [{ value: "", label: "None" }, ...planning.parents.filter((p) => p.project_id === projectId && p.id !== task?.id).map((p) => ({ value: p.id, label: `${p.key} ${p.title}` }))] },
+    { name: "milestone_id", label: "Milestone", type: "select", disabled: !canp(ws, projectId, "sprint.manage"), hidden: !ws.upToDate, advanced: true,
       options: [{ value: "", label: "None" }, ...planning.milestones.filter((m) => m.project_id === projectId && (m.status !== "archived" || m.id === task?.milestone_id)).map((m) => ({ value: m.id, label: m.name }))] },
-    { name: "start_date", label: "Start date", section: "Schedule and effort", type: "date", half: true, disabled: lock("start_date") },
-    { name: "due_date", label: "Due date", type: "date", half: true, disabled: lock("due_date") },
-    { name: "estimate_hours", label: "Estimated effort (hours)", type: "number", half: true, disabled: lock("estimate_hours") },
-    { name: "actual_hours", label: "Actual effort (hours)", type: "number", half: true, disabled: lock("actual_hours") },
-    { name: "labels", label: "Labels", section: "Details", placeholder: "comma, separated", disabled: lock("labels") },
-    { name: "client_visible", label: "Visible to clients on this project (title, status, priority and deadline only)", type: "checkbox", disabled: !manages },
+    { name: "labels", label: "Labels", placeholder: "comma, separated", disabled: lock("labels"), advanced: true },
   ];
 
   const initial = {
@@ -98,6 +99,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
     <Modal title={task ? `Edit ${task.key}` : "New task"} onClose={onClose} wide>
       {sprints === null ? <div className="space-y-3" role="status"><span className="sr-only">Loading…</span><div className="skeleton h-8" /><div className="skeleton h-24" /><div className="skeleton h-8" /></div> : (
         <Form fields={form} schema={taskSchema} defaults={initial} submitLabel={task ? "Save changes" : "Create task"} onCancel={onClose}
+          moreOpen={!!(defaults?.sprint_id || defaults?.parent_id || defaults?.milestone_id || (task && (task.sprint_id || task.milestone_id || task.parent_id || task.start_date || task.estimate_hours || task.actual_hours || task.story_points || task.labels.length)))}
           onValues={(v) => setProjectId(v.project_id)}
           onSubmit={async (v) => {
             const projectChoice: string = v.project_id;

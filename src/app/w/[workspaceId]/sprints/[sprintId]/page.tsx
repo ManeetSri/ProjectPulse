@@ -78,7 +78,7 @@ export default async function SprintPage({ params }: { params: Promise<{ workspa
         { label: "Remaining", value: total - done, icon: ListTodo },
         report ? { label: "Unestimated", value: report.unestimated_tasks, icon: Clock } : { label: "Overdue", value: overdue, tone: overdue ? "danger" : undefined, icon: AlertTriangle },
         { label: "Estimated hours", value: `${doneHours} / ${hours}`, hint: "completed / committed", icon: Clock },
-        ...(points === null ? [] : [{ label: "Story points", value: `${points.done} / ${points.total}`, hint: points.missing ? `${points.missing} task(s) unpointed` : "completed / committed", icon: Target }]),
+        ...(points === null ? [] : [{ label: "Effort points", value: `${points.done} / ${points.total}`, hint: points.missing ? `${points.missing} task(s) without points` : "completed / committed", icon: Target }]),
       ]} />
       <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">

@@ -67,11 +67,11 @@ export function composeEmail(row: QueuedEmail, r: EmailRecords): Composed {
   const headline = row.data.title || "ProjectPulse update";
 
   if (row.kind === "member_joined") return done(t.invitationAccepted({ ...shared, headline, detail: row.data.body }));
-  // A reply on work shared with a client points at the task, not at a request.
+  // A reply or a finished piece of work shared with a client points at the task, not at a request.
   if (row.kind === "client_request_update" && linkTarget(link)?.area === "shared") {
     const task = r.task;
     if (!task || task.deleted_at || !task.client_visible) return { skip: "The shared work is no longer available" };
-    return done(t.collaboration({ ...shared, headline, message: row.data.body ?? null, itemKey: task.key, itemTitle: task.title, project: task.project, reply: true }));
+    return done(t.collaboration({ ...shared, headline, message: row.data.body ?? null, itemKey: task.key, itemTitle: task.title, project: task.project, reply: true, finished: headline.startsWith("Finished: ") }));
   }
   if (row.kind === "client_request" || row.kind === "client_request_update") {
     const request = r.request;

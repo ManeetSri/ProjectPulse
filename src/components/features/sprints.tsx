@@ -123,8 +123,8 @@ function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: strin
     : mustAffect(db.from("sprints").update({ status }).eq("id", sprint.id).select("id")), message);
   const remove = async () => {
     const ok = await trash("sprint", sprint.id, sprint.name, shared
-      ? "It is removed from every project it covers, and their tasks return to the backlog. Restoring it puts back those that are still there."
-      : "Its tasks return to the backlog. Restoring the sprint puts back those that are still there.");
+      ? "It is removed from every project it covers, and their tasks go back to Not planned yet. Restoring it puts back those that are still there."
+      : "Its tasks go back to Not planned yet. Restoring the sprint puts back those that are still there.");
     if (ok && afterDelete) router.push(afterDelete);
   };
   const close = () => setOpen(null);
@@ -136,10 +136,10 @@ function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: strin
         <Modal title={`Complete ${sprint.name}`} onClose={close}>
           <p className="text-[13px] text-muted">A snapshot of committed and completed work is saved{shared ? " for each project" : ""}. Unfinished tasks move to:</p>
           <select aria-label="Carry unfinished tasks to" className="control mt-3" value={carry} onChange={(e) => setCarry(e.target.value)}>
-            <option value="">Backlog</option>
+            <option value="">Not planned yet</option>
             {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
-          {shared && carry && <p className="mt-2 text-xs text-muted">A project that is not in that sprint keeps its unfinished tasks in its backlog.</p>}
+          {shared && carry && <p className="mt-2 text-xs text-muted">A project that is not in that sprint keeps its unfinished tasks under Not planned yet.</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button onClick={close}>Cancel</Button>
             <Button variant="primary" disabled={busy} onClick={async () => {
@@ -221,7 +221,7 @@ export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: S
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (s) => <SprintMenu sprint={s} siblings={sprints} /> },
   ];
   return (
-    <DataTable label="Sprints" rows={rows} columns={columns} rowKey={(s) => s.id} href={href} empty={empty ?? <Empty icon={Timer} title="No sprints yet" hint="Create a sprint, then move backlog tasks into it." />}
+    <DataTable label="Sprints" rows={rows} columns={columns} rowKey={(s) => s.id} href={href} empty={empty ?? <Empty icon={Timer} title="No sprints yet" hint="Create a sprint, then add tasks to it." />}
       card={(s) => { const c = counts(s, tasks); return (
         <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{name(s)}<p className="text-[11px] text-faint">{showProject && `${projects(s)} · `}{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
           <div className="mt-1.5 flex items-center gap-2"><Status options={SPRINT_STATUSES} value={s.status} /><span className="text-[11px] text-muted">{c.done}/{c.total}</span></div><Progress className="mt-1.5" value={percent(c.done, c.total)} label={`${s.name} completion`} /></div><SprintMenu sprint={s} siblings={sprints} /></div>
@@ -286,21 +286,21 @@ export function SprintWork({ sprint, tasks, backlog, sprints }: { sprint: Shown;
         <h2 id="sprint-work" className="text-sm font-semibold">Sprint tasks</h2>
         <div className="ml-auto flex flex-wrap gap-2">
           {addable.length > 0 && (
-            <select aria-label="Add a backlog task to this sprint" className="control !w-56" disabled={busy} value="" onChange={(e) => {
+            <select aria-label="Add a task to this sprint" className="control !w-56" disabled={busy} value="" onChange={(e) => {
               const task = addable.find((t) => t.id === e.target.value);
               if (task) move(task.id, partOf(task.project_id), "Added to sprint");
             }}>
-              <option value="">Add from backlog…</option>{addable.map((t) => <option key={t.id} value={t.id}>{t.key} {t.title}</option>)}
+              <option value="">Add a task…</option>{addable.map((t) => <option key={t.id} value={t.id}>{t.key} {t.title}</option>)}
             </select>
           )}
           <Segmented label="Layout" value={view} onChange={(v) => chooseView(v)} options={[{ value: "board", label: "Board", icon: SquareKanban }, { value: "list", label: "List", icon: Table2 }]} />
         </div>
       </div>
-      {tasks.length === 0 ? <Card><Empty title="No tasks in this sprint" hint="Add tasks here or from the backlog on the Sprints page." /></Card> : (
+      {tasks.length === 0 ? <Card><Empty title="No tasks in this sprint" hint="Add tasks here, or from the Sprints page." /></Card> : (
         <>
           {bar()}
           {view === "board" ? <Board tasks={filtered} projectId={shared ? undefined : sprint.project_id} startIn={sprint.project_id} sprintId={sprint.id} includeBacklog={false} />
-            : <TaskTable tasks={filtered} showProject={shared} rowAction={(t) => plans(t.project_id) && t.status !== "done" && <Button small variant="ghost" disabled={busy} onClick={() => move(t.id, null, "Moved to backlog")}>Remove</Button>} />}
+            : <TaskTable tasks={filtered} showProject={shared} rowAction={(t) => plans(t.project_id) && t.status !== "done" && <Button small variant="ghost" disabled={busy} onClick={() => move(t.id, null, "Removed from the sprint")}>Remove</Button>} />}
         </>
       )}
     </section>
@@ -332,7 +332,7 @@ export function SprintPlanner({ project, sprints, tasks }: { project: Project; s
           <select aria-label={`Assignee of ${t.key}`} className="control !w-36" disabled={busy} value={t.assignee_id ?? ""} onChange={(e) => void patch(t, { assignee_id: e.target.value || null }, "Assignee updated")}>
             {choices(team, "Unassigned").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
-          <Button small disabled={busy || (inSprint && t.status === "done")} onClick={() => void patch(t, { sprint_id: inSprint ? null : sprint.id }, inSprint ? "Moved to backlog" : "Added to sprint")}>{inSprint ? <><ArrowLeft size={12} />Remove</> : <>Add<ArrowRight size={12} /></>}</Button>
+          <Button small disabled={busy || (inSprint && t.status === "done")} onClick={() => void patch(t, { sprint_id: inSprint ? null : sprint.id }, inSprint ? "Removed from the sprint" : "Added to sprint")}>{inSprint ? <><ArrowLeft size={12} />Remove</> : <>Add<ArrowRight size={12} /></>}</Button>
         </>
       ) : <span className="text-xs text-muted">{nameOf(t.assignee_id) ?? "Unassigned"}</span>}
     </li>
@@ -340,15 +340,15 @@ export function SprintPlanner({ project, sprints, tasks }: { project: Project; s
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <Card title={`Backlog (${backlog.length})`} flush>
-        {backlog.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{backlog.map((t) => line(t, false))}</ul> : <Empty title="Backlog is empty" />}
+      <Card title={`Not planned yet (${backlog.length})`} flush>
+        {backlog.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{backlog.map((t) => line(t, false))}</ul> : <Empty title="Everything is planned" />}
       </Card>
       <Card flush title={`Planning · ${planned.length} tasks · ${hours} h${ws.upToDate ? ` · ${points} pt` : ""}`} actions={
         <select aria-label="Sprint being planned" className="control !w-48" value={sprint.id} onChange={(e) => setChosen(e.target.value)}>
           {open.map((s) => <option key={s.id} value={s.id}>{s.name}{s.group_id ? " (several projects)" : ""}</option>)}
         </select>
       }>
-        {planned.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{planned.map((t) => line(t, true))}</ul> : <Empty title="Nothing planned yet" hint="Add tasks from the backlog." />}
+        {planned.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{planned.map((t) => line(t, true))}</ul> : <Empty title="Nothing planned yet" hint="Add tasks from Not planned yet." />}
       </Card>
     </div>
   );

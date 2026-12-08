@@ -5,7 +5,7 @@ export type Category = "access" | "requests" | "tasks" | "bugs" | "discussion" |
 export const CATEGORIES: Record<Category, { label: string; icon: LucideIcon }> = {
   access: { label: "Access & members", icon: ShieldCheck }, requests: { label: "Client requests", icon: Inbox },
   tasks: { label: "Tasks", icon: CheckSquare }, bugs: { label: "Bugs", icon: Bug }, discussion: { label: "Comments & mentions", icon: MessageSquare },
-  meetings: { label: "Meetings", icon: CalendarDays }, actions: { label: "Action items", icon: ListChecks }, sprints: { label: "Sprints", icon: Timer },
+  meetings: { label: "Meetings", icon: CalendarDays }, actions: { label: "Follow-ups", icon: ListChecks }, sprints: { label: "Sprints", icon: Timer },
   other: { label: "Other", icon: Bell },
 };
 

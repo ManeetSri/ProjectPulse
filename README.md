@@ -48,12 +48,12 @@ Hierarchy: **Workspace → Projects → Sprints → Tasks / Bugs / Meetings**.
 
 - **Workspaces and people:** many workspaces per account, invitations by link or email, removal and restore, ownership transfer.
 - **Projects:** visible to assigned people only, project roles, support for multiple client accounts, milestones.
-- **Delivery:** sprints (one project each, or one sprint across several), tasks (board, table, backlog), full bug workflow, requirements with approval, test cases with recorded runs, project documents.
-- **Clients:** an admin gives each client either chosen projects or the whole workspace (every project, including later ones), when inviting them or from Members. Clients can submit feature, change, resource and sprint requests with history and files, comment on and accept shared work, and report bugs with follow-up questions.
-- **Meetings:** Zoom links from one central account, recurrence, invitations by email to members and outside guests, requests from Developers and QA, minutes and action items.
+- **Delivery:** sprints (one project each, or one sprint across several), tasks (list or board, with work not yet planned), full bug workflow, requirements with approval, test cases with recorded runs, project documents.
+- **Clients:** an admin gives each client either chosen projects or the whole workspace (every project, including later ones), when inviting them or from Members. Clients can submit feature, change, resource and sprint requests with history and files, comment on and accept shared work, are told when it is finished, and report problems with follow-up questions.
+- **Meetings:** Zoom links from one central account, recurrence, invitations by email to members and outside guests, requests from Developers and QA, minutes and follow-ups.
 - **AI (optional):** drafts and suggestions for planning, requirements, bugs, tests and reports. A person reviews and applies; nothing is saved by itself.
 - **Records:** files with visibility levels, audit log, activity, trash and restore, data export (JSON, CSV, ZIP), task import from CSV.
-- **Experience:** dashboards, reports, search, in-app, email and push notifications, light, dark and system themes, privacy policy and terms.
+- **Experience:** a Home page that says what needs attention next, a short menu with a bottom bar on phones, forms that show the essentials first, reports, search, in-app, email and push notifications, light, dark and system themes, privacy policy and terms.
 
 ## Roles
 

@@ -48,13 +48,27 @@ export const testCaseSchema = z.object({
 export const documentSchema = z.object({ title: text(3, 200, "Title"), kind: z.string(), body: optional(60000), client_visible: z.boolean() });
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
+/** A short code for task and bug numbers: "Mobile app" gives MA, "Website" gives WEB. */
+export function suggestKey(name: string, taken: Iterable<string> = []): string {
+  const words = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  const joined = words.join("");
+  let base = (words.length > 1 ? words.slice(0, 4).map((w) => w[0]).join("") : joined.slice(0, 3)).replace(/^[0-9]+/, "");
+  if (base.length < 2) base = joined.replace(/^[0-9]+/, "").slice(0, 3);
+  if (base.length < 2) base = "PRJ";
+  const used = new Set(taken);
+  let key = base;
+  for (let n = 2; used.has(key); n++) key = `${base.slice(0, 6 - String(n).length)}${n}`;
+  return key;
+}
+
 const projectFields = {
   name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_ids: z.array(z.string()),
   start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), member_ids: z.array(z.string()),
 };
 export const projectCreateSchema = z.object({
   ...projectFields,
-  key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,5}$/, "2–6 letters or digits, starting with a letter"),
+  // Left empty, one is made from the name.
+  key: z.string().trim().toUpperCase().regex(/^([A-Z][A-Z0-9]{1,5})?$/, "2–6 letters or digits, starting with a letter"),
 }).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 export const projectEditSchema = z.object(projectFields).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 

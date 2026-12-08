@@ -1,23 +1,22 @@
-import { redirect } from "next/navigation";
 import { NewMeetingButton } from "@/components/dialogs/meeting-dialog";
 import { MeetingRequestList } from "@/components/features/meeting-requests";
-import { ActionItems, MeetingTable } from "@/components/features/meetings";
+import { ActionItems, Calendar, MeetingTable } from "@/components/features/meetings";
 import { PageHeader, Tabs } from "@/components/ui";
 import { unwrap, withWorkspace } from "@/lib/data";
 import { dateKey, todayIn } from "@/lib/format";
 import { loadMeetings } from "@/lib/meeting-data";
 import { can, canAny } from "@/lib/permissions";
+import { calendarChoice, type Query } from "@/lib/routes";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionItem, MeetingRequest } from "@/lib/types";
 
 export const metadata = { title: "Meetings" };
 
-export default async function Meetings({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ view?: string; month?: string }> }) {
+export default async function Meetings({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<Query> }) {
   const { workspaceId } = await params;
-  const { view = "upcoming", month } = await searchParams;
-  // Older calendar links keep working.
-  if (view === "calendar") redirect(`/w/${workspaceId}/calendar${month ? `?date=${month}-01` : ""}`);
-  if (view === "agenda") redirect(`/w/${workspaceId}/calendar?view=agenda`);
+  const query = await searchParams;
+  // "agenda" is the older name for one way of looking at the calendar.
+  const view = query.view === "agenda" ? "calendar" : typeof query.view === "string" ? query.view : "upcoming";
   const [ctx, [{ meetings, attendance }, actions, requests]] = await withWorkspace(workspaceId, async () => {
     const db = await createClient();
     return Promise.all([
@@ -43,15 +42,17 @@ export default async function Meetings({ params, searchParams }: { params: Promi
   };
   const asks = requests.length > 0 || can(ctx, "meeting.request") || canAny(ctx, "meeting.manage");
   const waiting = requests.filter((r) => r.status === "pending" || r.status === "alternative_proposed").length;
-  const tabs = ([["today", "Today", lists.today.length], ["upcoming", "Upcoming", lists.upcoming.length], ["past", "Past", lists.past.length],
+  const tabs = ([["upcoming", "Upcoming", lists.upcoming.length], ["calendar", "Calendar", undefined], ["today", "Today", lists.today.length], ["past", "Past", lists.past.length],
     ...(asks ? [["requests", "Requests", waiting] as const] : []), ["recurring", "Recurring", lists.recurring.length], ["cancelled", "Cancelled", lists.cancelled.length],
-    ["list", "All", meetings.length], ["actions", "Action items", actions.filter((a) => a.status === "open").length]] as const);
+    ["list", "All", meetings.length], ["actions", "Follow-ups", actions.filter((a) => a.status === "open").length]] as const);
   const active = tabs.some(([key]) => key === view) ? view : "upcoming";
+  const { mode, date } = calendarChoice(query, today);
   return (
     <>
       <PageHeader title="Meetings" description={`Times are shown in ${zone}.`} actions={<NewMeetingButton />} />
       <Tabs active={active} items={tabs.map(([key, label, count]) => ({ key, label, count, href: `/w/${workspaceId}/meetings?view=${key}` }))} />
-      {active === "actions" ? <ActionItems items={actions} showMeeting titles={Object.fromEntries(meetings.map((m) => [m.id, m.title]))} />
+      {active === "calendar" ? <Calendar meetings={meetings} attendance={attendance} view={mode} date={date} />
+        : active === "actions" ? <ActionItems items={actions} showMeeting titles={Object.fromEntries(meetings.map((m) => [m.id, m.title]))} />
         : active === "requests" ? <MeetingRequestList rows={requests} />
         : <MeetingTable key={active} show={active === "upcoming" ? "upcoming" : "all"} meetings={lists[active as keyof typeof lists]} attendance={attendance} newestFirst={["past", "cancelled", "list"].includes(active)} />}
     </>

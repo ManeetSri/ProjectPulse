@@ -66,7 +66,7 @@ export function Roles({ data }: { data: PermissionData }) {
         <h2 id="matrix" className="mb-1 text-sm font-semibold">Permission matrix</h2>
         <p className="mb-3 max-w-3xl text-xs text-muted">
           {manage ? "Tick or untick to customise roles ranked below yours. Boxes with an amber outline differ from the default. " : "Only people who manage roles can change these. "}
-          Changes are enforced by the database and recorded in the audit log.
+          Changes are enforced by the database and recorded in the security history.
         </p>
         <Toolbar>
           <SearchInput value={term} onChange={setTerm} placeholder="Search permissions" />

@@ -140,8 +140,8 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <Chart title="Sprint velocity (estimated hours)" kind="columns" xKey="name" xLabel="Sprint" series={[{ key: "committed", label: "Committed" }, { key: "completed", label: "Completed" }]}
           data={done.filter((s) => s.unestimated_tasks === 0).map((s) => ({ name: s.name, committed: s.committed_hours, completed: s.completed_hours }))} empty="No fully estimated sprint completed"
           note={done.some((s) => s.unestimated_tasks > 0) ? `${done.filter((s) => s.unestimated_tasks > 0).length} sprint(s) left out because some tasks had no estimate.` : "Only completed sprints are counted."} />
-        <div className="min-w-0 lg:col-span-2"><Chart title="Sprint velocity (story points)" kind="columns" xKey="name" xLabel="Sprint" series={[{ key: "committed", label: "Committed" }, { key: "completed", label: "Completed" }]}
-          data={done.filter((s) => (s.committed_points ?? 0) > 0).map((s) => ({ name: s.name, committed: s.committed_points!, completed: s.completed_points ?? 0 }))} empty="No completed sprint with story points in this period" note="Sprints completed before story points existed are not shown." /></div>
+        <div className="min-w-0 lg:col-span-2"><Chart title="Effort points finished per sprint" kind="columns" xKey="name" xLabel="Sprint" series={[{ key: "committed", label: "Committed" }, { key: "completed", label: "Completed" }]}
+          data={done.filter((s) => (s.committed_points ?? 0) > 0).map((s) => ({ name: s.name, committed: s.committed_points!, completed: s.completed_points ?? 0 }))} empty="No finished sprint with effort points in this period" note="Sprints finished before effort points existed are not shown." /></div>
         <Card title="Planned vs completed, with carryover" flush className="lg:col-span-2">
           {done.length === 0 ? <Empty compact title="No completed sprints in this period" /> : (
             <div className="overflow-x-auto"><table className="table"><thead><tr><th>Sprint</th><th>Planned</th><th>Completed</th><th>Carried over</th><th className="w-40">Completion</th></tr></thead><tbody>
@@ -158,8 +158,8 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card title="Tasks by status (now)"><BarList empty="No tasks" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length }))} /></Card>
           {ctx.upToDate && <Card title="Tasks by type"><BarList empty="No tasks" items={TASK_TYPES.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => (t.type ?? "task") === s.value).length }))} /></Card>}
-          {ctx.upToDate && <Chart title="Story points by project" kind="bars" xKey="name" xLabel="Project" series={[{ key: "done", label: "Done" }, { key: "open", label: "Open" }]}
-            data={projects.map((p) => ({ name: p.name, done: tasks.filter((t) => t.project_id === p.id && t.status === "done").reduce((n, t) => n + (t.story_points ?? 0), 0), open: pending.filter((t) => t.project_id === p.id).reduce((n, t) => n + (t.story_points ?? 0), 0) })).filter((d) => d.done + d.open > 0)} empty="No story points recorded" />}
+          {ctx.upToDate && <Chart title="Effort points by project" kind="bars" xKey="name" xLabel="Project" series={[{ key: "done", label: "Done" }, { key: "open", label: "Open" }]}
+            data={projects.map((p) => ({ name: p.name, done: tasks.filter((t) => t.project_id === p.id && t.status === "done").reduce((n, t) => n + (t.story_points ?? 0), 0), open: pending.filter((t) => t.project_id === p.id).reduce((n, t) => n + (t.story_points ?? 0), 0) })).filter((d) => d.done + d.open > 0)} empty="No effort points recorded" />}
           <Card title="Open tasks by priority"><BarList empty="No open tasks" items={flow.taskPriorities.map((s) => ({ label: s.label, tone: s.tone, count: pending.filter((t) => t.priority === s.value).length }))} /></Card>
           {completionTrend}
           <Chart title="Overdue tasks by project" kind="bars" xKey="name" xLabel="Project" series={[{ key: "count", label: "Overdue" }]} data={countBy(overdue, projects.map((p) => ({ value: p.id, label: p.name })), (t) => t.project_id).filter((d) => d.count > 0)} empty="Nothing is overdue" />
@@ -205,10 +205,10 @@ export default async function Reports({ params, searchParams }: { params: Promis
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Chart title="Meetings by type" kind="bars" xKey="name" xLabel="Type" series={[{ key: "count", label: "Meetings" }]} data={countBy(held.filter((m) => m.status !== "cancelled"), MEETING_TYPES, (m) => m.meeting_type).filter((d) => d.count > 0)}
           empty="No meetings in this period" note={held.length ? `${held.filter((m) => m.status === "completed").length} completed, ${held.filter((m) => m.status === "scheduled").length} scheduled, ${held.filter((m) => m.status === "cancelled").length} cancelled.` : undefined} />
-        <Card title="Action items created in period">
-          {items.length === 0 ? <Empty compact title="No action items in this period" /> : (
+        <Card title="Follow-ups created in period">
+          {items.length === 0 ? <Empty compact title="No follow-ups in this period" /> : (
             <div className="space-y-3">
-              <Progress value={percent(items.filter((a) => a.status === "done").length, items.length)} label="Action items completed" />
+              <Progress value={percent(items.filter((a) => a.status === "done").length, items.length)} label="Follow-ups completed" />
               <p className="text-[13px] text-muted">{items.filter((a) => a.status === "done").length} of {items.length} done · {items.filter((a) => a.status === "open" && a.due_date && a.due_date < today).length} overdue</p>
             </div>
           )}
@@ -219,7 +219,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
     body = (
       <>
         <h2 className="mb-2 text-xs font-semibold text-muted">Right now</h2>
-        <Metrics className="mb-4" items={[{ label: "Pending tasks", value: pending.length }, { label: "Overdue tasks", value: overdue.length, tone: overdue.length ? "danger" : undefined }, { label: "Open bugs", value: openBugs.length }, { label: "Overdue action items", value: actions.filter((a) => a.status === "open" && a.due_date && a.due_date < today).length }]} />
+        <Metrics className="mb-4" items={[{ label: "Pending tasks", value: pending.length }, { label: "Overdue tasks", value: overdue.length, tone: overdue.length ? "danger" : undefined }, { label: "Open bugs", value: openBugs.length }, { label: "Overdue follow-ups", value: actions.filter((a) => a.status === "open" && a.due_date && a.due_date < today).length }]} />
         <h2 className="mb-2 text-xs font-semibold text-muted">In the selected period</h2>
         <Metrics className="mb-4" items={[{ label: "Tasks completed", value: completed.length }, { label: "Bugs reported", value: created.length }, { label: "Bug resolution rate", value: rate.rate === null ? "—" : `${rate.rate}%` }, { label: "Sprints completed", value: done.length }]} />
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

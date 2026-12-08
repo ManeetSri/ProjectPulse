@@ -25,8 +25,14 @@ describe("task import checks", () => {
     assert.deepEqual(r.errors, []);
     assert.deepEqual(r.row, { title: "Login page", description: "", type: "story", status: "in_progress", priority: "high", story_points: "5", estimate_hours: "3.5", start_date: "2031-01-01", due_date: "2031-01-09", assignee_id: "u1", labels: ["a", "b"] });
   });
+  test("the words used before and the plain ones both import", () => {
+    for (const [priority, status, type] of [["Critical", "Backlog", "Epic"], ["Urgent", "Not planned yet", "Large goal"]]) {
+      const r = check(["Old file", priority, status, type, "", "", "", "", "", ""]);
+      assert.deepEqual([r.errors, r.row?.priority, r.row?.status, r.row?.type], [[], "critical", "backlog", "epic"], priority);
+    }
+  });
   test("explains every problem and produces no row", () => {
-    const r = check(["x", "urgent", "later", "bug", "1000", "who@test.dev", "01/02/2031", "2031-02-30", "-1", ""]);
+    const r = check(["x", "soonish", "later", "bug", "1000", "who@test.dev", "01/02/2031", "2031-02-30", "-1", ""]);
     assert.equal(r.row, null);
     assert.equal(r.errors.length, 9);
     assert.match(check(["Ok title", "", "", "", "", "", "2031-02-02", "2031-02-01", "", ""]).errors[0], /before the start/);

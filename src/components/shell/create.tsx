@@ -10,7 +10,7 @@ import { TaskDialog } from "../dialogs/task-dialog";
 import { InviteDialog } from "../features/members";
 import { RequestDialog } from "../features/requests";
 import { SprintDialog } from "../features/sprints";
-import { Menu } from "../menu";
+import { Menu, Popover } from "../menu";
 import { buttonClass } from "../ui";
 import { useWorkspace } from "../workspace-context";
 import { WorkspaceDialog } from "../workspaces";
@@ -54,6 +54,15 @@ export function CreateProvider({ children }: { children: ReactNode }) {
 
 export function CreateMenu() {
   const { items, create } = useCreate();
+  const ws = useWorkspace();
+  // A button that vanishes leaves people looking for it; this one says why there is nothing to add.
+  if (!items.length) {
+    return (
+      <Popover label="Create" width={240} triggerClass={`${buttonClass("secondary", true)} !px-2 sm:!px-2.5`} trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}>
+        {() => <p className="p-3 text-[13px] text-muted">{ws.workspace.archived_at ? "This workspace is archived, so nothing can be added." : "There is nothing you can add yet. Ask your workspace admin to put you on a project."}</p>}
+      </Popover>
+    );
+  }
   return (
     <Menu label="Create" width={210} triggerClass={`${buttonClass("primary", true)} !px-2 sm:!px-2.5`}
       trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}

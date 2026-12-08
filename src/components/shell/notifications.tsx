@@ -1,4 +1,5 @@
 "use client";
+import { plainWords } from "@/lib/glossary";
 import { TimeAgo } from "../time-ago";
 import clsx from "clsx";
 import { Bell, BellOff } from "lucide-react";
@@ -120,7 +121,7 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
                         !n.read_at && priorityOf(n) === "critical" && "border-l-2 border-l-danger")}>
                       <category.icon size={15} className="mt-0.5 shrink-0 text-faint" aria-label={category.label} />
                       <span className="min-w-0 flex-1">
-                        <span className={clsx("block text-[13px] break-words", !n.read_at && "font-semibold")}>{n.title}</span>
+                        <span className={clsx("block text-[13px] break-words", !n.read_at && "font-semibold")}>{plainWords(n.title)}</span>
                         {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
                         <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint"><TimeAgo value={n.created_at} />{tag && !n.read_at && <Badge tone={tag.tone}>{tag.label}</Badge>}</span>
                       </span>

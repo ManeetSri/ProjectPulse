@@ -1,8 +1,10 @@
 /** Server-rendered list blocks shared by dashboards and project pages. */
-import { Bug as BugIcon, ExternalLink, Video } from "lucide-react";
+import clsx from "clsx";
+import { ArrowRight, Bug as BugIcon, ChevronRight, ExternalLink, FolderKanban, Video } from "lucide-react";
 import Link from "next/link";
 import { BUG_STATUSES, CLIENT_BUG_LABELS, MEETING_STATUSES, MEETING_TYPES, SEVERITIES, optionOf } from "@/lib/constants";
 import { dateKey, fmtDate, fmtTime } from "@/lib/format";
+import type { Attention } from "@/lib/attention";
 import type { Bug, Meeting, Sprint } from "@/lib/types";
 import { Avatar, AvatarGroup, buttonClass, Empty, Level, Progress, Status } from "./ui";
 
@@ -75,6 +77,57 @@ export function SprintLines({ sprints, base, projects, linkProject, empty = "No 
           <p className="text-[11px] text-faint">{s.start_date ? `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}` : `Ends ${fmtDate(s.end_date)}`}</p>
           <Progress className="mt-1.5" value={s.total ? Math.round((s.done / s.total) * 100) : null} label={`${s.name} progress`} />
           <p className="mt-1 text-[11px] text-muted">{s.total} tasks · {s.done} completed · {s.total - s.done} remaining</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The single most pressing thing, said large, with the way to it. */
+export function NextStep({ item, calm }: { item?: Attention; /** Said when nothing is waiting. */ calm: string }) {
+  return (
+    <section aria-label="Next step" className={clsx("mb-4 flex flex-wrap items-center gap-3 rounded-lg border p-4", item?.urgent ? "border-warning-line bg-warning-soft/40" : "border-line bg-surface")}>
+      <div className="min-w-0 flex-1 basis-56">
+        <p className="text-xs font-semibold text-muted">{item ? "Next step" : "All caught up"}</p>
+        <p className="text-[15px] font-medium break-words">{item ? item.text : calm}</p>
+      </div>
+      {item && <Link href={item.href} className={buttonClass("primary")}>{item.action}<ArrowRight size={14} aria-hidden /></Link>}
+    </section>
+  );
+}
+
+export function AttentionList({ items }: { items: Attention[] }) {
+  if (!items.length) return null;
+  return (
+    <section className="card mb-4 min-w-0" aria-labelledby="attention">
+      <h2 id="attention" className="border-b border-line px-4 py-3 text-[13px] font-semibold">Also needs your attention</h2>
+      <ul className="divide-y divide-line">
+        {items.map((a) => (
+          <li key={a.key}>
+            <Link href={a.href} className="flex items-center gap-3 px-4 py-2.5 text-[13px] hover:bg-hover">
+              <span aria-hidden className={clsx("size-2 shrink-0 rounded-full", a.urgent ? "bg-warning" : "bg-line-strong")} />
+              <span className="min-w-0 flex-1 break-words">{a.text}</span>
+              <ChevronRight size={14} className="shrink-0 text-faint" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function ProjectProgress({ rows, base, empty }: { rows: { id: string; name: string; done: number; total: number; due: string | null }[]; base: string; empty: string }) {
+  if (!rows.length) return <Empty compact icon={FolderKanban} title={empty} />;
+  return (
+    <ul className="divide-y divide-line">
+      {rows.map((p) => (
+        <li key={p.id} className="px-4 py-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <Link href={`${base}/projects/${p.id}`} className="truncate text-[13px] font-medium hover:text-accent-text">{p.name}</Link>
+            {p.due && <span className="shrink-0 text-[11px] text-faint">Due {fmtDate(p.due)}</span>}
+          </div>
+          <Progress className="mt-1" value={p.total ? Math.round((p.done / p.total) * 100) : null} label={`${p.name} progress`} />
+          <p className="text-[11px] text-muted">{p.total ? `${p.done} of ${p.total} done` : "Nothing to measure yet"}</p>
         </li>
       ))}
     </ul>

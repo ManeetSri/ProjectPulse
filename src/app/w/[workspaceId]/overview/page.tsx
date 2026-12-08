@@ -4,13 +4,16 @@ import type { ReactNode } from "react";
 import { Chart } from "@/components/charts";
 import { DashboardControls, ProjectOverview, TaskOverview } from "@/components/features/dashboard";
 import { DashboardGrid, type Widget } from "@/components/features/dashboard-layout";
+import { ClientActions, GettingStarted, MoreDetail, QuickActions, type Step } from "@/components/features/home";
+import { ActionItems } from "@/components/features/meetings";
 import { ClientMilestones } from "@/components/features/milestones";
 import { RequestLines } from "@/components/features/requests";
 import { ActivityList } from "@/components/features/discussion";
 import { ClientTaskList } from "@/components/features/projects";
 import { TaskTable } from "@/components/features/tasks";
-import { BugLines, MeetingLines, SprintLines, type SprintSummary } from "@/components/lists";
-import { BarList, Card, Empty, Metrics, Notice, textLink, type Metric } from "@/components/ui";
+import { AttentionList, BugLines, MeetingLines, NextStep, ProjectProgress, SprintLines, type SprintSummary } from "@/components/lists";
+import { BarList, buttonClass, Card, Empty, Metrics, Notice, textLink, type Metric } from "@/components/ui";
+import { awaitingApproval, clientAttention, teamAttention } from "@/lib/attention";
 import { BUG_DONE, ROLES, optionOf, workflow } from "@/lib/constants";
 import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import type { DashboardLayout } from "@/lib/dashboard-prefs";
@@ -18,13 +21,13 @@ import { dashboardRange } from "@/lib/date-range";
 import { addDays, dateKey, fmtDate, safeZone, todayIn, zonedToUtc } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { workload } from "@/lib/metrics";
-import { can, canVisit, isClient } from "@/lib/permissions";
+import { can, canReviewMeetingRequest, canVisit, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
 import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
-import type { Activity, Bug, ClientMilestone, ClientRequest, ClientTask, Meeting, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
+import type { ActionItem, Activity, Bug, ClientMilestone, ClientRequest, ClientTask, Meeting, MeetingRequest, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Home" };
 
 const RESOLVED = ["verified", "closed"];
 
@@ -96,8 +99,14 @@ export default async function Overview({ params, searchParams }: { params: Promi
   /** Requests still waiting for an answer or for the work. Before the database update there are none. */
   async function openRequests() {
     const result = await db.from("client_requests").select("*").eq("workspace_id", workspaceId).in("status", ["pending", "under_review", "approved"]).order("created_at", { ascending: false }).limit(50);
-    return scoped((result.data ?? []) as ClientRequest[]);
+    return (result.data ?? []) as ClientRequest[];
   }
+
+  // The top of Home is about the viewer, whatever the filters under "More detail" say.
+  const everyUpcoming = unwrap<Meeting[]>(meetingsRes);
+  const myMeetings = everyUpcoming.filter((m) => m.organizer_id === ctx.userId || participants.some((p) => p.meeting_id === m.id && p.user_id === ctx.userId));
+  const meetingsToday = myMeetings.filter((m) => dateKey(m.starts_at, zone) === today);
+  const openProjects = ctx.projects.filter((p) => p.status !== "completed" && p.status !== "archived");
 
   let sprints: SprintSummary[] = [];
   if (client) {
@@ -117,20 +126,25 @@ export default async function Overview({ params, searchParams }: { params: Promi
 
   const first = ctx.profile.full_name.split(" ")[0] || "there";
   const header = (
+    <div className="mb-3">
+      <h1 className="text-[21px] leading-7 font-semibold tracking-tight">{greeting(zone)}, {first}</h1>
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+        <span>{ctx.workspace.name}</span><span aria-hidden>·</span><span>{optionOf(ROLES, ctx.role).label}</span><span aria-hidden>·</span><span>{fmtDate(today)}</span>
+      </p>
+    </div>
+  );
+  const filtered = !!(query.period || query.project || query.from);
+  const filters = (
     <>
-      <div className="mb-3">
-        <h1 className="text-[21px] leading-7 font-semibold tracking-tight">{greeting(zone)}, {first}</h1>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
-          <span>{ctx.workspace.name}{chosen && ` · ${chosen.name}`}</span><span aria-hidden>·</span><span>{optionOf(ROLES, ctx.role).label}</span><span aria-hidden>·</span><span>{fmtDate(today)}</span>
-        </p>
-      </div>
       <DashboardControls range={range} project={chosen?.id ?? ""} layout={layout} />
       {range.rejected && <div className="mb-3"><Notice tone="warning">That date range is not valid, so the last 30 days are shown.</Notice></div>}
       <p className="mb-3 text-xs text-muted">Figures marked “in period” and the activity lists cover {periodLabel}. Everything else shows the current state.</p>
     </>
   );
+  const myMeetingCard = <Card title="Your upcoming meetings" flush actions={<More href={`${base}/meetings?view=calendar`}>Calendar</More>}><MeetingLines meetings={myMeetings.slice(0, 5)} base={base} zone={zone} projects={projectNames} /></Card>;
+  const progressRows = projectRows(openProjects, ctx.members, progress, allBugs, client ? null : allTasks, today).map((r) => ({ id: r.id, name: r.name, done: r.done, total: r.total, due: r.due }));
 
-  const meetingCard = <Card title="Upcoming meetings" flush actions={<More href={`${base}/calendar`}>Calendar</More>}><MeetingLines meetings={meetings} base={base} zone={zone} projects={projectNames} people={people} /></Card>;
+  const meetingCard = <Card title="Upcoming meetings" flush actions={<More href={`${base}/meetings?view=calendar`}>Calendar</More>}><MeetingLines meetings={meetings} base={base} zone={zone} projects={projectNames} people={people} /></Card>;
   const sprintCard = <Card title={sprints.length > 1 ? "Active sprints" : "Current sprint"} flush actions={!client && <More href={`${base}/sprints`}>All sprints</More>}><SprintLines sprints={sprints.slice(0, 4)} base={base} projects={projectNames} linkProject={client} /></Card>;
   const bugList = (list: Bug[], empty: string) => <BugLines bugs={list.slice(0, 6)} base={base} empty={empty} names={client ? undefined : names} projects={projectNames} forClient={client} />;
 
@@ -138,21 +152,27 @@ export default async function Overview({ params, searchParams }: { params: Promi
     const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string; project_id: string } })[]>(
       await db.from("bug_status_history").select("*, bugs!inner(id, key, title, project_id)").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200))
       .filter((h) => (!chosen || h.bugs.project_id === chosen.id) && inPeriod(h.created_at)).slice(0, 8);
-    const shared = (await Promise.all(running.slice(0, 4).map(async (p) => ({ project: p, tasks: unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: p.id })) })))).filter((s) => s.tasks.length);
-    const mine = bugs.filter((b) => b.reporter_id === ctx.userId);
-    const asked = await openRequests();
+    const [everyShared, reviews, replies, everyRequest] = await Promise.all([
+      Promise.all(openProjects.slice(0, 12).map(async (p) => ({ project: p, tasks: unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: p.id })) }))),
+      db.from("work_reviews").select("task_id, verdict, created_at").eq("workspace_id", workspaceId).eq("reviewer_id", ctx.userId),
+      db.from("notifications").select("title, link").eq("workspace_id", workspaceId).eq("user_id", ctx.userId).eq("type", "client_request_update").is("read_at", null).order("created_at", { ascending: false }).limit(20),
+      openRequests(),
+    ]);
+    const shared = everyShared.filter((s) => s.tasks.length && (!chosen || s.project.id === chosen.id)).slice(0, 4);
+    const approvals = awaitingApproval(everyShared.flatMap((s) => s.tasks.map((t) => ({ ...t, project: s.project.name }))), reviews.data ?? [], today);
+    const reported = allBugs.filter((b) => b.reporter_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const items = clientAttention({ base, userId: ctx.userId, approvals, bugs: allBugs, replies: replies.data ?? [], meetingsToday });
     const flow = workflow(ctx.workspace.settings.workflow);
     const milestones = (await Promise.all(running.slice(0, 6).map(async (p) => (((await db.rpc("client_milestones", { p_project: p.id })).data ?? []) as ClientMilestone[]).map((m) => ({ ...m, project: p.name }))))).flat();
     const widgets: Widget[] = [
       { id: "metrics", title: "Summary figures", span: 3, node: <Metrics items={[
         { label: "Shared projects", value: running.length, href: `${base}/projects`, icon: FolderKanban },
-        { label: "Your open reports", value: mine.filter((b) => !BUG_DONE.includes(b.status)).length, href: `${base}/bugs`, icon: BugIcon },
-        { label: "Resolved reports", value: mine.filter((b) => RESOLVED.includes(b.status) && inPeriod(b.closed_at ?? b.resolved_at)).length, hint: "in period", icon: CheckCircle2 },
-        { label: "Upcoming meetings", value: meetingCount, href: `${base}/calendar?view=agenda`, icon: CalendarDays },
+        { label: "Your open reports", value: reported.filter((b) => !BUG_DONE.includes(b.status)).length, href: `${base}/bugs`, icon: BugIcon },
+        { label: "Resolved reports", value: reported.filter((b) => RESOLVED.includes(b.status) && inPeriod(b.closed_at ?? b.resolved_at)).length, hint: "in period", icon: CheckCircle2 },
+        { label: "Upcoming meetings", value: meetingCount, href: `${base}/meetings?view=calendar&mode=agenda`, icon: CalendarDays },
       ]} /> },
       { id: "projects", title: "Projects", span: 2, node: <ProjectOverview rows={rows} /> },
       { id: "sprint", title: "Current sprint", span: 1, node: sprintCard },
-      { id: "requests", title: "Your requests", span: 3, node: <Card title="Your requests" flush actions={<More href={`${base}/requests`} />}><RequestLines rows={asked} empty="You have no open requests" /></Card> },
       { id: "shared", title: "Work shared with you", span: 2, node: (
         <Card title="Work shared with you" flush>
           {shared.length === 0 ? <Empty compact title="Nothing has been shared yet" /> : shared.map((s) => (
@@ -163,7 +183,6 @@ export default async function Overview({ params, searchParams }: { params: Promi
           ))}
         </Card>
       ) },
-      { id: "meetings", title: "Upcoming meetings", span: 1, node: meetingCard },
       { id: "milestones", title: "Milestones", span: 2, node: <ClientMilestones rows={milestones} /> },
       { id: "updates", title: "Updates in period", span: 1, node: (
         <Card title="Updates in period" flush>
@@ -175,12 +194,69 @@ export default async function Overview({ params, searchParams }: { params: Promi
           )}
         </Card>
       ) },
-      { id: "reports", title: "Your reports", span: 2, node: <Card title="Your reports" flush actions={<More href={`${base}/bugs`} />}>{bugList(mine, "You have not reported anything yet")}</Card> },
     ];
-    return <>{header}<DashboardGrid widgets={widgets} layout={layout} /></>;
+    return (
+      <>
+        {header}
+        <ClientActions />
+        <NextStep item={items[0]} calm="Nothing needs you right now. You will be told when something does." />
+        <AttentionList items={items.slice(1)} />
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+          {approvals.length > 0 && (
+            <div id="approvals" className="min-w-0 xl:col-span-2">
+              <Card title={`Waiting for your OK (${approvals.length})`} description="Finished work. Have a look, then accept it or say what should change." flush>
+                <ul className="divide-y divide-line">
+                  {approvals.slice(0, 10).map((t) => (
+                    <li key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                      <div className="min-w-0 flex-1 basis-48"><p className="text-[13px] font-medium break-words">{t.title}</p><p className="text-[11px] text-faint">{t.project} · finished {fmtDate(t.completed_at!, zone)}</p></div>
+                      <Link href={`${base}/shared/${t.id}`} className={buttonClass("secondary", true)}>Review</Link>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            </div>
+          )}
+          <Card title="How your projects are going" flush actions={<More href={`${base}/projects`} />}><ProjectProgress rows={progressRows} base={base} empty="No project has been shared with you yet" /></Card>
+          {myMeetingCard}
+          <Card title="Your requests" flush actions={<More href={`${base}/requests`} />}><RequestLines rows={everyRequest.slice(0, 5)} empty="You have no open requests" /></Card>
+          <Card title="Problems you reported" flush actions={<More href={`${base}/bugs`} />}>{bugList(reported, "You have not reported anything")}</Card>
+        </div>
+        <MoreDetail open={filtered}>{filters}<DashboardGrid widgets={widgets} layout={layout} /></MoreDetail>
+      </>
+    );
   }
 
-  const asked = canVisit(ctx, "requests") ? await openRequests() : [];
+  const manages = manager && can(ctx, "client_request.review");
+  const admin = can(ctx, "project.create") && can(ctx, "workspace.manage_members");
+  const [everyRequest, followUpsRes, reviewsRes, meetingRequestsRes, invited] = await Promise.all([
+    canVisit(ctx, "requests") ? openRequests() : [],
+    db.from("action_items").select("*").eq("workspace_id", workspaceId).eq("assignee_id", ctx.userId).eq("status", "open").order("due_date", { ascending: true, nullsFirst: false }),
+    manages ? db.from("work_reviews").select("task_id, verdict, created_at").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(300) : null,
+    manager ? db.from("meeting_requests").select("id, project_id, title").eq("workspace_id", workspaceId).eq("status", "pending").limit(50) : null,
+    // Only matters while someone is still alone in a new workspace.
+    admin && ctx.members.length < 2 ? db.from("invitations").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId) : null,
+  ]);
+  const asked = scoped(everyRequest);
+  const followUps = unwrap<ActionItem[]>(followUpsRes);
+  const followUpTitles = followUps.length ? unwrap<{ id: string; title: string }[]>(await db.from("meetings").select("id, title").in("id", followUps.map((a) => a.meeting_id))) : [];
+  const myTasks = allTasks.filter((t) => t.assignee_id === ctx.userId && t.status !== "done");
+  const everyOpenBug = allBugs.filter((b) => !BUG_DONE.includes(b.status));
+  const bugsForMe = everyOpenBug.filter((b) => b.assignee_id === ctx.userId);
+  const reportedByMe = everyOpenBug.filter((b) => b.reporter_id === ctx.userId && b.assignee_id !== ctx.userId);
+  const attention = teamAttention({
+    base, userId: ctx.userId, today, focus: manager ? "manager" : qa ? "tester" : "developer",
+    tasks: allTasks, bugs: allBugs, meetingsToday, followUps,
+    requests: manages ? everyRequest : [],
+    meetingRequests: ((meetingRequestsRes?.data ?? []) as MeetingRequest[]).filter((r) => canReviewMeetingRequest(ctx, r.project_id)),
+    reviews: reviewsRes?.data ?? [],
+    unstaffed: can(ctx, "project.access_all") && openProjects.length
+      ? ctx.members.filter((m) => ["project_manager", "developer", "qa"].includes(m.role) && !ctx.projects.some((p) => p.member_ids.includes(m.user_id))) : [],
+  });
+  const steps: Step[] = admin ? [
+    { kind: "project", label: "Create your first project", hint: "Everything else lives inside one.", done: ctx.projects.length > 0 },
+    { kind: "invite", label: "Invite your team or client", hint: "They get an email with a link to join.", done: ctx.members.length > 1 || !!invited?.count },
+    { kind: "task", label: "Add a first task", hint: "Say what needs doing, who does it and by when.", done: allTasks.length > 0 },
+  ] : [];
   const flow = workflow(ctx.workspace.settings.workflow, chosen?.settings);
   const mine = pending.filter((t) => t.assignee_id === ctx.userId);
   const myBugs = openBugs.filter((b) => b.assignee_id === ctx.userId);
@@ -200,7 +276,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 7);
 
   const distribution = (
-    <Card title="Tasks by status" actions={<More href={`${base}/board`}>Board</More>}>
+    <Card title="Tasks by status" actions={<More href={`${base}/tasks?layout=board`}>Board</More>}>
       <BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${base}/tasks` }))} />
     </Card>
   );
@@ -238,7 +314,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     { label: "Ready for QA", value: toVerify.length, tone: toVerify.length ? "warning" : undefined, href: `${base}/bugs?scope=verify`, icon: CircleDot },
     { label: "Reopened bugs", value: reopened.length, tone: reopened.length ? "danger" : undefined, href: `${base}/bugs`, icon: AlertTriangle },
     { label: "Open critical & major", value: severe.length, href: `${base}/bugs`, icon: BugIcon },
-    { label: "Tasks in QA testing", value: testing.length, href: `${base}/board`, icon: ListTodo },
+    { label: "Tasks in QA testing", value: testing.length, href: `${base}/tasks?layout=board`, icon: ListTodo },
     { label: "My open tasks", value: mine.length, hint: `${overdue(mine).length} overdue`, href: `${base}/tasks?scope=mine`, icon: ListTodo },
     { label: "Resolved bugs", value: resolved.length, hint: "verified or closed in period", icon: CheckCircle2 },
   ] : [
@@ -281,7 +357,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     w("recent", "Recently updated bugs", 3, <Card title="Recently updated bugs" flush actions={<More href={`${base}/bugs`} />}>{bugList(bugs, "No bugs yet")}</Card>),
   ] : [
     metricStrip,
-    w("tasks", "My work", 2, <TaskOverview tasks={tasks} since={since} until={until} title="My work" />),
+    w("tasks", "My tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} title="My tasks" />),
     w("sprint", "Current sprint", 1, sprintCard),
     w("bugs", "Bugs assigned to me", 2, <Card title={`Bugs assigned to me (${myBugs.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(myBugs, "No open bugs assigned to you")}</Card>),
     w("deadlines", "Upcoming deadlines", 1, deadlineCard),
@@ -292,5 +368,27 @@ export default async function Overview({ params, searchParams }: { params: Promi
     w("activity", "My activity", 3, activityCard),
   ];
 
-  return <>{header}<DashboardGrid widgets={widgets} layout={layout} /></>;
+  return (
+    <>
+      {header}
+      <QuickActions />
+      {steps.length > 0 && <GettingStarted steps={steps} />}
+      <NextStep item={attention[0]} calm="Nothing is waiting on you right now." />
+      <AttentionList items={attention.slice(1)} />
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
+        {(!manager || myTasks.length > 0) && (
+          <section className="min-w-0 xl:col-span-2" aria-labelledby="home-tasks">
+            <div className="mb-2 flex items-baseline justify-between gap-2"><h2 id="home-tasks" className="text-sm font-semibold">Your tasks</h2><More href={`${base}/tasks?scope=mine`} /></div>
+            <TaskTable compact tasks={myTasks} pageSize={8} empty={<Empty compact title="No open tasks assigned to you" />} />
+          </section>
+        )}
+        {manager && <Card title="How the projects are going" flush actions={<More href={`${base}/projects`} />}><ProjectProgress rows={progressRows} base={base} empty="No project yet" /></Card>}
+        {myMeetingCard}
+        {(!manager || bugsForMe.length > 0) && <Card title={`Bugs for you (${bugsForMe.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(bugsForMe, "No open bugs assigned to you")}</Card>}
+        {reportedByMe.length > 0 && <Card title={`Bugs you reported (${reportedByMe.length})`} flush actions={<More href={`${base}/bugs`} />}>{bugList(reportedByMe, "")}</Card>}
+        {followUps.length > 0 && <div id="follow-ups" className="min-w-0"><ActionItems items={followUps} showMeeting titles={Object.fromEntries(followUpTitles.map((m) => [m.id, m.title]))} /></div>}
+      </div>
+      <MoreDetail open={filtered}>{filters}<DashboardGrid widgets={widgets} layout={layout} /></MoreDetail>
+    </>
+  );
 }

@@ -29,7 +29,7 @@ import { Files } from "./files";
 import { HistoryPanel } from "./history-panel";
 
 const ACTION_LABEL: Record<string, string> = {
-  triaged: "Mark triaged", assigned: "Assign", in_progress: "Start work", fixed: "Mark fixed", ready_for_qa: "Send to QA",
+  triaged: "Mark reviewed", assigned: "Assign", in_progress: "Start work", fixed: "Mark fixed", ready_for_qa: "Send to QA",
   verified: "Verify fix", closed: "Close", reopened: "Reopen", rejected: "Reject", duplicate: "Mark duplicate",
 };
 
@@ -174,7 +174,7 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
   const defs: FilterDef[] = [
     { key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) },
     ...(view === "list" ? [{ key: "status", label: "Status", options: f.bugStatuses }] : []),
-    { key: "severity", label: "Severity", options: f.severities },
+    { key: "severity", label: "How bad", options: f.severities },
     { key: "priority", label: "Priority", options: BUG_PRIORITIES },
     ...(client ? [] : [{ key: "assignee", label: "Assignee", options: [{ value: "none", label: "Unassigned" }, ...team] }, { key: "reporter", label: "Reporter", options: choices(ws.members) }]),
     { key: "environment", label: "Environment", options: ENVIRONMENTS },
@@ -214,7 +214,7 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
       { key: "title", header: "Title", sort: (b) => b.title.toLowerCase(), className: "w-full min-w-48", cell: (b) => <div className="max-w-lg"><Link href={`${base}/bugs/${b.id}`} className={clsx(rowLink, "break-words")}>{b.title}</Link>{b.kind === "feedback" && <span className="ml-2"><Badge tone="info">Feedback</Badge></span>}</div> },
       { key: "project", header: "Project", from: "xl", sort: (b) => projectOf(b.project_id)?.name ?? "", cell: (b) => <span className="whitespace-nowrap text-muted">{projectOf(b.project_id)?.name}</span> },
       { key: "environment", header: "Environment", from: "2xl", sort: (b) => b.environment, cell: (b) => optionOf(ENVIRONMENTS, b.environment).label },
-      { key: "severity", header: "Severity", sort: severityRank, cell: (b) => <Level options={flow(b.project_id).severities} value={b.severity} /> },
+      { key: "severity", header: "How bad", sort: severityRank, cell: (b) => <Level options={flow(b.project_id).severities} value={b.severity} /> },
       { key: "priority", header: "Priority", from: "lg", sort: (b) => BUG_PRIORITIES.findIndex((p) => p.value === b.priority), cell: (b) => <Level options={BUG_PRIORITIES} value={b.priority} /> },
       { key: "status", header: "Status", sort: (b) => f.bugStatuses.findIndex((s) => s.value === b.status), cell: (b) => <Status options={flow(b.project_id).bugStatuses} value={b.status} /> },
       ...(client ? [] : [{ key: "assignee", header: "Assignee", from: "lg" as const, sort: (b: Bug) => nameOf(b.assignee_id) ?? "~", cell: (b: Bug) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(b.assignee_id)} /></span> }]),
@@ -383,7 +383,7 @@ export function BugView({ bug: source, comments, attachments, history, activity,
         <aside className="min-w-0">
           <Card title="Properties"><dl>
             <Row label="Status"><Status options={f.bugStatuses} value={bug.status} /></Row>
-            <Row label="Severity">{canEdit(fields, "severity") ? select("severity", "Severity", f.severities) : <Level options={f.severities} value={bug.severity} />}</Row>
+            <Row label="How bad">{canEdit(fields, "severity") ? select("severity", "How bad", f.severities) : <Level options={f.severities} value={bug.severity} />}</Row>
             <Row label="Priority">{canEdit(fields, "priority") ? select("priority", "Priority", BUG_PRIORITIES) : <Level options={BUG_PRIORITIES} value={bug.priority} />}</Row>
             {bug.reporter_priority && <Row label="Reporter says"><Level options={BUG_PRIORITIES} value={bug.reporter_priority} /></Row>}
             <Row label="Assignee">{canEdit(fields, "assignee_id") ? (

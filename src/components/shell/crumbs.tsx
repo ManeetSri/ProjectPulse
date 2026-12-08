@@ -31,7 +31,7 @@ export function Breadcrumbs() {
   const { trail } = useContext(Ctx);
   const base = `/w/${ws.workspace.id}`;
   const section = pathname.split("/")[3] ?? "overview";
-  const items: Crumb[] = trail ?? [{ label: sectionLabel(section) }];
+  const items: Crumb[] = trail ?? [{ label: sectionLabel(ws, section) }];
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex min-w-0 items-center gap-1 text-[13px]">

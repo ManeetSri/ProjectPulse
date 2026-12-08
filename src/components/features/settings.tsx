@@ -313,12 +313,12 @@ export function WorkflowEditor() {
   );
   return (
     <>
-      <p className="mb-3 text-[13px] text-muted">Rename stages, priorities and severities, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
+      <p className="mb-3 text-[13px] text-muted">Rename stages, priorities and bug levels, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
         {group("Task workflow", "taskLabels", TASK_STATUSES, true)}
         {group("Bug workflow", "bugLabels", BUG_STATUSES)}
         {group("Task priorities", "priorityLabels", TASK_PRIORITIES)}
-        {group("Bug severities", "severityLabels", SEVERITIES)}
+        {group("How bad a bug is", "severityLabels", SEVERITIES)}
       </div>
       <div className="mt-4 flex justify-end"><Button variant="primary" disabled={busy || locked} onClick={() => void save({ ...ws.workspace.settings, workflow: draft }, "Workflow saved")}>Save workflow settings</Button></div>
     </>

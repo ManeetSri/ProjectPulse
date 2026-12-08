@@ -155,8 +155,8 @@ export function Backlog({ project, tasks, sprints }: { project: Project; tasks: 
   const manages = canManageProject(ws, project.id);
   return (
     <>
-      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="Add backlog item" />)}
-      <TaskTable tasks={filtered} showProject={false} emptyHint="The backlog is empty."
+      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="New task" />)}
+      <TaskTable tasks={filtered} showProject={false} emptyHint="Everything is planned."
         rowAction={manages && open.length ? (t) => (
           <select aria-label={`Add ${t.key} to sprint`} className="control !w-32" disabled={busy} value=""
             onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: e.target.value }).eq("id", t.id).select("id")), `${t.key} added to sprint`)}>
@@ -219,7 +219,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         <p className="text-[13px] text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
       </Card>
       <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
-        <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Backlog and Done are always available.</p>
+        <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Not planned yet and Done are always available.</p>
         <div className="space-y-2">
           {TASK_STATUSES.map((s) => (
             <div key={s.value} className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3">

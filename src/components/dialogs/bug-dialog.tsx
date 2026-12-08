@@ -45,34 +45,36 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
   const lock = (n: string) => !canEdit(editable, n);
   const triage = canTriage(ws, projectId);
 
+  // What someone reporting needs to say comes first; the rest is for whoever looks into it.
   const fields: Field[] = [
-    { name: "project_id", label: "Project", section: "Summary", type: "select", required: true, disabled: !!bug, options: (bug ? ws.projects : reportable).map((p) => ({ value: p.id, label: p.name })) },
-    { name: "kind", label: "Type", type: "select", half: true, options: BUG_KINDS, disabled: lock("kind") },
-    { name: "severity", label: "Severity", type: "select", half: true, options: flow(projectId).severities, disabled: lock("severity") },
-    { name: "title", label: "Title", required: true, placeholder: "One line describing the problem", disabled: lock("title") },
-    { name: "description", label: "Description", type: "textarea", disabled: lock("description") },
-    { name: "steps", label: "Steps to reproduce", section: "Reproduction", placeholder: "1. …\n2. …", type: "textarea", disabled: lock("steps") },
-    { name: "expected_result", label: "Expected result", type: "textarea", rows: 2, half: true, disabled: lock("expected_result") },
-    { name: "actual_result", label: "Actual result", type: "textarea", rows: 2, half: true, disabled: lock("actual_result") },
-    { name: "environment", label: "Environment", section: "Environment and triage", type: "select", half: true, options: ENVIRONMENTS, disabled: lock("environment") },
-    { name: "app_version", label: "App / build version", half: true, disabled: lock("app_version") },
-    { name: "priority", label: "Priority", type: "select", half: true, options: BUG_PRIORITIES, hidden: client, disabled: lock("priority") },
-    { name: "reporter_priority", label: "How urgent is it for you? (optional)", type: "select", half: true, options: [{ value: "", label: "Not stated" }, ...BUG_PRIORITIES], hidden: !client || !!bug },
-    { name: "assignee_id", label: "Assigned developer", type: "select", half: true, hidden: !triage, options: (v) => choices(teamOf(ws, v.project_id), "Unassigned") },
+    { name: "project_id", label: "Project", type: "select", required: true, disabled: !!bug, options: (bug ? ws.projects : reportable).map((p) => ({ value: p.id, label: p.name })) },
+    { name: "title", label: client ? "What is wrong?" : "Title", required: true, placeholder: "One line describing the problem", disabled: lock("title") },
+    { name: "description", label: "What happened", type: "textarea", rows: 4, placeholder: "What you did, what you saw and what you expected", disabled: lock("description") },
+    { name: "reporter_priority", label: "How urgent is it for you?", type: "select", half: true, options: [{ value: "", label: "Not sure" }, ...BUG_PRIORITIES], hidden: !client || !!bug },
+    { name: "steps", label: "Steps to reproduce", placeholder: "1. …\n2. …", type: "textarea", disabled: lock("steps"), advanced: client },
+    { name: "severity", label: "How bad is it?", type: "select", half: true, options: flow(projectId).severities, disabled: lock("severity"), hidden: client },
+    { name: "assignee_id", label: "Who fixes it", type: "select", half: true, hidden: !triage, options: (v) => choices(teamOf(ws, v.project_id), "Unassigned") },
+    { name: "kind", label: "Type", type: "select", half: true, options: BUG_KINDS, disabled: lock("kind"), advanced: true },
+    { name: "priority", label: "Priority", type: "select", half: true, options: BUG_PRIORITIES, hidden: client, disabled: lock("priority"), advanced: true },
+    { name: "expected_result", label: "Expected result", type: "textarea", rows: 2, half: true, hidden: client, disabled: lock("expected_result"), advanced: true },
+    { name: "actual_result", label: "Actual result", type: "textarea", rows: 2, half: true, hidden: client, disabled: lock("actual_result"), advanced: true },
+    { name: "environment", label: "Where it happens", type: "select", half: true, options: ENVIRONMENTS, hidden: client, disabled: lock("environment"), advanced: true },
+    { name: "app_version", label: "App / build version", half: true, hidden: client, disabled: lock("app_version"), advanced: true },
     {
-      name: "related_task_id", label: "Related task", type: "select", hidden: client, disabled: lock("related_task_id"),
+      name: "related_task_id", label: "Related task", type: "select", hidden: client, disabled: lock("related_task_id"), advanced: true,
       options: (v) => [{ value: "", label: "None" }, ...(tasks ?? []).filter((t) => t.project_id === v.project_id).map((t) => ({ value: t.id, label: `${t.key} ${t.title}` }))],
     },
-    { name: "client_visible", label: "Visible to clients on this project (internal comments stay hidden)", type: "checkbox", hidden: !triage },
+    { name: "client_visible", label: "Show to clients on this project (internal comments stay hidden)", type: "checkbox", hidden: !triage, advanced: true },
   ];
 
   return (
-    <Modal title={bug ? `Edit ${bug.key}` : "Report a bug"} onClose={onClose} wide>
+    <Modal title={bug ? `Edit ${bug.key}` : client ? "Report a problem" : "Report a bug"} onClose={onClose} wide>
       {tasks === null ? <div className="space-y-3" role="status"><span className="sr-only">Loading…</span><div className="skeleton h-8" /><div className="skeleton h-24" /></div> : (
         <>
         {(!bug || canEdit(editable, "description")) && <div className="mb-3 empty:hidden"><AssistButton feature="bug_draft" label={bug ? "Improve with AI" : "Structure with AI"} projectId={projectId}
           initial={{ idea: [form.values.title, form.values.description, form.values.steps && `Steps: ${form.values.steps}`, form.values.expected_result && `Expected: ${form.values.expected_result}`, form.values.actual_result && `Actual: ${form.values.actual_result}`].filter(Boolean).join("\n\n") }} use={{ label: "Fill the form", run: fill }} /></div>}
         <Form key={form.key} fields={fields} schema={bugSchema} defaults={form.defaults} submitLabel={bug ? "Save changes" : "Submit report"} onCancel={onClose}
+          moreOpen={!!(form.defaults.expected_result || form.defaults.actual_result || form.defaults.related_task_id || form.defaults.app_version)}
           onValues={(v) => { setProjectId(v.project_id); form.onValues(v); }}
           onSubmit={async (v) => {
             const row = {

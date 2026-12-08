@@ -25,6 +25,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 export type Viewer = {
   userId: string; role: Role; workspace: Workspace; projects: Project[];
   permissions: string[]; projectPermissions: Record<string, string[]>;
+  /** Present for signed-in pages: whether AI help is set up and switched on. */
+  ai?: { configured: boolean; enabled: boolean };
 };
 
 export const isWritable = (v: Viewer) => !v.workspace.archived_at;
