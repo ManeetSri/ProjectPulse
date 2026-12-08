@@ -20,6 +20,7 @@ import { isUuid } from "@/lib/ids";
 import { workload } from "@/lib/metrics";
 import { can, canVisit, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
+import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity, Bug, ClientMilestone, ClientRequest, ClientTask, Meeting, ProgressRow, Sprint, StatusEvent, Task } from "@/lib/types";
 
@@ -105,8 +106,13 @@ export default async function Overview({ params, searchParams }: { params: Promi
       return r?.sprint_name && r.sprint_end ? [{ id: p.id, project_id: p.id, name: r.sprint_name, status: "active" as const, start_date: "", end_date: r.sprint_end, total: r.sprint_total, done: r.sprint_done }] : [];
     });
   } else {
-    const active = scoped(unwrap<Sprint[]>(sprintsRes));
-    sprints = active.map((s) => { const own = tasks.filter((t) => t.sprint_id === s.id); return { ...s, total: own.length, done: own.filter((t) => t.status === "done").length }; });
+    // A sprint across several projects is one line, counted from the parts in view.
+    const active = groupSprints(scoped(unwrap<Sprint[]>(sprintsRes)));
+    sprints = active.map((s) => {
+      const ids = new Set(s.parts.map((p) => p.id));
+      const own = tasks.filter((t) => ids.has(t.sprint_id ?? ""));
+      return { ...s, project_ids: s.parts.map((p) => p.project_id), total: own.length, done: own.filter((t) => t.status === "done").length };
+    });
   }
 
   const first = ctx.profile.full_name.split(" ")[0] || "there";
@@ -189,7 +195,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const soon = addDays(today, 14);
   const deadlines = [
     ...(manager ? pending : mine).filter((t) => t.due_date && t.due_date >= today && t.due_date <= soon).map((t) => ({ id: t.id, date: t.due_date!, title: t.title, meta: `${t.key} · task`, href: `${base}/tasks/${t.id}` })),
-    ...sprints.filter((s) => s.end_date <= soon).map((s) => ({ id: s.id, date: s.end_date, title: s.name, meta: `${projectNames[s.project_id]} · sprint ends`, href: `${base}/sprints/${s.id}` })),
+    ...sprints.filter((s) => s.end_date <= soon).map((s) => ({ id: s.id, date: s.end_date, title: s.name, meta: `${(s.project_ids ?? [s.project_id]).map((id) => projectNames[id]).join(", ")} · sprint ends`, href: `${base}/sprints/${s.id}` })),
     ...running.filter((p) => p.deadline && p.deadline >= today && p.deadline <= soon).map((p) => ({ id: p.id, date: p.deadline!, title: p.name, meta: "Project deadline", href: `${base}/projects/${p.id}` })),
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 7);
 

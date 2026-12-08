@@ -58,10 +58,14 @@ export const projectCreateSchema = z.object({
 }).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 export const projectEditSchema = z.object(projectFields).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 
-export const sprintSchema = z.object({
+const sprintFields = {
   name: text(2, 80, "Name"), goal: optional(1000),
   start_date: date.min(1, "Start date is required"), end_date: date.min(1, "End date is required"),
-}).refine(...ordered("start_date", "end_date", "End date is before the start date"));
+};
+export const sprintSchema = z.object(sprintFields).refine(...ordered("start_date", "end_date", "End date is before the start date"));
+/** A new sprint may cover several projects. */
+export const newSprintSchema = z.object({ ...sprintFields, project_ids: z.array(z.string()).min(1, "Choose at least one project") })
+  .refine(...ordered("start_date", "end_date", "End date is before the start date"));
 
 export const taskSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), title: text(2, 200, "Title"), description: optional(20000),

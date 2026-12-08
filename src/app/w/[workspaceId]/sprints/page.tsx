@@ -3,6 +3,7 @@ import { NewSprintButton, SprintDirectory, SprintPlanner } from "@/components/fe
 import { Card, Empty, PageHeader, Tabs, textLink } from "@/components/ui";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { canVisit } from "@/lib/permissions";
+import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
 import type { Sprint, Task } from "@/lib/types";
 import Link from "next/link";
@@ -29,7 +30,7 @@ export default async function Sprints({ params, searchParams }: { params: Promis
   return (
     <>
       {header}
-      <Tabs active={planning ? "plan" : "all"} items={[{ key: "all", label: "All sprints", href: `/w/${workspaceId}/sprints`, count: sprints.length }, { key: "plan", label: "Planning", href: `/w/${workspaceId}/sprints?view=plan${wanted ? `&project=${wanted}` : ""}` }]} />
+      <Tabs active={planning ? "plan" : "all"} items={[{ key: "all", label: "All sprints", href: `/w/${workspaceId}/sprints`, count: groupSprints(sprints).length },{ key: "plan", label: "Planning", href: `/w/${workspaceId}/sprints?view=plan${wanted ? `&project=${wanted}` : ""}` }]} />
       {planning ? (
         <>
           <Tabs label="Project" active={project.id} items={open.map((p) => ({ key: p.id, label: p.name, href: `/w/${workspaceId}/sprints?view=plan&project=${p.id}` }))} />

@@ -8,8 +8,8 @@ State on 8 December 2026. **Deployed and in use; some live checks remain.**
 |---|---|
 | Supabase project | ✅ Created |
 | Test data | ✅ Removed: no accounts, workspaces or files. Leftover queue rows cleared; 344 audit rows kept |
-| Database updates 01–27 | ✅ Applied (functions for 25–27 present, checked 8 December) |
-| Database update 28 (client access levels) | ❌ Not applied |
+| Database updates 01–28 | ✅ Applied (checked 8 December) |
+| Database update 29 (shared sprints) | ❌ Not applied |
 | Gmail SMTP | ✅ Settings in `.env.local`; invitations accepted by Gmail from the live site. Inbox (not spam) not yet confirmed |
 | Firebase (push) | ⚠️ Settings in `.env.local`; never tried on a device |
 | Code | ✅ Merged into `main` up to 7 December (pull request 8) |
@@ -21,12 +21,12 @@ State on 8 December 2026. **Deployed and in use; some live checks remain.**
 
 ## What is left, in order
 
-### 1. Database: update 28 is waiting
+### 1. Database: update 29 is waiting
 
-Updates 01–27 are applied. Update 28 lets a client be given the whole workspace. Run it before deploying the code that uses it; the current site keeps working with it, and it changes nobody's access. Build and copy it, then paste into Supabase → SQL Editor and press **Run** once:
+Updates 01–28 are applied. Update 29 lets one sprint cover several projects. Run it before deploying the code that uses it; the current site keeps working with it, and it changes no record. Build and copy it, then paste into Supabase → SQL Editor and press **Run** once:
 
 ```bash
-npm run db:bundle -- --from 20261214 && pbcopy < supabase/upgrade.sql
+npm run db:bundle -- --from 20261215 && pbcopy < supabase/upgrade.sql
 ```
 
 For this or any later update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.

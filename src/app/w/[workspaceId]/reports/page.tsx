@@ -8,6 +8,7 @@ import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { burndown, countBy, openedVsClosed, resolution, velocity, weekOf, workload } from "@/lib/metrics";
 import { can, canVisit } from "@/lib/permissions";
+import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionItem, Bug, Meeting, Sprint, StatusEvent, Task } from "@/lib/types";
 
@@ -41,14 +42,17 @@ export default async function Reports({ params, searchParams }: { params: Promis
   const [allTasks, allBugs, allSprints, meetings, actions] = await Promise.all([
     scoped<Task>("tasks"), scoped<Bug>("bugs"), scoped<Sprint>("sprints"), scoped<Meeting>("meetings"), scoped<ActionItem>("action_items"),
   ]);
-  const sprint = isUuid(query.sprint) ? allSprints.find((s) => s.id === query.sprint) : undefined;
+  // A sprint across several projects is reported as one, from the parts in view.
+  const grouped = groupSprints(allSprints);
+  const sprint = isUuid(query.sprint) ? grouped.find((s) => s.parts.some((p) => p.id === query.sprint)) : undefined;
+  const inSprint = (task: Task, of: NonNullable<typeof sprint>) => of.parts.some((p) => p.id === task.sprint_id);
   const flow = workflow(ctx.workspace.settings.workflow, project?.settings);
   const picked = (value: string | string[] | undefined, options: { value: string }[]) => [value ?? []].flat().filter((v) => options.some((o) => o.value === v));
   const taskStatus = picked(query.tstatus, flow.taskStatuses), bugStatus = picked(query.bstatus, flow.bugStatuses);
   // The status choice narrows the records themselves, so every figure, chart and table below agrees.
-  const tasks = allTasks.filter((t) => (!sprint || t.sprint_id === sprint.id) && (!member || t.assignee_id === member.user_id) && (!taskStatus.length || taskStatus.includes(t.status)));
+  const tasks = allTasks.filter((t) => (!sprint || inSprint(t, sprint)) &&(!member || t.assignee_id === member.user_id) && (!taskStatus.length || taskStatus.includes(t.status)));
   const bugs = allBugs.filter((b) => (!member || b.assignee_id === member.user_id) && (!bugStatus.length || bugStatus.includes(b.status)));
-  const sprints = sprint ? [sprint] : allSprints;
+  const sprints = sprint ? [sprint] : grouped;
   const inRange = (value: string | null) => !!value && dateKey(value, zone) >= from && dateKey(value, zone) <= to;
 
   const done = velocity(sprints.filter((s) => inRange(s.completed_at))).slice(-10);
@@ -127,8 +131,8 @@ export default async function Reports({ params, searchParams }: { params: Promis
       </div>
     );
   } else if (tab === "sprints") {
-    const focus = sprint ?? allSprints.filter((s) => s.status === "active").sort((a, b) => a.end_date.localeCompare(b.end_date))[0];
-    const chart = focus ? burndown(focus, allTasks.filter((t) => t.sprint_id === focus.id), today, zone) : null;
+    const focus = sprint ?? grouped.filter((s) => s.status === "active").sort((a, b) => a.end_date.localeCompare(b.end_date))[0];
+    const chart = focus ? burndown(focus, allTasks.filter((t) => inSprint(t, focus)), today, zone) : null;
     body = (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {focus && chart && <div className="min-w-0 lg:col-span-2"><Chart title={`Burndown: ${focus.name} (${chart.unit})`} kind="lines" xKey="day" xLabel="Day" data={chart.data} series={[{ key: "remaining", label: "Remaining" }, { key: "ideal", label: "Ideal", dashed: true }]} empty="This sprint has no tasks" note="Pick another sprint with the Sprint filter." /></div>}
@@ -235,7 +239,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
       <form className="card mb-4 flex flex-wrap items-end gap-3 p-3" method="get" key={keep.toString()}>
         <input type="hidden" name="tab" value={tab} />
         {select("project", "Project", project?.id, ctx.projects.map((p) => ({ value: p.id, label: p.name })), "All projects")}
-        {["overview", "sprints", "tasks"].includes(tab) && select("sprint", "Sprint", sprint?.id, allSprints.map((s) => ({ value: s.id, label: s.name })), "All sprints")}
+        {["overview", "sprints", "tasks"].includes(tab) && select("sprint", "Sprint", sprint?.id, grouped.map((s) => ({ value: s.id, label: s.name })), "All sprints")}
         {managers && ["tasks", "bugs", "team"].includes(tab) && select("member", "Team member", member?.user_id, ctx.members.filter((m) => m.role !== "client").map((m) => ({ value: m.user_id, label: m.name })), "Everyone")}
         {TASK_TABS.includes(tab) ? statuses("tstatus", "Task status", flow.taskStatuses, taskStatus) : carried("tstatus", taskStatus)}
         {BUG_TABS.includes(tab) ? statuses("bstatus", "Bug status", flow.bugStatuses, bugStatus) : carried("bstatus", bugStatus)}

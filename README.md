@@ -48,7 +48,7 @@ Hierarchy: **Workspace → Projects → Sprints → Tasks / Bugs / Meetings**.
 
 - **Workspaces and people:** many workspaces per account, invitations by link or email, removal and restore, ownership transfer.
 - **Projects:** visible to assigned people only, project roles, support for multiple client accounts, milestones.
-- **Delivery:** sprints, tasks (board, table, backlog), full bug workflow, requirements with approval, test cases with recorded runs, project documents.
+- **Delivery:** sprints (one project each, or one sprint across several), tasks (board, table, backlog), full bug workflow, requirements with approval, test cases with recorded runs, project documents.
 - **Clients:** an admin gives each client either chosen projects or the whole workspace (every project, including later ones), when inviting them or from Members. Clients can submit feature, change, resource and sprint requests with history and files, comment on and accept shared work, and report bugs with follow-up questions.
 - **Meetings:** Zoom links from one central account, recurrence, invitations by email to members and outside guests, requests from Developers and QA, minutes and action items.
 - **AI (optional):** drafts and suggestions for planning, requirements, bugs, tests and reports. A person reviews and applies; nothing is saved by itself.

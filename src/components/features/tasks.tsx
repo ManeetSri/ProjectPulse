@@ -10,6 +10,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES, type Option } from "@/lib/constants";
 import { addDays, fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
+import { groupSprints, sprintKey } from "@/lib/sprint-groups";
 import type { Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { useLive } from "../live";
@@ -25,7 +26,7 @@ import { choices, useLookups } from "../workspace-context";
 export const isOverdue = (t: Pick<Task, "due_date" | "status">, today: string) => t.status !== "done" && !!t.due_date && t.due_date < today;
 const priorityRank = (value: string) => TASK_PRIORITIES.findIndex((p) => p.value === value);
 
-export type SprintName = { id: string; name: string; project_id: string; status: string };
+export type SprintName = { id: string; name: string; project_id: string; status: string; group_id?: string | null };
 
 /** Shows a task edit at once, with the sound that suits it. */
 export const taskChange = (id: string, changes: Partial<Task>): RunOptions => ({
@@ -130,7 +131,7 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
   const labels = [...new Set(tasks.flatMap((t) => t.labels))].sort();
   const defs = ([
     { key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) },
-    ...(sprints ? [{ key: "sprint", label: "Sprint", options: [{ value: "none", label: "No sprint (backlog)" }, ...sprints.filter((s) => !values.project || s.project_id === values.project).map((s) => ({ value: s.id, label: s.name }))] }] : []),
+    ...(sprints ? [{ key: "sprint", label: "Sprint", options: [{ value: "none", label: "No sprint (backlog)" }, ...groupSprints(sprints.filter((s) => !values.project || s.project_id === values.project)).map((s) => ({ value: sprintKey(s), label: s.name }))] }] : []),
     ...(ws.upToDate ? [{ key: "type", label: "Type", options: TASK_TYPES }] : []),
     { key: "status", label: "Status", options: f.taskStatuses },
     { key: "priority", label: "Priority", options: f.taskPriorities },
@@ -141,10 +142,11 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
   ] as FilterDef[]).filter((d) => !hide.includes(d.key as keyof TaskValues));
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
+    const picked = new Set(sprints?.filter((s) => sprintKey(s) === values.sprint).map((s) => s.id));
     return tasks.filter((t) =>
       (!q || `${t.key} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(q)) &&
       (!values.project || t.project_id === values.project) &&
-      (!values.sprint || (values.sprint === "none" ? !t.sprint_id : t.sprint_id === values.sprint)) &&
+      (!values.sprint || (values.sprint === "none" ? !t.sprint_id : picked.has(t.sprint_id ?? ""))) &&
       (!values.type || (t.type ?? "task") === values.type) &&
       (!values.status || t.status === values.status) &&
       (!values.priority || t.priority === values.priority) &&
@@ -152,7 +154,7 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
       (!values.reporter || t.reporter_id === values.reporter) &&
       (!values.due || (!!t.due_date && t.due_date <= values.due)) &&
       (!values.label || t.labels.includes(values.label)));
-  }, [tasks, term, values]);
+  }, [tasks, term, values, sprints]);
   const change = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value, ...(key === "project" ? { sprint: "" } : {}) }));
   const bar = (end?: ReactNode, extra?: ReactNode) => (
     <>
@@ -213,7 +215,7 @@ function BoardColumn({ status, count, add, children }: { status: Option; count: 
 }
 
 /** Kanban board. Drops are saved immediately; the database rejects moves the user may not make. */
-export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { tasks: Task[]; projectId?: string; includeBacklog?: boolean; sprintId?: string }) {
+export function Board({ tasks, projectId, includeBacklog = true, sprintId, startIn }: { tasks: Task[]; projectId?: string; includeBacklog?: boolean; sprintId?: string; /** Project a new card starts in when the board spans several. */ startIn?: string }) {
   const { ws, flow } = useLookups();
   const { run } = useRun();
   const today = todayIn(ws.profile.timezone);
@@ -257,7 +259,7 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { t
       </div>
       <p className="text-[11px] text-faint">Drag a card, or use its menu, to change status. Only moves your role allows are saved.</p>
       <DragOverlay>{dragging && <div className={clsx(cardClass, "drag-lift border-accent shadow-pop")}><CardBody task={dragging} today={today} /></div>}</DragOverlay>
-      {adding && <TaskDialog defaults={{ project_id: projectId || undefined, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
+      {adding && <TaskDialog defaults={{ project_id: projectId || startIn, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
     </DndContext>
   );
 }

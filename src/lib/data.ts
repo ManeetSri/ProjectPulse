@@ -70,6 +70,8 @@ export type WorkspaceContext = Viewer & {
   upToDate: boolean;
   /** Whether a client can be given the whole workspace (database update 28). */
   clientLevels: boolean;
+  /** Whether a sprint can cover several projects (database update 29). */
+  sharedSprints: boolean;
   /** Projects the viewer may read about but is not on. Their work is not visible. */
   otherProjects: Project[];
   mayCreateWorkspace: boolean;
@@ -92,7 +94,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
   const db = await createClient();
   // Asked together: Row Level Security returns nothing for a workspace the viewer is not in,
   // and the membership check below still turns them away before anything is shown.
-  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes, wideRes] = await Promise.all([
+  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes, wideRes, sharedRes] = await Promise.all([
     requireProfile(),
     getMemberships(),
     db.rpc("my_access", { p_workspace: workspaceId }),
@@ -103,6 +105,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     db.rpc("ai_status", { p_workspace: workspaceId }),
     // Asked on its own, so a database without update 28 only loses the choice.
     db.from("workspace_members").select("user_id").eq("workspace_id", workspaceId).eq("client_all_projects", true),
+    db.from("sprints").select("group_id").eq("workspace_id", workspaceId).limit(1),
   ]);
   const current = memberships.find((m) => m.workspace.id === workspaceId);
   const access = unwrap<Access | null>(accessRes);
@@ -121,7 +124,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
-    userId: profile.id, profile, upToDate: !activityRes.error, clientLevels: !wideRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
+    userId: profile.id, profile, upToDate: !activityRes.error, clientLevels: !wideRes.error, sharedSprints: !sharedRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
     mayCreateWorkspace: createRes.data === true,
     ai: { configured: aiConfig().ready, enabled: (aiRes.data as { enabled?: boolean } | null)?.enabled === true },
     permissions: access.permissions, projectPermissions: access.projects,

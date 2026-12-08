@@ -58,7 +58,7 @@ export function MeetingLines({ meetings, base, zone, empty = "No upcoming meetin
   );
 }
 
-export type SprintSummary = Pick<Sprint, "id" | "name" | "status" | "start_date" | "end_date" | "project_id"> & { total: number; done: number };
+export type SprintSummary = Pick<Sprint, "id" | "name" | "status" | "start_date" | "end_date" | "project_id"> & { total: number; done: number; /** Every project of a shared sprint. */ project_ids?: string[] };
 
 export function SprintLines({ sprints, base, projects, linkProject, empty = "No active sprint" }: {
   sprints: SprintSummary[]; base: string; projects: Record<string, string>; linkProject?: boolean; empty?: string;
@@ -70,7 +70,7 @@ export function SprintLines({ sprints, base, projects, linkProject, empty = "No 
         <li key={s.id} className="px-4 py-3">
           <div className="flex items-baseline justify-between gap-2">
             <Link href={linkProject ? `${base}/projects/${s.project_id}` : `${base}/sprints/${s.id}`} className="truncate text-[13px] font-medium hover:text-accent-text">{s.name}</Link>
-            <span className="shrink-0 text-[11px] text-faint">{projects[s.project_id]}</span>
+            <span className="max-w-1/2 shrink-0 truncate text-[11px] text-faint">{(s.project_ids ?? [s.project_id]).map((id) => projects[id]).join(", ")}</span>
           </div>
           <p className="text-[11px] text-faint">{s.start_date ? `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}` : `Ends ${fmtDate(s.end_date)}`}</p>
           <Progress className="mt-1.5" value={s.total ? Math.round((s.done / s.total) * 100) : null} label={`${s.name} progress`} />

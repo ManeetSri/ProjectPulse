@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { TASK_TYPES } from "@/lib/constants";
 import { canCreateTask, canEdit, canp, editableTaskFields } from "@/lib/permissions";
 import { nullable, numberOrNull, parseLabels, taskSchema } from "@/lib/schemas";
+import { sprintForProject, sprintKey } from "@/lib/sprint-groups";
 import { supabase } from "@/lib/supabase/client";
 import type { Sprint, Task } from "@/lib/types";
 import { Modal } from "../feedback";
@@ -21,7 +22,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   const router = useRouter();
   const creatable = ws.projects.filter((p) => canCreateTask(ws, p.id));
   const [projectId, setProjectId] = useState(task?.project_id ?? defaults?.project_id ?? creatable[0]?.id ?? "");
-  const [sprints, setSprints] = useState<Pick<Sprint, "id" | "name" | "project_id" | "status">[] | null>(null);
+  const [sprints, setSprints] = useState<Pick<Sprint, "id" | "name" | "project_id" | "status" | "group_id">[] | null>(null);
 
   const [planning, setPlanning] = useState<{ parents: Pick<Task, "id" | "key" | "title" | "project_id">[]; milestones: { id: string; name: string; project_id: string; status: string }[]; hasSubtasks: boolean }>({ parents: [], milestones: [], hasSubtasks: false });
   useEffect(() => {
@@ -35,7 +36,8 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   }, [ws.workspace.id, ws.upToDate, task]);
 
   useEffect(() => {
-    void supabase().from("sprints").select("id, name, project_id, status").eq("workspace_id", ws.workspace.id).order("start_date")
+    // Every column, so a database without shared sprints still answers.
+    void supabase().from("sprints").select("*").eq("workspace_id", ws.workspace.id).order("start_date")
       .then(({ data }) => setSprints(data ?? []));
   }, [ws.workspace.id]);
 
@@ -46,6 +48,12 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   const team = teamOf(ws, projectId);
   const assignees = task || assigns ? team : team.filter((m) => m.user_id === ws.userId);
   const f = flow(projectId);
+
+  // The form is shown once sprints have loaded, so the starting sprint can be looked up.
+  const sprintKeyOf = (id: string | null | undefined) => {
+    const found = sprints?.find((s) => s.id === id);
+    return found ? sprintKey(found) : "";
+  };
 
   const form: Field[] = [
     { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
@@ -63,7 +71,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
       name: "sprint_id", label: "Sprint", type: "select", half: true, disabled: lock("sprint_id"),
       options: [{ value: "", label: "Backlog (no sprint)" }, ...(sprints ?? [])
         .filter((s) => s.project_id === projectId && (s.status !== "completed" || s.id === task?.sprint_id))
-        .map((s) => ({ value: s.id, label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
+        .map((s) => ({ value: sprintKey(s), label: `${s.name}${s.status === "active" ? " (active)" : ""}` }))],
     },
     { name: "milestone_id", label: "Milestone", type: "select", disabled: !canp(ws, projectId, "sprint.manage"), hidden: !ws.upToDate,
       options: [{ value: "", label: "None" }, ...planning.milestones.filter((m) => m.project_id === projectId && (m.status !== "archived" || m.id === task?.milestone_id)).map((m) => ({ value: m.id, label: m.name }))] },
@@ -77,7 +85,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
 
   const initial = {
     project_id: projectId, title: task?.title ?? "", description: task?.description ?? "",
-    sprint_id: task?.sprint_id ?? defaults?.sprint_id ?? "", assignee_id: task?.assignee_id ?? "",
+    sprint_id: sprintKeyOf(task?.sprint_id ?? defaults?.sprint_id), assignee_id: task?.assignee_id ?? "",
     priority: task?.priority ?? "medium", status: task?.status ?? defaults?.status ?? (defaults?.sprint_id ? "todo" : "backlog"),
     start_date: task?.start_date ?? "", due_date: task?.due_date ?? "",
     estimate_hours: task?.estimate_hours?.toString() ?? "", actual_hours: task?.actual_hours?.toString() ?? "",
@@ -95,7 +103,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
             const projectChoice: string = v.project_id;
             const row = {
               title: v.title, description: v.description, status: v.status, priority: v.priority,
-              assignee_id: nullable(v.assignee_id), sprint_id: nullable(v.sprint_id),
+              assignee_id: nullable(v.assignee_id), sprint_id: sprintForProject(sprints, nullable(v.sprint_id), projectChoice),
               start_date: nullable(v.start_date), due_date: nullable(v.due_date),
               estimate_hours: numberOrNull(v.estimate_hours), actual_hours: numberOrNull(v.actual_hours),
               labels: parseLabels(v.labels), client_visible: v.client_visible,

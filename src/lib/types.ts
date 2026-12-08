@@ -34,6 +34,8 @@ export type Project = {
 export type Sprint = {
   id: string; workspace_id: string; project_id: string; name: string; goal: string; start_date: string; end_date: string;
   status: "planned" | "active" | "completed"; completed_at: string | null; report: SprintReport | null; created_at: string;
+  /** Set on each part of a sprint that covers several projects. */
+  group_id?: string | null;
 };
 
 export type SprintReport = {
