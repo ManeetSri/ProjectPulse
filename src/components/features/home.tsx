@@ -2,11 +2,15 @@
 /** The parts of Home that react to the person: what to add, getting started and the hidden detail. */
 import clsx from "clsx";
 import { CheckCircle2, ChevronDown, Circle, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useState, type ReactNode } from "react";
 import { useIsClient, useStored } from "@/lib/client-store";
 import { useCreate, type CreateKind } from "../shell/create";
 import { Button, Card, IconButton } from "../ui";
 import { useLookups } from "../workspace-context";
+
+/** Follow-ups can be edited in place; that screen is fetched only when there are some. */
+export const FollowUps = dynamic(() => import("./meetings").then((m) => m.ActionItems), { loading: () => <div className="card skeleton h-40" role="status"><span className="sr-only">Loading…</span></div> });
 
 const QUICK: CreateKind[] = ["task", "bug", "meeting", "ask"];
 

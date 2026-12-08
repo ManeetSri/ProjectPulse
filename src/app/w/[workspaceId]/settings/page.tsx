@@ -37,10 +37,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
   else if (tab === "appearance") body = <ThemeSettings />;
   else if (tab === "notifications") {
     // Before migration 14 the email column does not exist; the rest of the page works without it.
-    const withEmail = await db.from("notification_preferences").select("type, in_app, push, email");
+    const [withEmail, address] = await Promise.all([db.from("notification_preferences").select("type, in_app, push, email"), db.rpc("my_email_status")]);
     type Prefs = Parameters<typeof NotificationPrefs>[0]["prefs"];
     const prefs = withEmail.error ? unwrap<Prefs>(await db.from("notification_preferences").select("type, in_app, push")) : (withEmail.data as Prefs);
-    const address = await db.rpc("my_email_status");
     body = (
       <div className="space-y-4">
         {!address.error && <EmailAddressCard status={address.data as EmailAddressStatus} />}

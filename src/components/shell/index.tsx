@@ -3,16 +3,17 @@ import { BrandLogo, BrandMark } from "../brand";
 import { useIsClient, useStored } from "@/lib/client-store";
 import clsx from "clsx";
 import { ChevronsLeft, ChevronsRight, ChevronsUpDown, MoreHorizontal, Search, Sparkles, X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { flushDeliveries } from "@/lib/delivery-flush";
 import { can, canVisit, isClient } from "@/lib/permissions";
 import { Modal } from "../feedback";
+import { Opening } from "../opening";
 import { PushBridge } from "../push-bridge";
 import { Avatar, IconButton, iconButtonClass, Tabs } from "../ui";
 import { useWorkspace } from "../workspace-context";
-import { CommandMenu } from "./command-menu";
 import { CreateMenu, CreateProvider } from "./create";
 import { Breadcrumbs, CrumbProvider } from "./crumbs";
 import { BAR_SIZE, entryFor, offersAI, settingsNav, visibleNav, type NavItem } from "./nav";
@@ -20,6 +21,8 @@ import { NotificationBell } from "./notifications";
 import { ThemeMenu } from "./theme";
 import { UserMenu } from "./user-menu";
 import { WorkspaceSwitcher } from "./workspace-switcher";
+
+const CommandMenu = dynamic(() => import("./command-menu").then((m) => m.CommandMenu), { loading: Opening });
 
 /** Workspaces set up before the menu changed are told once where things went. */
 const MENU_CHANGED = "2026-12-15";

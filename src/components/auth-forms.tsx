@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { authMessage, needsConfirmation } from "@/lib/auth-messages";
 import { emailSchema, loginSchema, passwordSchema, signupSchema } from "@/lib/schemas";
 import { supabase } from "@/lib/supabase/client";
+import { startOver } from "@/lib/sign-out";
 import { safeNext } from "@/lib/theme";
 import { Form } from "./form";
 import { Button, Notice } from "./ui";
@@ -41,7 +42,6 @@ function Resend({ email, next }: { email: string; next: string }) {
 }
 
 export function LoginForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const [error, setError] = useState(params.get("error")
@@ -66,8 +66,7 @@ export function LoginForm() {
             if (needsConfirmation(e)) setUnconfirmed(v.email);
             return false;
           }
-          router.push(next);
-          router.refresh();
+          startOver(next);
         }}
         footer={<Link href="/forgot-password" className={`${link} text-[13px]`}>Forgot password?</Link>} />
       <p className="mt-5 text-center text-[13px] text-muted">New here? <Link className={link} href={withNext("/signup", next)}>Create an account</Link></p>
@@ -76,7 +75,6 @@ export function LoginForm() {
 }
 
 export function SignupForm() {
-  const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const [error, setError] = useState("");
@@ -107,7 +105,7 @@ export function SignupForm() {
             options: { data: { full_name: v.full_name, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }, emailRedirectTo: callback(next) },
           });
           if (e) { setError(authMessage(e)); return false; }
-          if (data.session) { router.push(next); router.refresh(); } else setSent(v.email);
+          if (data.session) startOver(next); else setSent(v.email);
         }} />
       <p className="mt-3 text-center text-xs text-muted">By creating an account you agree to the <Link className={link} href="/terms" target="_blank">Terms of Use</Link> and have read the <Link className={link} href="/privacy" target="_blank">Privacy Policy</Link>.</p>
       <p className="mt-3 text-center text-[13px] text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
@@ -136,7 +134,6 @@ export function ForgotForm() {
 }
 
 export function ResetForm() {
-  const router = useRouter();
   const [error, setError] = useState("");
   return (
     <>
@@ -149,8 +146,7 @@ export function ResetForm() {
           if (e) { setError(/session/i.test(e.message) ? "This reset link has expired. Request a new one." : authMessage(e)); return false; }
           // The recovery link signed the browser in; end that so the new password is proven at sign-in.
           await supabase().auth.signOut();
-          router.push("/login?notice=password-updated");
-          router.refresh();
+          startOver("/login?notice=password-updated");
         }} />
     </>
   );

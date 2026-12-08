@@ -2,7 +2,7 @@ import { Explain } from "@/components/explain";
 import { AccessDenied } from "@/components/access-denied";
 import { NewSprintButton, SprintDirectory, SprintPlanner } from "@/components/features/sprints";
 import { Card, Empty, PageHeader, Tabs, textLink } from "@/components/ui";
-import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
+import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import { canVisit } from "@/lib/permissions";
 import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
@@ -13,7 +13,11 @@ export const metadata = { title: "Sprints" };
 
 export default async function Sprints({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
   const { workspaceId } = await params;
-  const ctx = await getWorkspace(workspaceId);
+  const db = await createClient();
+  const [ctx, [sprintsRes, tasks]] = await withWorkspace(workspaceId, () => Promise.all([
+    db.from("sprints").select("*").eq("workspace_id", workspaceId).order("start_date", { ascending: false }),
+    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId).order("position")),
+  ]));
   if (!canVisit(ctx, "sprints")) return <AccessDenied workspaceId={workspaceId} what="sprints" />;
   const { project: wanted, view = "all" } = await searchParams;
   const open = ctx.projects.filter((p) => p.status !== "archived");
@@ -21,11 +25,6 @@ export default async function Sprints({ params, searchParams }: { params: Promis
   if (!open.length) return <>{header}<Card><Empty title="No projects yet" hint="Sprints belong to a project." action={<Link className={textLink} href={`/w/${workspaceId}/projects`}>Go to Projects</Link>} /></Card></>;
   const planning = view === "plan";
   const project = open.find((p) => p.id === wanted) ?? open[0];
-  const db = await createClient();
-  const [sprintsRes, tasks] = await Promise.all([
-    db.from("sprints").select("*").eq("workspace_id", workspaceId).order("start_date", { ascending: false }),
-    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId).order("position")),
-  ]);
   const sprints = unwrap<Sprint[]>(sprintsRes);
   const own = sprints.filter((s) => s.project_id === project.id);
   return (

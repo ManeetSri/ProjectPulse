@@ -4,12 +4,9 @@ import type { ReactNode } from "react";
 import { Chart } from "@/components/charts";
 import { DashboardControls, ProjectOverview, TaskOverview } from "@/components/features/dashboard";
 import { DashboardGrid, type Widget } from "@/components/features/dashboard-layout";
-import { ClientActions, GettingStarted, MoreDetail, QuickActions, type Step } from "@/components/features/home";
-import { ActionItems } from "@/components/features/meetings";
-import { ClientMilestones } from "@/components/features/milestones";
-import { RequestLines } from "@/components/features/requests";
+import { ClientActions, FollowUps, GettingStarted, MoreDetail, QuickActions, type Step } from "@/components/features/home";
+import { ClientMilestones, ClientTaskList, RequestLines } from "@/components/features/glance";
 import { ActivityList } from "@/components/features/discussion";
-import { ClientTaskList } from "@/components/features/projects";
 import { TaskTable } from "@/components/features/tasks";
 import { AttentionList, BugLines, MeetingLines, NextStep, ProjectProgress, SprintLines, type SprintSummary } from "@/components/lists";
 import { BarList, buttonClass, Card, Empty, Metrics, Notice, textLink, type Metric } from "@/components/ui";
@@ -43,16 +40,11 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const query = await searchParams;
   const db = await createClient();
   // Everything that does not depend on another answer is asked for at once.
-  const [ctx, [preferences, progressRes, allBugs, meetingsData, allTasks, sprintsRes]] = await withWorkspace(workspaceId, () => Promise.all([
+  const [ctx, [preferences, progressRes, allBugs, meetingsRes, allTasks, sprintsRes]] = await withWorkspace(workspaceId, () => Promise.all([
     db.from("dashboard_preferences").select("layout").eq("workspace_id", workspaceId).maybeSingle(),
     db.rpc("project_progress", { p_workspace: workspaceId }),
     fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId)),
-    db.from("meetings").select("*", { count: "exact" }).eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(40)
-      .then(async (res) => {
-        const ids = unwrap<Meeting[]>(res).map((m) => m.id);
-        const people = ids.length ? unwrap<{ meeting_id: string; user_id: string }[]>(await db.from("meeting_participants").select("meeting_id, user_id").in("meeting_id", ids)) : [];
-        return { res, people };
-      }),
+    db.from("meetings").select("*, meeting_participants(meeting_id, user_id)", { count: "exact" }).eq("workspace_id", workspaceId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(40),
     // Row Level Security returns no tasks or sprints to clients.
     fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId)),
     db.from("sprints").select("*").eq("workspace_id", workspaceId).eq("status", "active").order("end_date"),
@@ -76,13 +68,16 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const compare = (now: number, before: number) => (before === 0 && now === 0 ? "in period" : `${now - before >= 0 ? "+" : ""}${now - before} vs previous ${range.days} days`);
   const activityRange = <T extends { gte: (c: string, v: string) => T; lt: (c: string, v: string) => T }>(q: T) => q.gte("created_at", zonedToUtc(since, "00:00", zone)).lt("created_at", zonedToUtc(addDays(until, 1), "00:00", zone));
 
-  const meetingsRes = meetingsData.res;
+  type Invited = { meeting_id: string; user_id: string };
+  const found = unwrap<(Meeting & { meeting_participants: Invited[] })[]>(meetingsRes);
+  // The invitees came with the meetings; they are kept apart from here on.
+  const everyUpcoming: Meeting[] = found.map((row) => { const meeting: Meeting & { meeting_participants?: Invited[] } = { ...row }; delete meeting.meeting_participants; return meeting; });
+  const participants = found.flatMap((row) => row.meeting_participants);
   const progress = unwrap<ProgressRow[]>(progressRes);
   const bugs = scoped(allBugs).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const upcoming = scoped(unwrap<Meeting[]>(meetingsRes));
+  const upcoming = scoped(everyUpcoming);
   const meetingCount = chosen ? upcoming.length : meetingsRes.count ?? upcoming.length;
   const meetings = upcoming.slice(0, 5);
-  const participants = meetingsData.people;
   const names = Object.fromEntries(ctx.members.map((m) => [m.user_id, m.name]));
   const projectNames = Object.fromEntries(ctx.projects.map((p) => [p.id, p.name]));
   const people = Object.fromEntries(meetings.map((m) => [m.id, participants.filter((p) => p.meeting_id === m.id).map((p) => names[p.user_id]).filter(Boolean)]));
@@ -103,7 +98,6 @@ export default async function Overview({ params, searchParams }: { params: Promi
   }
 
   // The top of Home is about the viewer, whatever the filters under "More detail" say.
-  const everyUpcoming = unwrap<Meeting[]>(meetingsRes);
   const myMeetings = everyUpcoming.filter((m) => m.organizer_id === ctx.userId || participants.some((p) => p.meeting_id === m.id && p.user_id === ctx.userId));
   const meetingsToday = myMeetings.filter((m) => dateKey(m.starts_at, zone) === today);
   const openProjects = ctx.projects.filter((p) => p.status !== "completed" && p.status !== "archived");
@@ -149,21 +143,22 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const bugList = (list: Bug[], empty: string) => <BugLines bugs={list.slice(0, 6)} base={base} empty={empty} names={client ? undefined : names} projects={projectNames} forClient={client} />;
 
   if (client) {
-    const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string; project_id: string } })[]>(
-      await db.from("bug_status_history").select("*, bugs!inner(id, key, title, project_id)").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200))
-      .filter((h) => (!chosen || h.bugs.project_id === chosen.id) && inPeriod(h.created_at)).slice(0, 8);
-    const [everyShared, reviews, replies, everyRequest] = await Promise.all([
+    const [historyRes, everyShared, reviews, replies, everyRequest, milestoneLists] = await Promise.all([
+      db.from("bug_status_history").select("*, bugs!inner(id, key, title, project_id)").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(200),
       Promise.all(openProjects.slice(0, 12).map(async (p) => ({ project: p, tasks: unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: p.id })) }))),
       db.from("work_reviews").select("task_id, verdict, created_at").eq("workspace_id", workspaceId).eq("reviewer_id", ctx.userId),
       db.from("notifications").select("title, link").eq("workspace_id", workspaceId).eq("user_id", ctx.userId).eq("type", "client_request_update").is("read_at", null).order("created_at", { ascending: false }).limit(20),
       openRequests(),
+      Promise.all(running.slice(0, 6).map(async (p) => (((await db.rpc("client_milestones", { p_project: p.id })).data ?? []) as ClientMilestone[]).map((m) => ({ ...m, project: p.name })))),
     ]);
+    const history = unwrap<(StatusEvent & { bugs: { id: string; key: string; title: string; project_id: string } })[]>(historyRes)
+      .filter((h) => (!chosen || h.bugs.project_id === chosen.id) && inPeriod(h.created_at)).slice(0, 8);
     const shared = everyShared.filter((s) => s.tasks.length && (!chosen || s.project.id === chosen.id)).slice(0, 4);
     const approvals = awaitingApproval(everyShared.flatMap((s) => s.tasks.map((t) => ({ ...t, project: s.project.name }))), reviews.data ?? [], today);
     const reported = allBugs.filter((b) => b.reporter_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
     const items = clientAttention({ base, userId: ctx.userId, approvals, bugs: allBugs, replies: replies.data ?? [], meetingsToday });
     const flow = workflow(ctx.workspace.settings.workflow);
-    const milestones = (await Promise.all(running.slice(0, 6).map(async (p) => (((await db.rpc("client_milestones", { p_project: p.id })).data ?? []) as ClientMilestone[]).map((m) => ({ ...m, project: p.name }))))).flat();
+    const milestones = milestoneLists.flat();
     const widgets: Widget[] = [
       { id: "metrics", title: "Summary figures", span: 3, node: <Metrics items={[
         { label: "Shared projects", value: running.length, href: `${base}/projects`, icon: FolderKanban },
@@ -228,17 +223,21 @@ export default async function Overview({ params, searchParams }: { params: Promi
 
   const manages = manager && can(ctx, "client_request.review");
   const admin = can(ctx, "project.create") && can(ctx, "workspace.manage_members");
-  const [everyRequest, followUpsRes, reviewsRes, meetingRequestsRes, invited] = await Promise.all([
+  const events = db.from("activity_logs").select("*").eq("workspace_id", workspaceId);
+  const [everyRequest, followUpsRes, reviewsRes, meetingRequestsRes, invited, activityRes] = await Promise.all([
     canVisit(ctx, "requests") ? openRequests() : [],
-    db.from("action_items").select("*").eq("workspace_id", workspaceId).eq("assignee_id", ctx.userId).eq("status", "open").order("due_date", { ascending: true, nullsFirst: false }),
+    db.from("action_items").select("*, meetings(title)").eq("workspace_id", workspaceId).eq("assignee_id", ctx.userId).eq("status", "open").order("due_date", { ascending: true, nullsFirst: false }),
     manages ? db.from("work_reviews").select("task_id, verdict, created_at").eq("workspace_id", workspaceId).order("created_at", { ascending: false }).limit(300) : null,
     manager ? db.from("meeting_requests").select("id, project_id, title").eq("workspace_id", workspaceId).eq("status", "pending").limit(50) : null,
     // Only matters while someone is still alone in a new workspace.
     admin && ctx.members.length < 2 ? db.from("invitations").select("id", { count: "exact", head: true }).eq("workspace_id", workspaceId) : null,
+    activityRange(manager || qa ? events : events.eq("actor_id", ctx.userId)).order("created_at", { ascending: false }).limit(chosen ? 200 : 12),
   ]);
   const asked = scoped(everyRequest);
-  const followUps = unwrap<ActionItem[]>(followUpsRes);
-  const followUpTitles = followUps.length ? unwrap<{ id: string; title: string }[]>(await db.from("meetings").select("id, title").in("id", followUps.map((a) => a.meeting_id))) : [];
+  type FollowUp = ActionItem & { meetings?: { title: string } | null };
+  const followUpRows = unwrap<FollowUp[]>(followUpsRes);
+  const followUpTitles = Object.fromEntries(followUpRows.map((a) => [a.meeting_id, a.meetings?.title ?? "Meeting"]));
+  const followUps: ActionItem[] = followUpRows.map((row) => { const item = { ...row }; delete item.meetings; return item; });
   const myTasks = allTasks.filter((t) => t.assignee_id === ctx.userId && t.status !== "done");
   const everyOpenBug = allBugs.filter((b) => !BUG_DONE.includes(b.status));
   const bugsForMe = everyOpenBug.filter((b) => b.assignee_id === ctx.userId);
@@ -266,8 +265,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const reopened = openBugs.filter((b) => b.status === "reopened");
   const severe = openBugs.filter((b) => ["critical", "major"].includes(b.severity));
   const testing = pending.filter((t) => t.status === "qa_testing");
-  const events = db.from("activity_logs").select("*").eq("workspace_id", workspaceId);
-  const activity = scoped(unwrap<Activity[]>(await activityRange(manager || qa ? events : events.eq("actor_id", ctx.userId)).order("created_at", { ascending: false }).limit(chosen ? 200 : 12))).slice(0, 12);
+  const activity = scoped(unwrap<Activity[]>(activityRes)).slice(0, 12);
   const soon = addDays(today, 14);
   const deadlines = [
     ...(manager ? pending : mine).filter((t) => t.due_date && t.due_date >= today && t.due_date <= soon).map((t) => ({ id: t.id, date: t.due_date!, title: t.title, meta: `${t.key} · task`, href: `${base}/tasks/${t.id}` })),
@@ -386,7 +384,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
         {myMeetingCard}
         {(!manager || bugsForMe.length > 0) && <Card title={`Bugs for you (${bugsForMe.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(bugsForMe, "No open bugs assigned to you")}</Card>}
         {reportedByMe.length > 0 && <Card title={`Bugs you reported (${reportedByMe.length})`} flush actions={<More href={`${base}/bugs`} />}>{bugList(reportedByMe, "")}</Card>}
-        {followUps.length > 0 && <div id="follow-ups" className="min-w-0"><ActionItems items={followUps} showMeeting titles={Object.fromEntries(followUpTitles.map((m) => [m.id, m.title]))} /></div>}
+        {followUps.length > 0 && <div id="follow-ups" className="min-w-0"><FollowUps items={followUps} showMeeting titles={followUpTitles} /></div>}
       </div>
       <MoreDetail open={filtered}>{filters}<DashboardGrid widgets={widgets} layout={layout} /></MoreDetail>
     </>

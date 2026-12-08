@@ -6,7 +6,7 @@ import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PROJECT_STATUSES, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
+import { PROJECT_STATUSES, ROLES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
@@ -17,7 +17,7 @@ import { NewProjectButton, ProjectDialog } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
-import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Level, Person, Progress, rowLink, Status } from "../ui";
+import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Person, Progress, rowLink, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { DialogButton, useLookups } from "../workspace-context";
 import { useTrash } from "../use-trash";
@@ -265,27 +265,6 @@ export function ProjectConfig({ project }: { project: Project }) {
           )}
         </Card>
       )}
-    </div>
-  );
-}
-
-export function ClientTaskList({ rows }: { rows: { id: string; key: string; title: string; status: string; priority: string; due_date: string | null; sprint_name: string | null }[] }) {
-  const { ws, flow } = useLookups();
-  const f = flow();
-  return (
-    <div className="overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Item</th><th>Status</th><th className="hidden md:table-cell">Priority</th><th className="hidden lg:table-cell">Sprint</th><th>Due</th></tr></thead>
-        <tbody>
-          {rows.map((t) => (
-            <tr key={t.id}>
-              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
-              <td><Status options={f.taskStatuses} value={t.status} /></td><td className="hidden md:table-cell"><Level options={TASK_PRIORITIES} value={t.priority} /></td>
-              <td className="hidden whitespace-nowrap lg:table-cell">{t.sprint_name ?? "—"}</td><td className="whitespace-nowrap">{fmtDate(t.due_date)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

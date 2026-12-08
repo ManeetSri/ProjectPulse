@@ -35,11 +35,6 @@ export async function fetchAll<T>(query: () => { order: (column: string) => { ra
     if (page.length < PAGE) return rows;
   }
 }
-/** Looks up many ids a hundred at a time (to keep request addresses short), all batches at once. */
-export async function inBatches<T>(ids: string[], load: (batch: string[]) => Promise<T[]>) {
-  const batches = Array.from({ length: Math.ceil(ids.length / 100) }, (_, i) => ids.slice(i * 100, (i + 1) * 100));
-  return (await Promise.all(batches.map(load))).flat();
-}
 
 /** Kept below the API's own cap (1,000 rows by default) so a short page always means the end. */
 const PAGE = 500;

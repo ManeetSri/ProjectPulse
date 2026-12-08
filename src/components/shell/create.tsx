@@ -1,19 +1,23 @@
 "use client";
 import { Bug, Building2, CalendarPlus, CheckSquare, FolderPlus, Inbox, Plus, Timer, UserPlus, type LucideIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { can, canAny, canCreateProject, canCreateTask, canManageSprints, canReportBug, canRequestMeeting, canScheduleMeeting, isWritable } from "@/lib/permissions";
 import { BugDialog } from "../dialogs/bug-dialog";
 import { MeetingDialog } from "../dialogs/meeting-dialog";
-import { MeetingRequestDialog } from "../features/meeting-requests";
+import { MeetingRequestDialog } from "../dialogs/meeting-request-dialog";
+import { RequestDialog } from "../dialogs/request-dialog";
 import { ProjectDialog } from "../dialogs/project-dialog";
 import { TaskDialog } from "../dialogs/task-dialog";
-import { InviteDialog } from "../features/members";
-import { RequestDialog } from "../features/requests";
-import { SprintDialog } from "../features/sprints";
 import { Menu, Popover } from "../menu";
+import { Opening } from "../opening";
 import { buttonClass } from "../ui";
 import { useWorkspace } from "../workspace-context";
-import { WorkspaceDialog } from "../workspaces";
+
+// These live beside whole screens, so they are fetched only when someone starts one.
+const InviteDialog = dynamic(() => import("../features/members").then((m) => m.InviteDialog), { loading: Opening });
+const SprintDialog = dynamic(() => import("../features/sprints").then((m) => m.SprintDialog), { loading: Opening });
+const WorkspaceDialog = dynamic(() => import("../workspaces").then((m) => m.WorkspaceDialog), { loading: Opening });
 
 export type CreateKind = "task" | "bug" | "meeting" | "project" | "sprint" | "invite" | "request" | "ask" | "workspace";
 export type CreateItem = { kind: CreateKind; label: string; icon: LucideIcon };

@@ -5,7 +5,7 @@ import { BugTracker, type RelatedTask } from "@/components/features/bugs";
 import { NoProject } from "@/components/no-project";
 import { Metrics, PageHeader, Tabs } from "@/components/ui";
 import { BUG_DONE, BUG_SCOPES, ENVIRONMENTS, workflow } from "@/lib/constants";
-import { fetchAll, inBatches, unwrap, withWorkspace } from "@/lib/data";
+import { fetchAll, withWorkspace } from "@/lib/data";
 import { countBy, resolution } from "@/lib/metrics";
 import { isClient } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
@@ -20,10 +20,11 @@ export default async function Bugs({ params, searchParams }: { params: Promise<{
   const view = wanted === "board" || wanted === "kanban" ? "board" : wanted === "stats" ? "stats" : "list";
   const scope = BUG_SCOPES.some(([k]) => k === requested) ? requested : "open";
   const db = await createClient();
-  const [ctx, bugs] = await withWorkspace(workspaceId, () => fetchAll<Bug>(() => db.from("bugs").select("*").eq("workspace_id", workspaceId).order("created_at", { ascending: false })));
+  // Each bug brings its related task with it; row level security leaves that out for a client.
+  const [ctx, rows] = await withWorkspace(workspaceId, () => fetchAll<Bug & { tasks?: RelatedTask | null }>(() => db.from("bugs").select("*, tasks(id, key, title)").eq("workspace_id", workspaceId).order("created_at", { ascending: false })));
+  const bugs: Bug[] = rows.map((row) => { const bug = { ...row }; delete bug.tasks; return bug; });
+  const related = [...new Map(rows.flatMap((row) => (row.tasks ? [[row.tasks.id, row.tasks] as const] : []))).values()];
   const open = bugs.filter((b) => !BUG_DONE.includes(b.status));
-  const linked = [...new Set(bugs.map((b) => b.related_task_id).filter((id): id is string => !!id))];
-  const related = isClient(ctx) ? [] : await inBatches(linked, async (ids) => unwrap<RelatedTask[]>(await db.from("tasks").select("id, key, title").in("id", ids)));
   const flow = workflow(ctx.workspace.settings.workflow);
   const rate = resolution(bugs);
   const base = `/w/${workspaceId}/bugs`;

@@ -37,7 +37,8 @@ export function DashboardControls({ range, project, layout }: { range: Pick<Rang
   // The chosen period is remembered with the rest of the dashboard preferences.
   const pick = (choice: SavedRange) => {
     go(choice);
-    if (ws.upToDate) void saveDashboard(supabase(), ws.workspace.id, { ...layout, range: choice }).catch((e) => toast(friendlyError(e), "error"));
+    // Home without a chosen period now means this one, so copies kept from before are dropped.
+    if (ws.upToDate) void saveDashboard(supabase(), ws.workspace.id, { ...layout, range: choice }).then(() => router.refresh()).catch((e) => toast(friendlyError(e), "error"));
   };
   const current: SavedRange = range.period ? { period: range.period } : { from: range.since, to: range.until };
   return (

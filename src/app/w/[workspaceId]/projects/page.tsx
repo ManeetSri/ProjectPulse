@@ -3,7 +3,7 @@ import { ProjectDirectory } from "@/components/features/projects";
 import { Card, PageHeader, rowLink, Status, Tabs } from "@/components/ui";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import Link from "next/link";
-import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
+import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import { todayIn } from "@/lib/format";
 import { isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
@@ -17,17 +17,17 @@ const CLOSED = ["completed", "archived"];
 export default async function Projects({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ view?: string }> }) {
   const { workspaceId } = await params;
   const { view = "current" } = await searchParams;
-  const ctx = await getWorkspace(workspaceId);
-  const client = isClient(ctx);
   const db = await createClient();
-  const [progressRes, bugs, tasks] = await Promise.all([
+  const [ctx, [progressRes, bugs, tasks]] = await withWorkspace(workspaceId, () => Promise.all([
     db.rpc("project_progress", { p_workspace: workspaceId }),
     fetchAll<Bug>(() => db.from("bugs").select("id, project_id, status").eq("workspace_id", workspaceId)),
-    client ? null : fetchAll<Task>(() => db.from("tasks").select("id, project_id, status, due_date").eq("workspace_id", workspaceId).neq("status", "done")),
-  ]);
+    // Row level security returns a client no tasks at all.
+    fetchAll<Task>(() => db.from("tasks").select("id, project_id, status, due_date").eq("workspace_id", workspaceId).neq("status", "done")),
+  ]));
+  const client = isClient(ctx);
   const inView = (status: string, v: string) => (v === "all" ? true : v === "closed" ? CLOSED.includes(status) : !CLOSED.includes(status));
   const projects = ctx.projects.filter((p) => inView(p.status, view));
-  const rows = projectRows(projects, ctx.members, unwrap<ProgressRow[]>(progressRes), bugs, tasks, todayIn(ctx.profile.timezone));
+  const rows = projectRows(projects, ctx.members, unwrap<ProgressRow[]>(progressRes), bugs, client ? null : tasks, todayIn(ctx.profile.timezone));
   return (
     <>
       <PageHeader title="Projects" description={client ? "Projects shared with you." : "Projects you can access in this workspace."} actions={<NewProjectButton />} />

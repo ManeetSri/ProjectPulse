@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { applyAuditFilters, parseAuditFilters } from "@/lib/audit";
 import { isUuid } from "@/lib/ids";
 import { rowStream } from "@/lib/row-stream";
-import { createClient, getUser } from "@/lib/supabase/server";
+import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
 
@@ -11,10 +11,11 @@ const PAGE = 1000;
 
 export async function GET(request: NextRequest) {
   const params = Object.fromEntries(request.nextUrl.searchParams) as Record<string, string>;
-  const user = await getUser();
+  const db = await createClient();
+  // The security history is worth a trip: a session ended elsewhere cannot download it.
+  const user = (await db.auth.getUser()).data.user;
   if (!user || !isUuid(params.workspace)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const filters = parseAuditFilters(params);
-  const db = await createClient();
   // Refuses (and records the attempt only when allowed) before any row is read.
   const allowed = await db.rpc("record_audit_export", { p_workspace: params.workspace, p_project: filters.project ?? null, p_filters: filters });
   if (allowed.error) return NextResponse.json({ error: allowed.error.message }, { status: 403 });

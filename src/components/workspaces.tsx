@@ -7,7 +7,7 @@ import { optionOf, ROLES } from "@/lib/constants";
 import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate } from "@/lib/format";
 import { workspaceSchema } from "@/lib/schemas";
-import { signOut } from "@/lib/sign-out";
+import { signOut, startOver } from "@/lib/sign-out";
 import { WorkspacePlanner } from "./ai/workspace-planner";
 import { DataTable, type Column } from "./data-table";
 import { Modal, useFeedback } from "./feedback";
@@ -55,8 +55,7 @@ export function NewWorkspaceButton({ ai }: { ai?: boolean }) {
 }
 
 export function SignOutButton() {
-  const router = useRouter();
-  return <Button onClick={async () => { await signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>;
+  return <Button onClick={async () => { await signOut(); startOver("/login"); }}>Sign out</Button>;
 }
 
 type Target = { id: string; name: string; archived: boolean };

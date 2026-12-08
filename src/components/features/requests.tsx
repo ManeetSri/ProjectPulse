@@ -1,13 +1,14 @@
 "use client";
-import { Bug, Inbox, MessageSquare, Plus } from "lucide-react";
+import { Bug, Inbox, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { optionOf, REQUEST_CATEGORIES, REQUEST_NOTE_REQUIRED, REQUEST_PRIORITIES, REQUEST_STATUSES, REQUEST_TRANSITIONS, REQUEST_TYPES, requestCategory } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { can, canAny, canManageSprints, canp, canReportBug, isClient, isWritable } from "@/lib/permissions";
+import { can, canManageSprints, canp, canReportBug, isClient, isWritable } from "@/lib/permissions";
 import { requestSchema, sprintSchema } from "@/lib/schemas";
 import type { Attachment, ClientRequest, RequestComment, RequestEvent } from "@/lib/types";
+import { NewRequestButton } from "../dialogs/request-dialog";
 import { DataTable, type Column } from "../data-table";
 import { AssistButton } from "../ai/assist";
 import { BugDialog } from "../dialogs/bug-dialog";
@@ -18,7 +19,7 @@ import { TimeAgo } from "../time-ago";
 import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Row, rowLink, Status, textLink } from "../ui";
 import { must, useRun } from "../use-run";
-import { DialogButton, useLookups } from "../workspace-context";
+import { useLookups } from "../workspace-context";
 
 /** A client may not be able to see every colleague, so an unseen answerer is described, not named as gone. */
 function useWho() {
@@ -74,13 +75,6 @@ export function RequestDialog({ projectId, type: initialType = "feature", onClos
         }} />
     </Modal>
   );
-}
-
-export function NewRequestButton({ projectId, small }: { projectId?: string; small?: boolean }) {
-  const { ws } = useLookups();
-  const allowed = isWritable(ws) && (projectId ? canp(ws, projectId, "client_request.create") : canAny(ws, "client_request.create"));
-  if (!allowed) return null;
-  return <DialogButton variant="primary" small={small} label={<><Plus size={15} />New request</>} dialog={(close) => <RequestDialog projectId={projectId} onClose={close} />} />;
 }
 
 export function RequestList({ rows }: { rows: ClientRequest[] }) {
@@ -284,22 +278,5 @@ export function RequestDetail({ request, comments, history, files }: { request: 
       {answering && <Answer request={request} to={answering} onClose={() => setAnswering("")} />}
       {planning && <SprintFromRequest request={request} onClose={() => setPlanning(false)} />}
     </div>
-  );
-}
-
-/** A short list for dashboards. */
-export function RequestLines({ rows, empty }: { rows: ClientRequest[]; empty: string }) {
-  const { ws, projectOf } = useLookups();
-  if (!rows.length) return <Empty compact icon={Inbox} title={empty} action={<NewRequestButton small />} />;
-  return (
-    <ul className="divide-y divide-line">
-      {rows.map((r) => (
-        <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-hover">
-          <div className="min-w-0"><Link href={`/w/${ws.workspace.id}/requests/${r.id}`} className="block truncate text-[13px] font-medium hover:text-accent-text">{r.title}</Link>
-            <p className="truncate text-[11px] text-faint">{optionOf(REQUEST_TYPES, r.type).label}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`} · {fmtDate(r.created_at, ws.profile.timezone)}</p></div>
-          <Status options={REQUEST_STATUSES} value={r.status} />
-        </li>
-      ))}
-    </ul>
   );
 }

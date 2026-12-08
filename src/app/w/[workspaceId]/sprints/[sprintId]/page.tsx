@@ -6,7 +6,7 @@ import { SprintActions, SprintWork } from "@/components/features/sprints";
 import { Crumbs } from "@/components/shell/crumbs";
 import { BarList, Card, Metrics, Notice, PageHeader, Status } from "@/components/ui";
 import { SPRINT_STATUSES, workflow } from "@/lib/constants";
-import { getWorkspace, unwrap } from "@/lib/data";
+import { unwrap, withWorkspace } from "@/lib/data";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { isUuid } from "@/lib/ids";
 import { burndown, velocity } from "@/lib/metrics";
@@ -19,11 +19,16 @@ export const metadata = { title: "Sprint" };
 
 export default async function SprintPage({ params }: { params: Promise<{ workspaceId: string; sprintId: string }> }) {
   const { workspaceId, sprintId } = await params;
-  const ctx = await getWorkspace(workspaceId);
-  if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
   if (!isUuid(sprintId)) notFound();
   const db = await createClient();
-  const sprint = unwrap<Sprint | null>(await db.from("sprints").select("*").eq("id", sprintId).eq("workspace_id", workspaceId).maybeSingle());
+  const [ctx, [everyRes, info]] = await withWorkspace(workspaceId, () => Promise.all([
+    // Every sprint of the workspace: this one, its other parts and the earlier ones all come from it.
+    db.from("sprints").select("*").eq("workspace_id", workspaceId).order("start_date"),
+    db.rpc("sprint_share_info", { p_sprint: sprintId }),
+  ]));
+  if (isClient(ctx)) redirect(`/w/${workspaceId}/projects`);
+  const every = unwrap<Sprint[]>(everyRes);
+  const sprint = every.find((s) => s.id === sprintId);
   if (!sprint) {
     // A shared link may name a project the viewer is not on; show them their part of the same sprint.
     const { data: mine } = await db.rpc("my_sprint_part", { p_sprint: sprintId });
@@ -31,19 +36,16 @@ export default async function SprintPage({ params }: { params: Promise<{ workspa
     notFound();
   }
   // A shared sprint is shown from every part the viewer can read, as one.
-  const [others, info] = sprint.group_id ? await Promise.all([
-    db.from("sprints").select("*").eq("group_id", sprint.group_id).neq("id", sprint.id).order("project_id"),
-    db.rpc("sprint_share_info", { p_sprint: sprint.id }),
-  ]) : [null, null];
-  const [shown] = groupSprints([sprint, ...(others ? unwrap<Sprint[]>(others) : [])]);
-  const share = (info?.data ?? null) as { can_manage: boolean; hidden: boolean } | null;
+  const others = sprint.group_id ? every.filter((s) => s.group_id === sprint.group_id && s.id !== sprint.id).sort((a, b) => a.project_id.localeCompare(b.project_id)) : [];
+  const [shown] = groupSprints([sprint, ...others]);
+  const share = (sprint.group_id ? info.data ?? null : null) as { can_manage: boolean; hidden: boolean } | null;
   const projectIds = shown.parts.map((p) => p.project_id);
-  const [tasksRes, siblingsRes, backlogRes] = await Promise.all([
+  const siblings = every.filter((s) => projectIds.includes(s.project_id));
+  const [tasksRes, backlogRes] = await Promise.all([
     db.from("tasks").select("*").in("sprint_id", shown.parts.map((p) => p.id)).order("position"),
-    db.from("sprints").select("*").in("project_id", projectIds).order("start_date"),
     db.from("tasks").select("*").in("project_id", projectIds).is("sprint_id", null).neq("status", "done").order("position").limit(500),
   ]);
-  const tasks = unwrap<Task[]>(tasksRes), siblings = unwrap<Sprint[]>(siblingsRes);
+  const tasks = unwrap<Task[]>(tasksRes);
   const project = ctx.projects.find((p) => p.id === sprint.project_id)!;
   const shared = !!sprint.group_id;
   const projectNames = projectIds.map((id) => ctx.projects.find((p) => p.id === id)?.name).filter(Boolean).join(", ");
