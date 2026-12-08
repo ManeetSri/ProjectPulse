@@ -6,7 +6,7 @@ import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PROJECT_STATUSES, ROLES, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/constants";
+import { PROJECT_STATUSES, ROLES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
@@ -17,7 +17,7 @@ import { NewProjectButton, ProjectDialog } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, type MenuItem } from "../menu";
 import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
-import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Level, Person, Progress, rowLink, Status } from "../ui";
+import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Person, Progress, rowLink, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { DialogButton, useLookups } from "../workspace-context";
 import { useTrash } from "../use-trash";
@@ -155,8 +155,8 @@ export function Backlog({ project, tasks, sprints }: { project: Project; tasks: 
   const manages = canManageProject(ws, project.id);
   return (
     <>
-      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="Add backlog item" />)}
-      <TaskTable tasks={filtered} showProject={false} emptyHint="The backlog is empty."
+      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="New task" />)}
+      <TaskTable tasks={filtered} showProject={false} emptyHint="Everything is planned."
         rowAction={manages && open.length ? (t) => (
           <select aria-label={`Add ${t.key} to sprint`} className="control !w-32" disabled={busy} value=""
             onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: e.target.value }).eq("id", t.id).select("id")), `${t.key} added to sprint`)}>
@@ -186,7 +186,7 @@ export function ProjectMembers({ project }: { project: Project }) {
     { key: "workspace", header: "Workspace role", from: "md", sort: (m) => m.role, cell: (m) => <Status options={ROLES} value={m.role} /> },
     { key: "project", header: "Project role", cell: (m) => <ProjectRoleControl project={project} member={m} /> },
     { key: "joined", header: "Joined workspace", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
-    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && mayStaff(ws, m, project.project_roles[m.user_id]) && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(project, m)}><X size={15} /></IconButton> },
+    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && !m.all_projects && mayStaff(ws, m, project.project_roles[m.user_id]) && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(project, m)}><X size={15} /></IconButton> },
   ];
 
   return (
@@ -219,7 +219,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         <p className="text-[13px] text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
       </Card>
       <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
-        <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Backlog and Done are always available.</p>
+        <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Not planned yet and Done are always available.</p>
         <div className="space-y-2">
           {TASK_STATUSES.map((s) => (
             <div key={s.value} className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3">
@@ -265,27 +265,6 @@ export function ProjectConfig({ project }: { project: Project }) {
           )}
         </Card>
       )}
-    </div>
-  );
-}
-
-export function ClientTaskList({ rows }: { rows: { id: string; key: string; title: string; status: string; priority: string; due_date: string | null; sprint_name: string | null }[] }) {
-  const { ws, flow } = useLookups();
-  const f = flow();
-  return (
-    <div className="overflow-x-auto">
-      <table className="table">
-        <thead><tr><th>Item</th><th>Status</th><th className="hidden md:table-cell">Priority</th><th className="hidden lg:table-cell">Sprint</th><th>Due</th></tr></thead>
-        <tbody>
-          {rows.map((t) => (
-            <tr key={t.id}>
-              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
-              <td><Status options={f.taskStatuses} value={t.status} /></td><td className="hidden md:table-cell"><Level options={TASK_PRIORITIES} value={t.priority} /></td>
-              <td className="hidden whitespace-nowrap lg:table-cell">{t.sprint_name ?? "—"}</td><td className="whitespace-nowrap">{fmtDate(t.due_date)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }

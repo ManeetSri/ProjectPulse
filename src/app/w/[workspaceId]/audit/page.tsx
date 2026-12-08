@@ -10,7 +10,7 @@ import { can, canp, canVisit } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { AuditEntry } from "@/lib/types";
 
-export const metadata = { title: "Audit logs" };
+export const metadata = { title: "Security history" };
 
 const PAGE = 50;
 const words = (v: string) => v.replace(/[._]/g, " ");
@@ -43,7 +43,7 @@ export default async function Audit({ params, searchParams }: { params: Promise<
   const { workspaceId } = await params;
   const query = await searchParams;
   const ctx = await getWorkspace(workspaceId);
-  if (!canVisit(ctx, "audit")) return <AccessDenied workspaceId={workspaceId} what="the audit log" />;
+  if (!canVisit(ctx, "audit")) return <AccessDenied workspaceId={workspaceId} what="the security history" />;
   const whole = can(ctx, "audit.view");
   const projects = whole ? ctx.projects : ctx.projects.filter((p) => canp(ctx, p.id, "audit.view_project"));
   const filters = parseAuditFilters(query);
@@ -71,7 +71,7 @@ export default async function Audit({ params, searchParams }: { params: Promise<
 
   return (
     <>
-      <PageHeader title="Audit logs" description="Who did what, to which record, and when. Written by the database and append-only."
+      <PageHeader title="Security history" description="Who did what, to which record, and when. Written by the database and append-only."
         actions={<><a className={buttonClass()} href={exportHref("csv")}>Export CSV</a><a className={buttonClass()} href={exportHref("json")}>Export JSON</a></>} />
       <form className="card mb-4 flex flex-wrap items-end gap-3 p-3" method="get" key={search.toString()}>
         {select("actor", "User", filters.actor, ctx.members.map((m) => ({ value: m.user_id, label: m.name })))}

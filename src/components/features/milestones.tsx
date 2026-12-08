@@ -6,12 +6,12 @@ import { MILESTONE_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageSprints } from "@/lib/permissions";
 import { milestoneSchema, nullable } from "@/lib/schemas";
-import type { ClientMilestone, Milestone, Project, Task } from "@/lib/types";
+import type { Milestone, Project, Task } from "@/lib/types";
 import { NewTaskButton } from "../dialogs/task-dialog";
 import { Modal } from "../feedback";
 import { Form } from "../form";
 import { SearchInput, Select, Toolbar } from "../toolbar";
-import { Badge, Button, Card, Empty, Notice, Progress, Status } from "../ui";
+import { Badge, Button, Empty, Notice, Progress, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
 
@@ -92,21 +92,5 @@ export function Milestones({ project, milestones, tasks, initial }: { project: P
       )}
       {editing && <MilestoneDialog project={project} milestone={editing === "new" ? undefined : editing} onClose={() => setEditing(null)} />}
     </>
-  );
-}
-
-/** What a client sees: shared milestones with progress, never the tasks. */
-export function ClientMilestones({ rows, empty = "No milestones have been shared" }: { rows: (ClientMilestone & { project?: string })[]; empty?: string }) {
-  if (!rows.length) return <Card title="Milestones" flush><Empty compact icon={Flag} title={empty} /></Card>;
-  return (
-    <Card title="Milestones" flush>
-      <ul className="divide-y divide-line">{rows.map((m) => (
-        <li key={m.id} className="px-4 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] font-medium">{m.name}</span><span className="flex items-center gap-2"><Status options={MILESTONE_STATUSES} value={m.status} /><span className="text-xs text-muted">{m.due_date ? fmtDate(m.due_date) : "No date"}</span></span></div>
-          {(m.project || m.description) && <p className="text-xs text-muted">{[m.project, m.description].filter(Boolean).join(" · ")}</p>}
-          <Progress className="mt-1.5" value={percent(Number(m.done), Number(m.total))} label={`${m.name} progress`} />
-        </li>
-      ))}</ul>
-    </Card>
   );
 }

@@ -73,9 +73,9 @@ export function AISettings({ status, server, requests }: { status: AIStatus; ser
           fields={[
             { name: "accept", label: "I have read the points above and accept this processing for the workspace", type: "checkbox", hidden: !status.needs_consent, disabled: !writable },
             { name: "enabled", label: "Allow members of this workspace to use AI", type: "checkbox", disabled: !writable },
-            { name: "user_daily_limit", label: "Requests per person per day", type: "number", half: true, disabled: !writable, placeholder: String(server.userCap), help: `Empty uses the deployment limit of ${server.userCap}. A higher number has no effect.` },
-            { name: "workspace_daily_limit", label: "Requests for the workspace per day", type: "number", half: true, disabled: !writable, placeholder: String(server.workspaceCap), help: `Empty uses the deployment limit of ${server.workspaceCap}.` },
-            { name: "workspace_monthly_limit", label: "Requests for the workspace per month", type: "number", half: true, disabled: !writable, help: "Empty means no monthly limit beyond the daily ones." },
+            { name: "user_daily_limit", label: "Requests per person per day", type: "number", step: "1",half: true, disabled: !writable, placeholder: String(server.userCap), help: `Empty uses the deployment limit of ${server.userCap}. A higher number has no effect.` },
+            { name: "workspace_daily_limit", label: "Requests for the workspace per day", type: "number", step: "1",half: true, disabled: !writable, placeholder: String(server.workspaceCap), help: `Empty uses the deployment limit of ${server.workspaceCap}.` },
+            { name: "workspace_monthly_limit", label: "Requests for the workspace per month", type: "number", step: "1",half: true, disabled: !writable, help: "Empty means no monthly limit beyond the daily ones." },
           ]}
           onSubmit={(v) => run((db) => must(db.rpc("set_ai_settings", {
             p_workspace: ws.workspace.id, p_enabled: v.enabled, p_accept: status.needs_consent && v.accept,

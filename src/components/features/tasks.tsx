@@ -6,10 +6,11 @@ import clsx from "clsx";
 import { CalendarDays, CheckSquare, CornerDownRight, ListTodo, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, SquareKanban, Table2, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES, type Option } from "@/lib/constants";
 import { addDays, fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
+import { groupSprints, sprintKey } from "@/lib/sprint-groups";
 import type { Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { useLive } from "../live";
@@ -25,7 +26,7 @@ import { choices, useLookups } from "../workspace-context";
 export const isOverdue = (t: Pick<Task, "due_date" | "status">, today: string) => t.status !== "done" && !!t.due_date && t.due_date < today;
 const priorityRank = (value: string) => TASK_PRIORITIES.findIndex((p) => p.value === value);
 
-export type SprintName = { id: string; name: string; project_id: string; status: string };
+export type SprintName = { id: string; name: string; project_id: string; status: string; group_id?: string | null };
 
 /** Shows a task edit at once, with the sound that suits it. */
 export const taskChange = (id: string, changes: Partial<Task>): RunOptions => ({
@@ -78,7 +79,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
   const today = todayIn(ws.profile.timezone);
   const base = `/w/${ws.workspace.id}`;
   const href = (t: Task) => `${base}/tasks/${t.id}`;
-  const sprintName = (id: string | null) => (id ? sprints?.find((s) => s.id === id)?.name ?? "—" : "Backlog");
+  const sprintName = (id: string | null) => (id ? sprints?.find((s) => s.id === id)?.name ?? "—" : "Not planned yet");
   const columns: Column<Task>[] = [
     { key: "key", header: "ID", from: "md", sort: (t) => t.key, cell: (t) => <span className="font-mono text-xs whitespace-nowrap text-muted">{t.key}</span> },
     ...(ws.upToDate && !compact ? [{ key: "type", header: "Type", from: "xl" as const, sort: (t: Task) => t.type ?? "task", cell: (t: Task) => <TypeTag options={TASK_TYPES} value={t.type} /> }] : []),
@@ -130,7 +131,7 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
   const labels = [...new Set(tasks.flatMap((t) => t.labels))].sort();
   const defs = ([
     { key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) },
-    ...(sprints ? [{ key: "sprint", label: "Sprint", options: [{ value: "none", label: "No sprint (backlog)" }, ...sprints.filter((s) => !values.project || s.project_id === values.project).map((s) => ({ value: s.id, label: s.name }))] }] : []),
+    ...(sprints ? [{ key: "sprint", label: "Sprint", options: [{ value: "none", label: "No sprint yet" }, ...groupSprints(sprints.filter((s) => !values.project || s.project_id === values.project)).map((s) => ({ value: sprintKey(s), label: s.name }))] }] : []),
     ...(ws.upToDate ? [{ key: "type", label: "Type", options: TASK_TYPES }] : []),
     { key: "status", label: "Status", options: f.taskStatuses },
     { key: "priority", label: "Priority", options: f.taskPriorities },
@@ -141,10 +142,11 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
   ] as FilterDef[]).filter((d) => !hide.includes(d.key as keyof TaskValues));
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
+    const picked = new Set(sprints?.filter((s) => sprintKey(s) === values.sprint).map((s) => s.id));
     return tasks.filter((t) =>
       (!q || `${t.key} ${t.title} ${t.labels.join(" ")}`.toLowerCase().includes(q)) &&
       (!values.project || t.project_id === values.project) &&
-      (!values.sprint || (values.sprint === "none" ? !t.sprint_id : t.sprint_id === values.sprint)) &&
+      (!values.sprint || (values.sprint === "none" ? !t.sprint_id : picked.has(t.sprint_id ?? ""))) &&
       (!values.type || (t.type ?? "task") === values.type) &&
       (!values.status || t.status === values.status) &&
       (!values.priority || t.priority === values.priority) &&
@@ -152,7 +154,7 @@ export function useTaskFilters(source: Task[], { sprints, hide = [], initial, ac
       (!values.reporter || t.reporter_id === values.reporter) &&
       (!values.due || (!!t.due_date && t.due_date <= values.due)) &&
       (!values.label || t.labels.includes(values.label)));
-  }, [tasks, term, values]);
+  }, [tasks, term, values, sprints]);
   const change = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value, ...(key === "project" ? { sprint: "" } : {}) }));
   const bar = (end?: ReactNode, extra?: ReactNode) => (
     <>
@@ -180,7 +182,7 @@ function CardBody({ task, today, movable }: { task: Task; today: string; movable
         {task.type && task.type !== "task" && <TypeTag compact options={TASK_TYPES} value={task.type} />}
         {task.parent_id && <CornerDownRight size={12} className="text-faint" aria-label="Subtask" role="img" />}
         <Level options={flow(task.project_id).taskPriorities} value={task.priority} />
-        {task.story_points != null && <span className="rounded border border-line px-1 text-faint tabular-nums" title="Story points">{task.story_points} pt</span>}
+        {task.story_points != null && <span className="rounded border border-line px-1 text-faint tabular-nums" title="Effort points">{task.story_points} pt</span>}
         {task.due_date && (isOverdue(task, today) ? <DueDate task={task} today={today} /> : <span className="text-faint">{fmtDate(task.due_date).replace(/ \d{4}$/, "")}</span>)}
         <span className="ml-auto">{assignee ? <Avatar name={assignee} size={20} /> : <span className="text-faint">Unassigned</span>}</span>
       </div>
@@ -213,7 +215,7 @@ function BoardColumn({ status, count, add, children }: { status: Option; count: 
 }
 
 /** Kanban board. Drops are saved immediately; the database rejects moves the user may not make. */
-export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { tasks: Task[]; projectId?: string; includeBacklog?: boolean; sprintId?: string }) {
+export function Board({ tasks, projectId, includeBacklog = true, sprintId, startIn }: { tasks: Task[]; projectId?: string; includeBacklog?: boolean; sprintId?: string; /** Project a new card starts in when the board spans several. */ startIn?: string }) {
   const { ws, flow } = useLookups();
   const { run } = useRun();
   const today = todayIn(ws.profile.timezone);
@@ -257,7 +259,7 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId }: { t
       </div>
       <p className="text-[11px] text-faint">Drag a card, or use its menu, to change status. Only moves your role allows are saved.</p>
       <DragOverlay>{dragging && <div className={clsx(cardClass, "drag-lift border-accent shadow-pop")}><CardBody task={dragging} today={today} /></div>}</DragOverlay>
-      {adding && <TaskDialog defaults={{ project_id: projectId || undefined, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
+      {adding && <TaskDialog defaults={{ project_id: projectId || startIn, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
     </DndContext>
   );
 }
@@ -277,35 +279,38 @@ export function FilteredBoard({ tasks, sprints, projectId, sprintId, includeBack
   );
 }
 
-export function inScope(t: Task, scope: string, userId: string, today: string) {
+export function inScope(t: Task, scope: string, userId: string, today: string, running?: Set<string>) {
   if (scope === "mine") return t.assignee_id === userId && t.status !== "done";
   if (scope === "created") return t.reporter_id === userId;
   if (scope === "soon") return t.status !== "done" && !!t.due_date && t.due_date >= today && t.due_date <= addDays(today, 7);
   if (scope === "overdue") return isOverdue(t, today);
   if (scope === "done") return t.status === "done";
   if (scope === "backlog") return !t.sprint_id && t.status !== "done";
+  if (scope === "sprint") return !!t.sprint_id && !!running?.has(t.sprint_id);
   return true;
 }
 
 const SCOPE_EMPTY: Record<string, string> = {
   mine: "Nothing is assigned to you right now.", created: "You have not created any tasks yet.", soon: "Nothing is due in the next seven days.",
-  overdue: "Nothing is overdue.", done: "No completed tasks yet.", backlog: "The backlog is empty.", all: "Create the first task for one of your projects.",
+  overdue: "Nothing is overdue.", done: "No completed tasks yet.", backlog: "Everything is planned.", sprint: "No sprint is running, or it has no tasks yet.", all: "Create the first task for one of your projects.",
 };
 
 /** The full task list with scopes, filters and a list/board switch. */
-export function TaskExplorer({ tasks: source, sprints, scope, path }: { tasks: Task[]; sprints: SprintName[]; scope: string; path: string }) {
+export function TaskExplorer({ tasks: source, sprints, scope, layout, project }: { tasks: Task[]; sprints: SprintName[]; scope: string; /** Asked for by the address. */ layout?: "board"; project?: string }) {
   const { ws } = useLookups();
   const tasks = useLive("tasks", source, () => true);
   const today = todayIn(ws.profile.timezone);
   const [savedView, choose] = useStored("pp-task-view");
   const view = savedView === "board" ? "board" : "list";
-  const scoped = useMemo(() => tasks.filter((t) => inScope(t, scope, ws.userId, today)), [tasks, scope, ws.userId, today]);
-  const { filtered, values, bar, snapshot, restore } = useTaskFilters(scoped, { sprints });
+  // Arriving through a link to the board shows the board, and it stays the choice.
+  useEffect(() => { if (layout) choose(layout); }, [layout, choose]);
+  const running = useMemo(() => new Set(sprints.filter((s) => s.status === "active").map((s) => s.id)), [sprints]);
+  const scoped = useMemo(() => tasks.filter((t) => inScope(t, scope, ws.userId, today, running)), [tasks, scope, ws.userId, today, running]);
+  const { filtered, values, bar, snapshot, restore } = useTaskFilters(scoped, { sprints, initial: project ? { project } : undefined });
   const base = `/w/${ws.workspace.id}`;
   return (
     <>
-      <Tabs label="Task scope" active={scope} items={TASK_SCOPES.map(([key, label]) => ({ key, label, href: `${base}/${path}${key === "all" || path === "backlog" ? "" : `?scope=${key}`}`, count: tasks.filter((t) => inScope(t, key, ws.userId, today)).length }))
-        .map((t) => (path === "backlog" ? { ...t, href: t.key === "backlog" ? `${base}/backlog` : `${base}/tasks?scope=${t.key}` } : t))} />
+      <Tabs label="Task scope" active={scope} items={TASK_SCOPES.map(([key, label]) => ({ key, label, href: `${base}/tasks${key === "all" ? "" : `?scope=${key}`}`, count: tasks.filter((t) => inScope(t, key, ws.userId, today, running)).length }))} />
       {bar(<Segmented label="Layout" value={view} onChange={choose} options={[{ value: "list", label: "List", icon: Table2 }, { value: "board", label: "Board", icon: SquareKanban }]} />, <SavedViews page="tasks" current={snapshot} apply={restore} />)}
       {view === "board" ? <Board tasks={filtered} projectId={values.project} /> : (
         <TaskTable tasks={filtered} sprints={sprints} empty={scoped.length === 0 ? <Empty icon={CheckSquare} title="No tasks here" hint={SCOPE_EMPTY[scope]} /> : undefined} />

@@ -34,14 +34,14 @@ export function DashboardGrid({ widgets, layout }: { widgets: Widget[]; layout: 
   };
   return (
     <>
-      {ws.upToDate && <div className="mb-2 flex justify-end"><Button variant="ghost" small onClick={open}><SlidersHorizontal size={13} />Customise dashboard</Button></div>}
-      {shown.length === 0 ? <Card><Empty title="Every widget is hidden" action={<Button onClick={open}>Customise dashboard</Button>} /></Card> : (
+      {ws.upToDate && <div className="mb-2 flex justify-end"><Button variant="ghost" small onClick={open}><SlidersHorizontal size={13} />Choose what shows here</Button></div>}
+      {shown.length === 0 ? <Card><Empty title="Every widget is hidden" action={<Button onClick={open}>Choose what shows here</Button>} /></Card> : (
         <div className="grid grid-flow-row-dense grid-cols-1 items-start gap-4 xl:grid-cols-3">
           {shown.map((w) => <div key={w.id} data-widget={w.id} className={clsx("min-w-0", SPAN[w.span])}>{w.node}</div>)}
         </div>
       )}
       {draft && (
-        <Modal title="Customise dashboard" description="Saved for you, in this workspace." onClose={() => setDraft(null)}>
+        <Modal title="Choose what shows here" description="Saved for you, in this workspace." onClose={() => setDraft(null)}>
           <ul className="divide-y divide-line rounded-md border border-line">
             {draft.order.map((id, i) => {
               const w = widgets.find((x) => x.id === id)!;
@@ -58,7 +58,7 @@ export function DashboardGrid({ widgets, layout }: { widgets: Widget[]; layout: 
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button className="mr-auto" disabled={busy} onClick={() => void save({ order: [], hidden: [] }, "Default layout restored")}>Restore defaults</Button>
             <Button onClick={() => setDraft(null)}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={() => void save(draft, "Dashboard saved")}>Save layout</Button>
+            <Button variant="primary" disabled={busy} onClick={() => void save(draft, "Layout saved")}>Save layout</Button>
           </div>
         </Modal>
       )}

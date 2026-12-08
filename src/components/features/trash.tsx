@@ -47,7 +47,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
     toast(`Restored ${results.length - failed.length} of ${results.length}`, failed.length ? "error" : "success");
   });
   const purge = async (row: TrashRow) => {
-    const typed = await prompt({ title: `Permanently delete ${row.name}?`, body: "This destroys the record and anything that belongs to it. It cannot be undone. The audit log keeps a trace.", inputLabel: 'Type DELETE to confirm', mustEqual: "DELETE", confirmLabel: "Delete forever", danger: true });
+    const typed = await prompt({ title: `Permanently delete ${row.name}?`, body: "This destroys the record and anything that belongs to it. It cannot be undone. The security history keeps a trace.", inputLabel: 'Type DELETE to confirm', mustEqual: "DELETE", confirmLabel: "Delete forever", danger: true });
     if (typed === null) return;
     await run(async (db) => {
       await must(db.rpc("purge_record", { p_type: row.type, p_id: row.id, p_confirm: typed }));

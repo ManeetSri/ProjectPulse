@@ -10,7 +10,7 @@ export function AccessDenied({ workspaceId, what }: { workspaceId: string; what:
   return (
     <Card>
       <Empty icon={ShieldAlert} title={`You don't have access to ${what}`} hint="Your role in this workspace doesn't include it. A workspace admin can help if you need it."
-        action={<Link href={`/w/${workspaceId}/overview`} className={buttonClass("primary")}>Back to the dashboard</Link>} />
+        action={<Link href={`/w/${workspaceId}/overview`} className={buttonClass("primary")}>Back to Home</Link>} />
     </Card>
   );
 }

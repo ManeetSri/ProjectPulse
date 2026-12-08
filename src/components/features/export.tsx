@@ -52,7 +52,7 @@ export function ExportView({ jobs }: { jobs: ExportJob[] }) {
   const generate = async () => {
     const scoped = scope === "some" ? projects : [];
     const names = ws.projects.filter((p) => scoped.includes(p.id)).map((p) => p.name).join(", ");
-    if (!(await confirm({ title: "Generate this export?", body: `${format.toUpperCase()} of ${names || `the whole workspace “${ws.workspace.name}”`}, ${categories.length} data ${categories.length === 1 ? "category" : "categories"}${format === "zip" && flags.include_attachments ? ", including attachment files" : ""}. The request is recorded in the audit log.`, confirmLabel: "Generate" }))) return;
+    if (!(await confirm({ title: "Generate this export?", body: `${format.toUpperCase()} of ${names || `the whole workspace “${ws.workspace.name}”`}, ${categories.length} data ${categories.length === 1 ? "category" : "categories"}${format === "zip" && flags.include_attachments ? ", including attachment files" : ""}. The request is recorded in the security history.`, confirmLabel: "Generate" }))) return;
     await start(format, { project_ids: scoped, categories, ...flags });
   };
 

@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { AlertTriangle, Bug as BugIcon, CalendarDays, CheckCircle2, ListTodo, Paperclip, Timer } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,9 +10,10 @@ import { AddPeople } from "@/components/features/assignments";
 import { ActivityList } from "@/components/features/discussion";
 import { Documents } from "@/components/features/documents";
 import { Files } from "@/components/features/files";
-import { Backlog, ClientTaskList, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
-import { ClientMilestones, Milestones } from "@/components/features/milestones";
-import { NewRequestButton } from "@/components/features/requests";
+import { Backlog, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
+import { ClientMilestones, ClientTaskList } from "@/components/features/glance";
+import { Milestones } from "@/components/features/milestones";
+import { NewRequestButton } from "@/components/dialogs/request-dialog";
 import { Requirements } from "@/components/features/requirements";
 import { SprintList } from "@/components/features/sprints";
 import { FilteredBoard } from "@/components/features/tasks";
@@ -25,6 +27,7 @@ import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageProject, canManageTeam, canp, isClient } from "@/lib/permissions";
 import { projectRows } from "@/lib/project-rows";
+import { projectGroups } from "@/lib/project-tabs";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, ProjectDocument, Requirement, Sprint, Task, TestCase } from "@/lib/types";
 
@@ -44,17 +47,17 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const manages = canManageProject(ctx, projectId) || canp(ctx, projectId, "project.manage_access") || canp(ctx, projectId, "project.delete");
   const base = `/w/${workspaceId}`;
   const here = `${base}/projects/${projectId}`;
-  const may = (permission: Parameters<typeof canp>[2], key: string, label: string) => (canp(ctx, projectId, permission) ? [[key, label]] : []);
-  const tabs = client
-    ? [["overview", "Overview"], ["work", "Shared work"], ...may("requirement.view", "requirements", "Requirements"), ...may("document.view", "documents", "Documents"), ["bugs", "Bugs & feedback"], ["meetings", "Meetings"], ["files", "Shared files"]]
-    : [["overview", "Overview"], ...may("requirement.view", "requirements", "Requirements"), ["tasks", "Tasks"], ["board", "Board"], ["backlog", "Backlog"], ["sprints", "Sprints"], ["milestones", "Milestones"], ["bugs", "Bugs"], ...may("test.view", "tests", "Test cases"), ...may("document.view", "documents", "Documents"), ["meetings", "Meetings"], ["files", "Files"], ["activity", "Activity"], ["members", "Team"], ...(manages ? [["settings", "Settings"]] : [])];
-  const tab = tabs.some(([k]) => k === requested) ? requested : "overview";
+  const may = (permission: Parameters<typeof canp>[2]) => canp(ctx, projectId, permission);
+  const groups = projectGroups({ client, manages, requirements: may("requirement.view"), documents: may("document.view"), tests: may("test.view") });
+  const views = groups.flatMap((g) => g.views);
+  const tab = views.some((v) => v.key === requested) ? requested : "overview";
+  const group = groups.find((g) => g.views.some((v) => v.key === tab))!;
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
   const names = Object.fromEntries(ctx.members.map((m) => [m.user_id, m.name]));
   const team = ctx.members.filter((m) => project.member_ids.includes(m.user_id));
   const summary = projectRows([project], ctx.members, [], [], null, today)[0];
-  const label = tabs.find(([k]) => k === tab)![1];
+  const label = views.find((v) => v.key === tab)!.label;
 
   const header = (
     <>
@@ -77,7 +80,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           <ProjectMenu projectId={projectId} page />
         </div>
       </div>
-      <Tabs label="Project sections" active={tab} items={tabs.map(([key, label]) => ({ key, label, href: `${here}?tab=${key}` }))} />
+      <Tabs label="Project sections" active={group.label} items={groups.map((g) => ({ key: g.label, label: g.label, href: `${here}?tab=${g.views[0].key}` }))} />
+      {group.views.length > 1 && (
+        <nav aria-label={`${group.label} views`} className="mb-3 flex flex-wrap gap-1.5">
+          {group.views.map((v) => (
+            <Link key={v.key} href={`${here}?tab=${v.key}`} scroll={false} aria-current={v.key === tab ? "page" : undefined}
+              className={clsx("rounded-full border px-3 py-1 text-xs transition-colors", v.key === tab ? "border-accent bg-accent-soft font-medium text-accent-text" : "border-line text-muted hover:bg-hover hover:text-ink")}>{v.label}</Link>
+          ))}
+        </nav>
+      )}
     </>
   );
 

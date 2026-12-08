@@ -69,7 +69,7 @@ function MeetingMenu({ meeting, participantIds }: { meeting: Meeting; participan
       if (await run((db) => mustAffect(db.from("meetings").update({ status: "cancelled" }).eq("id", meeting.id).select("id")), "Meeting cancelled", cancelled(meeting.id))) void invite(meeting.id, "cancel");
     }
   } });
-  if (editable) items.push({ type: "separator" }, { label: "Delete", icon: Trash2, danger: true, onSelect: () => void trash("meeting", meeting.id, meeting.title, `${meeting.series_id ? "Only this occurrence is deleted. " : ""}Its notes, decisions, action items and files go with it and come back when restored.`) });
+  if (editable) items.push({ type: "separator" }, { label: "Delete", icon: Trash2, danger: true, onSelect: () => void trash("meeting", meeting.id, meeting.title, `${meeting.series_id ? "Only this occurrence is deleted. " : ""}Its notes, decisions, follow-ups and files go with it and come back when restored.`) });
   return (
     <>
       <Menu label={`Actions for ${meeting.title}`} items={items} trigger={<MoreHorizontal size={16} aria-hidden />} triggerClass={iconButtonClass} />
@@ -173,7 +173,7 @@ export function Calendar({ meetings: source, attendance: invited, view, date }: 
   const week = Array.from({ length: 7 }, (_, i) => addDays(weekOf(date), i));
   const upcoming = [...byDay.keys()].filter((d) => d >= today).sort();
 
-  const href = (v: CalendarView, d?: string) => `${base}/calendar?view=${v}${d ? `&date=${d}` : ""}`;
+  const href = (v: CalendarView, d?: string) => `${base}/meetings?view=calendar&mode=${v}${d ? `&date=${d}` : ""}`;
   const step = (direction: 1 | -1) => view === "day" ? addDays(date, direction) : view === "week" ? addDays(date, 7 * direction) : direction === 1 ? addDays(first, 32).slice(0, 8) + "01" : addDays(first, -1).slice(0, 8) + "01";
   const title = view === "day" ? longDate(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })
     : view === "week" ? `${longDate(week[0], { day: "numeric", month: "short" })} – ${longDate(week[6], { day: "numeric", month: "short", year: "numeric" })}`
@@ -280,9 +280,9 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
   const current = editing && editing !== "new" ? editing : null;
 
   return (
-    <Card flush title={`Action items (${rows.filter((i) => i.status === "open").length} open)`}
+    <Card flush title={`Follow-ups (${rows.filter((i) => i.status === "open").length} open)`}
       actions={canAdd && meetingId && <Button small onClick={() => setEditing("new")}><Plus size={13} />Add</Button>}>
-      {rows.length === 0 ? <Empty compact icon={ListChecks} title="No action items" /> : (
+      {rows.length === 0 ? <Empty compact icon={ListChecks} title="No follow-ups" /> : (
         <ul className="divide-y divide-line">
           {rows.map((i) => {
             const mine = i.assignee_id === ws.userId;
@@ -302,8 +302,8 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
                 {canAdd && !isClient(ws) && <Badge tone={i.shared_with_client ? "info" : "neutral"}>{i.shared_with_client ? "Shared" : "Internal"}</Badge>}
                 {amend && (
                   <span className="flex gap-1">
-                    <IconButton label="Edit action item" onClick={() => setEditing(i)}><Pencil size={14} /></IconButton>
-                    <IconButton label="Delete action item" danger onClick={() => void trash("action_item", i.id, "this action item")}><Trash2 size={14} /></IconButton>
+                    <IconButton label="Edit follow-up" onClick={() => setEditing(i)}><Pencil size={14} /></IconButton>
+                    <IconButton label="Delete follow-up" danger onClick={() => void trash("action_item", i.id, "this follow-up")}><Trash2 size={14} /></IconButton>
                   </span>
                 )}
               </li>
@@ -312,7 +312,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
         </ul>
       )}
       {editing && (
-        <Modal title={current ? "Edit action item" : "New action item"} onClose={() => setEditing(null)}>
+        <Modal title={current ? "Edit follow-up" : "New follow-up"} onClose={() => setEditing(null)}>
           <Form schema={actionSchema} onCancel={() => setEditing(null)}
             defaults={{ title: current?.title ?? "", assignee_id: current?.assignee_id ?? "", due_date: current?.due_date ?? "", shared_with_client: current?.shared_with_client ?? false }}
             fields={[
@@ -327,7 +327,7 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
                 if (current) return mustAffect(db.from("action_items").update(row).eq("id", current.id).select("id"));
                 const created = await must<ActionItem>(db.from("action_items").insert({ ...row, meeting_id: meetingId, workspace_id: ws.workspace.id }).select("*").single());
                 apply({ table: "action_items", id: created.id, insert: created });
-              }, "Action item saved", { optimistic: current ? { table: "action_items", id: current.id, patch: row } : undefined });
+              }, "Follow-up saved", { optimistic: current ? { table: "action_items", id: current.id, patch: row } : undefined });
               if (ok) setEditing(null);
             }} />
         </Modal>
@@ -440,7 +440,7 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
           {reschedules && (upcoming || !zoom) && <DialogButton label={<><Pencil size={14} />Edit</>} dialog={(close) => <MeetingDialog meeting={meeting} participantIds={participants.map((p) => p.user_id)} onClose={close} />} />}
           {canEditMeeting && (
             <Button variant="danger" aria-label="Delete meeting" title="Delete meeting" disabled={busy} onClick={async () => {
-              if (await trash("meeting", meeting.id, meeting.title, "Its notes, decisions, action items and files go with it and come back when restored.")) router.push(`/w/${ws.workspace.id}/meetings`);
+              if (await trash("meeting", meeting.id, meeting.title, "Its notes, decisions, follow-ups and files go with it and come back when restored.")) router.push(`/w/${ws.workspace.id}/meetings`);
             }}><Trash2 size={14} /></Button>
           )}
         </div>

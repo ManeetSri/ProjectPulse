@@ -1,22 +1,27 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
 import clsx from "clsx";
-import { Loader2 } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
+import { passwordFill } from "@/lib/auth-messages";
 import { Modal, useFeedback, useModalGuard } from "./feedback";
-import { Button } from "./ui";
+import { Button, Notice } from "./ui";
 
-type Choice = { value: string; label: string };
+type Choice = { value: string; label: string; /** Shown under a radio choice. */ hint?: string };
 export type Field = {
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "url" | "number" | "date" | "time" | "textarea" | "select" | "checkbox" | "checklist";
+  type?: "text" | "email" | "password" | "url" | "number" | "date" | "time" | "textarea" | "select" | "checkbox" | "checklist" | "radio";
   options?: Choice[] | ((values: FieldValues) => Choice[]);
   placeholder?: string;
   help?: string;
+  /** Shown in a warning box under the field, for a choice with consequences. */
+  warning?: string;
+  /** For number fields; quarter steps suit hours, whole numbers need "1". */
+  step?: string;
   half?: boolean;
   rows?: number;
   disabled?: boolean;
@@ -24,6 +29,8 @@ export type Field = {
   required?: boolean;
   /** Starts a titled group of fields. */
   section?: string;
+  /** Rarely needed: kept under "More options", where it still saves its value. */
+  advanced?: boolean;
 };
 
 type Props = {
@@ -38,9 +45,11 @@ type Props = {
   footer?: ReactNode;
   /** Notified on every change, for dialogs whose options depend on a chosen value. */
   onValues?: (values: FieldValues) => void;
+  /** Start with "More options" open, for example when it already holds something. */
+  moreOpen?: boolean;
 };
 
-export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit, onCancel, footer, onValues }: Props) {
+export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit, onCancel, footer, onValues, moreOpen }: Props) {
   const { register, handleSubmit, getValues, control, reset, formState: { errors, isSubmitting, isDirty } } = useForm<FieldValues>({
     resolver: zodResolver(schema), defaultValues: defaults,
   });
@@ -55,6 +64,10 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
   useUnsavedWarning(isDirty && !guard);
   useEffect(() => { onValues?.(getValues()); }, [values, onValues, getValues]);
   const visible = fields.filter((f) => !f.hidden);
+  const basic = visible.filter((f) => !f.advanced), extra = visible.filter((f) => f.advanced);
+  const [more, setMore] = useState(!!moreOpen);
+  // An error is never left out of sight.
+  const showMore = more || extra.some((f) => errors[f.name]);
   // A dialog that loaded data first mounts its form late; move the focus in then.
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -63,13 +76,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
     // Only when the form first appears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return (
-    <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
-      // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
-      if ((await onSubmit(v, () => reset(defaults))) === true) reset(getValues(), { keepValues: true });
-    })}>
-      <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">
-        {visible.map((f, index) => {
+  const field = (f: Field, index: number) => {
           const options = typeof f.options === "function" ? f.options(values) : f.options ?? [];
           const error = errors[f.name]?.message as string | undefined;
           const id = `f-${f.name}`;
@@ -86,11 +93,20 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                   </label>
                 ) : (
                   <>
-                    {/* A group of checkboxes has no single control for a <label> to name. */}
-                    {f.type === "checklist"
-                      ? <p id={`${id}-label`} className="mb-1 text-xs font-medium">{f.label}</p>
+                    {/* A group of choices has no single control for a <label> to name. */}
+                    {f.type === "checklist" || f.type === "radio"
+                      ? <p id={`${id}-label`} className="mb-1 text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</p>
                       : <label htmlFor={id} className="mb-1 block text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</label>}
-                    {f.type === "textarea" ? (
+                    {f.type === "radio" ? (
+                      <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={describedBy} aria-invalid={!!error} aria-required={f.required || undefined} className="space-y-1.5">
+                        {options.map((o) => (
+                          <label key={o.value} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line-strong px-3 py-2 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
+                            <input type="radio" value={o.value} disabled={f.disabled} className="check mt-0.5" {...register(f.name)} />
+                            <span className="min-w-0"><span className="block text-[13px] font-medium">{o.label}</span>{o.hint && <span className="block text-xs text-muted">{o.hint}</span>}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : f.type === "textarea" ? (
                       <textarea {...common} rows={f.rows ?? 3} placeholder={f.placeholder} {...register(f.name)} />
                     ) : f.type === "select" ? (
                       // The key re-applies the value when the available options change.
@@ -100,19 +116,34 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                     ) : f.type === "checklist" ? (
                       <Controller control={control} name={f.name} render={({ field }) => <Checklist id={id} options={options} selected={field.value ?? []} onChange={field.onChange} disabled={f.disabled} />} />
                     ) : (
-                      <input {...common} type={f.type ?? "text"} step={f.type === "number" ? "0.25" : undefined} min={f.type === "number" ? 0 : undefined} placeholder={f.placeholder}
-                        autoComplete={f.type === "password" ? (f.name === "password" && defaults.current === undefined ? "current-password" : "new-password") : f.type === "email" ? "email" : undefined}
+                      <input {...common} type={f.type ?? "text"} step={f.type === "number" ? f.step ?? "0.25" : undefined} min={f.type === "number" ? 0 : undefined} placeholder={f.placeholder}
+                        autoComplete={f.type === "password" ? passwordFill(f.name, fields.map((x) => x.name)) : f.type === "email" ? "email" : undefined}
                         {...register(f.name)} />
                     )}
                   </>
                 )}
                 {f.help && !error && <p id={`${id}-help`} className="mt-1 text-xs text-muted">{f.help}</p>}
+                {f.warning && <div className="mt-2"><Notice tone="warning">{f.warning}</Notice></div>}
                 {error && <p id={`${id}-error`} className="mt-1 text-xs text-danger" role="alert">{error}</p>}
               </div>
             </Fragment>
           );
-        })}
-      </div>
+  };
+  return (
+    <form ref={form} noValidate onSubmit={handleSubmit(async (v) => {
+      // A confirmed save becomes the new baseline, so it no longer counts as unsaved.
+      if ((await onSubmit(v, () => reset(defaults))) === true) reset(getValues(), { keepValues: true });
+    })}>
+      <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">{basic.map(field)}</div>
+      {extra.length > 0 && (
+        <>
+          <button type="button" aria-expanded={showMore} onClick={() => setMore(!showMore)} className="mt-3.5 flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">
+            <ChevronDown size={14} className={clsx("transition-transform", !showMore && "-rotate-90")} aria-hidden />{showMore ? "Fewer options" : "More options"}
+          </button>
+          {/* Hidden, not removed, so what is already there is saved either way. */}
+          <div hidden={!showMore} className={clsx("mt-3 grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2", showMore && "grid")}>{extra.map(field)}</div>
+        </>
+      )}
       <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
         {footer && <div className="mr-auto">{footer}</div>}
         {onCancel && <Button onClick={guard ? guard.requestClose : onCancel}>Cancel</Button>}

@@ -158,11 +158,11 @@ export function TaskView({ task: source, sprints, comments, attachments, history
               </Row>
               <Row label="Sprint">
                 {canEdit(fields, "sprint_id") ? (
-                  <select aria-label="Sprint" className="control" disabled={busy} value={task.sprint_id ?? ""} onChange={(e) => patch({ sprint_id: e.target.value || null }, e.target.value ? "Moved to sprint" : "Moved to backlog")}>
-                    <option value="">Backlog</option>
+                  <select aria-label="Sprint" className="control" disabled={busy} value={task.sprint_id ?? ""} onChange={(e) => patch({ sprint_id: e.target.value || null }, e.target.value ? "Moved to sprint" : "Taken out of the sprint")}>
+                    <option value="">Not planned yet</option>
                     {sprints.filter((s) => s.status !== "completed" || s.id === task.sprint_id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
-                ) : sprint ? <Link className={rowLink} href={`${base}/sprints/${sprint.id}`}>{sprint.name}</Link> : "Backlog"}
+                ) : sprint ? <Link className={rowLink} href={`${base}/sprints/${sprint.id}`}>{sprint.name}</Link> : "Not planned yet"}
               </Row>
               {canEdit(fields, "sprint_id") && sprint && <Row label=""><Link className="text-xs font-medium text-accent-text hover:underline" href={`${base}/sprints/${sprint.id}`}>Open sprint</Link></Row>}
               <Row label="Start date">{date("start_date", "Start date")}</Row>
@@ -174,8 +174,8 @@ export function TaskView({ task: source, sprints, comments, attachments, history
                       <option value="">None</option>{milestones.filter((m) => m.status !== "archived" || m.id === task.milestone_id).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                     </select>
                   ) : milestones.find((m) => m.id === task.milestone_id)?.name ?? <span className="text-faint">—</span>}</Row>
-                  <Row label="Story points">{canEdit(fields, "story_points")
-                    ? <LazyInput label="Story points" type="number" step="1" value={task.story_points?.toString() ?? ""} disabled={busy} onSave={(v) => patch({ story_points: v === "" ? null : Number(v) }, "Story points updated")} />
+                  <Row label="Effort points">{canEdit(fields, "story_points")
+                    ? <LazyInput label="Effort points" type="number" step="1" value={task.story_points?.toString() ?? ""} disabled={busy} onSave={(v) => patch({ story_points: v === "" ? null : Number(v) }, "Effort points updated")} />
                     : task.story_points ?? "—"}</Row>
                 </>
               )}

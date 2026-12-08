@@ -1,9 +1,8 @@
 "use client";
 import { Keyboard, KeyRound, LayoutGrid, LogOut, ScrollText, ShieldCheck, UserRound } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { LEGAL_PAGES } from "@/lib/legal";
-import { signOut } from "@/lib/sign-out";
+import { signOut, startOver } from "@/lib/sign-out";
 import { Modal } from "../feedback";
 import { MenuList, Popover } from "../menu";
 import { useWorkspace } from "../workspace-context";
@@ -13,10 +12,9 @@ const SHORTCUTS: [string, string][] = [["⌘ K  or  Ctrl K", "Search and command
 
 export function UserMenu({ trigger, triggerClass, align = "end", onNavigate }: { trigger: ReactNode; triggerClass?: string; align?: "start" | "end"; onNavigate?: () => void }) {
   const ws = useWorkspace();
-  const router = useRouter();
   const [help, setHelp] = useState(false);
   const base = `/w/${ws.workspace.id}`;
-  const leave = async () => { await signOut(); router.push("/login"); router.refresh(); };
+  const leave = async () => { await signOut(); startOver("/login"); };
   return (
     <>
       <Popover label="Account menu" align={align} width={248} trigger={trigger} triggerClass={triggerClass}>

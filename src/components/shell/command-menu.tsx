@@ -12,7 +12,7 @@ import { Avatar, Status } from "../ui";
 import { useWorkspace } from "../workspace-context";
 import { WorkspaceLogo } from "../workspace-logo";
 import { useCreate } from "./create";
-import { visibleNav } from "./nav";
+import { destinations } from "./nav";
 
 type Item = { id: string; group: string; label: string; meta?: string; icon?: LucideIcon; lead?: ReactNode; badge?: ReactNode; run: () => void };
 type Remote = {
@@ -69,7 +69,8 @@ export function CommandMenu({ onClose }: { onClose: () => void }) {
       out.push(...ws.memberships.filter((m) => has(m.workspace.name)).slice(0, 5).map((m) => ({ id: `ws-${m.workspace.id}`, group: "Workspaces", label: m.workspace.name, meta: optionOf(ROLES, m.role).label, lead: <WorkspaceLogo workspace={m.workspace} size={18} />, run: go(`/w/${m.workspace.id}/overview`) })));
     }
     out.push(...creatable.filter((c) => has(c.label)).map((c) => ({ id: `new-${c.kind}`, group: "Create", label: c.label, icon: c.icon, run: () => { onClose(); create(c.kind); } })));
-    out.push(...visibleNav(ws).flatMap((g) => g.items).filter((i) => has(i.label)).map((i) => ({ id: `go-${i.path}`, group: "Go to", label: i.label, icon: i.icon, run: go(`${base}/${i.path}`) })));
+    // Older names still find the page they moved to.
+    out.push(...destinations(ws).filter((d) => has(`${d.label} ${d.words}`)).map((d) => ({ id: `go-${d.section}`, group: "Go to", label: d.label, icon: d.icon, run: go(`${base}/${d.to}`) })));
     return out;
   }, [term, remote, ws, creatable, create, onClose, router]);
 

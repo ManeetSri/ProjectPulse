@@ -28,8 +28,15 @@ export function pgClient(db: PGlite, uid: string | null): SupabaseClient {
       order(c: string, o?: { ascending?: boolean }) { order.push(`${c} ${o?.ascending === false ? "desc" : "asc"}`); return builder; },
       limit(n: number) { limit = ` limit ${n}`; return builder; },
       maybeSingle() { single = true; return builder; },
+      update: (change: Record<string, unknown>) => ({ eq: (c: string, v: unknown) => settle(async () => {
+        const keys = Object.keys(change);
+        await query(`update public.${table} set ${keys.map((k, i) => `${k} = $${i + 1}`).join(", ")} where ${c} = $${keys.length + 1}`, [...keys.map((k) => change[k]), v]);
+        return null;
+      }) }),
       then<A, B>(ok?: (r: Result) => A, bad?: (e: unknown) => B) {
-        const sql = `select ${columns} from public.${table}${where.length ? ` where ${where.join(" and ")}` : ""}${order.length ? ` order by ${order.join(", ")}` : ""}${limit}`;
+        // The one embedded relation the server code asks for.
+        const wanted = columns.replace("projects(name)", `(select json_build_object('name', p.name) from public.projects p where p.id = ${table}.project_id) as projects`);
+        const sql = `select ${wanted} from public.${table}${where.length ? ` where ${where.join(" and ")}` : ""}${order.length ? ` order by ${order.join(", ")}` : ""}${limit}`;
         return settle(async () => { const rows = await query(sql, params); return single ? rows[0] ?? null : rows; }).then(ok, bad);
       },
     };

@@ -1,21 +1,12 @@
+import { redirect } from "next/navigation";
 import { AccessDenied } from "@/components/access-denied";
-import { NewTaskButton } from "@/components/dialogs/task-dialog";
-import { TaskExplorer } from "@/components/features/tasks";
-import { PageHeader } from "@/components/ui";
-import { withWorkspace } from "@/lib/data";
+import { getWorkspace } from "@/lib/data";
 import { canVisit } from "@/lib/permissions";
-import { loadTasks } from "@/lib/task-list";
+import { movedTo, type Query } from "@/lib/routes";
 
-export const metadata = { title: "Backlog" };
-
-export default async function Backlog({ params }: { params: Promise<{ workspaceId: string }> }) {
+export default async function Backlog({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<Query> }) {
   const { workspaceId } = await params;
-  const [ctx, { tasks, sprints }] = await withWorkspace(workspaceId, () => loadTasks(workspaceId));
-  if (!canVisit(ctx, "backlog")) return <AccessDenied workspaceId={workspaceId} what="the backlog" />;
-  return (
-    <>
-      <PageHeader title="Backlog" description="Unfinished work that is not in a sprint yet. Plan it from a task, or on the Sprints page." actions={<NewTaskButton label="Add backlog item" />} />
-      <TaskExplorer tasks={tasks} sprints={sprints} scope="backlog" path="backlog" />
-    </>
-  );
+  const ctx = await getWorkspace(workspaceId);
+  if (!canVisit(ctx, "backlog")) return <AccessDenied workspaceId={workspaceId} what="unplanned work" />;
+  redirect(`/w/${workspaceId}/${movedTo("backlog", await searchParams)}`);
 }

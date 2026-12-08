@@ -10,6 +10,13 @@ export const ROLES = list([
 /** The roles that can be chosen. Ownership is a designation, given only through Transfer ownership. */
 export const ASSIGNABLE_ROLES = ROLES.filter((r) => r.value !== "owner");
 
+/** How much of a workspace a client can see. */
+export const CLIENT_LEVELS = [
+  { value: "chosen", label: "Only chosen projects", hint: "The projects you tick, and nothing else." },
+  { value: "all", label: "Whole workspace", hint: "Every project, including ones created later." },
+];
+export const WHOLE_WORKSPACE_WARNING = "They will see every project's name, description, dates, client contact and progress, plus other clients' names and shared comments. Choose this only if everything in this workspace belongs to this customer.";
+
 /** Mirrors public.roles.rank; used only to decide which controls to show. */
 export const ROLE_RANK: Record<string, number> = { owner: 100, admin: 80, project_manager: 60, developer: 40, qa: 40, client: 10 };
 
@@ -24,14 +31,14 @@ export const FILE_VISIBILITY = list([
 export const TRASH_TYPES = list([
   ["project", "Project", "accent"], ["sprint", "Sprint", "info"], ["task", "Task", "neutral"], ["bug", "Bug", "danger"], ["meeting", "Meeting", "success"],
   ["task_comment", "Task comment", "neutral"], ["bug_comment", "Bug comment", "neutral"], ["meeting_note", "Meeting note", "neutral"],
-  ["action_item", "Action item", "neutral"], ["attachment", "File", "warning"],
+  ["action_item", "Follow-up", "neutral"], ["attachment", "File", "warning"],
 ]);
 export const EXPORT_CATEGORIES: { value: string; label: string }[] = [
   ["workspace", "Workspace details and settings"], ["members", "Members and roles"], ["projects", "Projects"], ["project_members", "Project memberships"],
   ["sprints", "Sprints"], ["milestones", "Milestones"], ["tasks", "Tasks"], ["task_comments", "Task comments"], ["task_status_history", "Task status history"],
   ["bugs", "Bugs"], ["bug_comments", "Bug comments"], ["bug_status_history", "Bug status history"], ["meetings", "Meetings"],
-  ["meeting_participants", "Meeting participants"], ["meeting_notes", "Meeting notes"], ["action_items", "Action items"],
-  ["activity_logs", "Activity logs"], ["audit_logs", "Audit logs"], ["attachments", "Attachment metadata"],
+  ["meeting_participants", "Meeting participants"], ["meeting_notes", "Meeting notes"], ["action_items", "Follow-ups"],
+  ["activity_logs", "Activity logs"], ["audit_logs", "Security history"], ["attachments", "Attachment metadata"],
 ].map(([value, label]) => ({ value, label }));
 
 export const PROJECT_STATUSES = list([
@@ -50,17 +57,17 @@ export const DOCUMENT_KINDS = list([["note", "Note", "neutral"], ["requirements"
 export const SPRINT_STATUSES = list([["planned", "Planned", "info"], ["active", "Active", "accent"], ["completed", "Completed", "success"]]);
 
 export const TASK_STATUSES = list([
-  ["backlog", "Backlog", "neutral"], ["todo", "To Do", "neutral"], ["in_progress", "In Progress", "accent"],
+  ["backlog", "Not planned yet", "neutral"], ["todo", "To Do", "neutral"], ["in_progress", "In Progress", "accent"],
   ["in_review", "In Review", "info"], ["qa_testing", "QA Testing", "warning"], ["done", "Done", "success"],
 ]);
 
-export const TASK_TYPES = list([["task", "Task", "neutral"], ["story", "Story", "success"], ["epic", "Epic", "accent"], ["chore", "Chore", "info"]]);
+export const TASK_TYPES = list([["task", "Task", "neutral"], ["story", "Story", "success"], ["epic", "Large goal", "accent"], ["chore", "Chore", "info"]]);
 export const MILESTONE_STATUSES = list([["open", "Open", "info"], ["completed", "Completed", "success"], ["archived", "Archived", "neutral"]]);
 
-export const TASK_PRIORITIES = list([["low", "Low", "neutral"], ["medium", "Medium", "info"], ["high", "High", "warning"], ["critical", "Critical", "danger"]]);
+export const TASK_PRIORITIES = list([["low", "Low", "neutral"], ["medium", "Medium", "info"], ["high", "High", "warning"], ["critical", "Urgent", "danger"]]);
 
 export const BUG_STATUSES = list([
-  ["reported", "Reported", "danger"], ["triaged", "Triaged", "info"], ["assigned", "Assigned", "info"],
+  ["reported", "Reported", "danger"], ["triaged", "Reviewed", "info"], ["assigned", "Assigned", "info"],
   ["in_progress", "In Progress", "accent"], ["fixed", "Fixed", "accent"], ["ready_for_qa", "Ready for QA", "warning"],
   ["verified", "Verified", "success"], ["closed", "Closed", "success"], ["reopened", "Reopened", "danger"],
   ["rejected", "Rejected", "neutral"], ["duplicate", "Duplicate", "neutral"],
@@ -73,7 +80,7 @@ export const CLIENT_BUG_LABELS: Record<string, string> = {
 /** Statuses that no longer need engineering or QA attention. */
 export const BUG_DONE = ["verified", "closed", "rejected", "duplicate"];
 
-export const SEVERITIES = list([["critical", "Critical", "danger"], ["major", "Major", "warning"], ["minor", "Minor", "info"], ["trivial", "Trivial", "neutral"]]);
+export const SEVERITIES = list([["critical", "Blocks work", "danger"], ["major", "Serious", "warning"], ["minor", "Small", "info"], ["trivial", "Cosmetic", "neutral"]]);
 export const BUG_PRIORITIES = list([["high", "High", "danger"], ["medium", "Medium", "warning"], ["low", "Low", "neutral"]]);
 export const ENVIRONMENTS = list([["web", "Web", "neutral"], ["ios", "iOS", "neutral"], ["android", "Android", "neutral"], ["staging", "Staging", "info"], ["production", "Production", "warning"]]);
 export const BUG_KINDS = list([["bug", "Bug", "danger"], ["feedback", "Feedback", "info"]]);
@@ -102,7 +109,7 @@ export const REQUEST_TYPES = list([
 export const REQUEST_CATEGORIES = list([["feature", "Feature", "accent"], ["change", "Change", "warning"], ["resource", "Resource", "info"], ["sprint", "Sprint", "accent"], ["general", "General", "neutral"]]);
 export const requestCategory = (type: string) =>
   type === "feature" ? "feature" : ["scope", "timeline", "task_change"].includes(type) ? "change" : ["add_developer", "add_qa"].includes(type) ? "resource" : type === "sprint" ? "sprint" : "general";
-export const REQUEST_PRIORITIES = list([["low", "Low", "neutral"], ["normal", "Normal", "info"], ["high", "High", "warning"], ["urgent", "Urgent", "danger"]]);
+export const REQUEST_PRIORITIES = list([["low", "Low", "neutral"], ["normal", "Medium", "info"], ["high", "High", "warning"], ["urgent", "Urgent", "danger"]]);
 export const REQUEST_STATUSES = list([
   ["pending", "Pending", "warning"], ["under_review", "Under review", "info"], ["approved", "Approved", "success"],
   ["rejected", "Rejected", "danger"], ["completed", "Completed", "neutral"],
@@ -120,7 +127,7 @@ export const MEETING_TYPES = list([
   ["retrospective", "Retrospective", "warning"], ["client_discussion", "Client Discussion", "success"],
   ["technical", "Technical Discussion", "info"], ["general", "General Meeting", "neutral"],
 ]);
-export const MEETING_PRIORITIES = list([["low", "Low", "neutral"], ["normal", "Normal", "info"], ["high", "High", "warning"], ["urgent", "Urgent", "danger"]]);
+export const MEETING_PRIORITIES = list([["low", "Low", "neutral"], ["normal", "Medium", "info"], ["high", "High", "warning"], ["urgent", "Urgent", "danger"]]);
 export const MEETING_REQUEST_STATUSES = list([
   ["pending", "Pending", "warning"], ["alternative_proposed", "Another time proposed", "info"], ["scheduled", "Scheduled", "success"],
   ["rejected", "Declined", "danger"], ["withdrawn", "Withdrawn", "neutral"],
@@ -142,13 +149,13 @@ export const NOTIFICATION_TYPES: { value: string; label: string }[] = [
   { value: "meeting_request", label: "Meeting requests to review" },
   { value: "meeting_request_update", label: "Updates on my meeting requests" },
   { value: "meeting_sync_failed", label: "Meetings that could not reach Zoom" },
-  { value: "action_item_assigned", label: "Action item assigned to me" },
-  { value: "action_item_overdue", label: "Overdue action items" },
+  { value: "action_item_assigned", label: "Follow-up assigned to me" },
+  { value: "action_item_overdue", label: "Overdue follow-ups" },
   { value: "sprint", label: "Sprint started or completed" },
   { value: "member_joined", label: "New members (admins)" },
   { value: "project_assigned", label: "Added to a project" },
   { value: "client_request", label: "Client requests to answer" },
-  { value: "client_request_update", label: "Answers to my requests" },
+  { value: "client_request_update", label: "Replies, answers and finished work" },
   { value: "client_feedback", label: "Client comments, reviews and answers" },
   { value: "bug_info_requested", label: "Questions about my bug reports" },
 ];
@@ -187,6 +194,6 @@ export const optionOf = (options: Option[], value: string): Option =>
 
 /** List scopes shared by pages and their client views (server pages cannot read values from client modules). */
 export const TASK_SCOPES = [
-  ["all", "All"], ["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"], ["backlog", "Backlog"],
+  ["all", "All"], ["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"], ["backlog", "Not planned yet"], ["sprint", "In a running sprint"],
 ] as const;
 export const BUG_SCOPES = [["open", "Open"], ["verify", "Ready for QA"], ["mine", "Assigned to me"], ["reported", "Reported by me"], ["resolved", "Resolved"], ["all", "All"]] as const;

@@ -4,7 +4,7 @@ import { TASK_PRIORITIES, TASK_STATUSES, TASK_TYPES, type Option } from "./const
 export const IMPORT_FIELDS = [
   ["title", "Title (required)", ["title", "name", "summary", "task"]], ["description", "Description", ["description", "details"]],
   ["type", "Type", ["type", "task type"]], ["status", "Status", ["status", "state"]], ["priority", "Priority", ["priority"]],
-  ["story_points", "Story points", ["story points", "story_points", "points"]], ["assignee", "Assignee email", ["assignee", "assignee email", "assignee_email", "owner"]],
+  ["story_points", "Effort points", ["effort points", "story points", "story_points", "points"]], ["assignee", "Assignee email", ["assignee", "assignee email", "assignee_email", "owner"]],
   ["start_date", "Start date (YYYY-MM-DD)", ["start date", "start_date"]], ["due_date", "Due date (YYYY-MM-DD)", ["due date", "due_date", "deadline"]],
   ["estimate_hours", "Estimate (hours)", ["estimate", "estimate hours", "estimate_hours", "hours"]], ["labels", "Labels", ["labels", "tags"]],
 ] as const;
@@ -45,7 +45,7 @@ export function prepareRows(data: string[][], mapping: Mapping, people: { email:
     };
     const type = pick("type", TASK_TYPES), status = pick("status", TASK_STATUSES), priority = pick("priority", TASK_PRIORITIES);
     const points = get("story_points");
-    if (points && !/^(100|[1-9]?\d)$/.test(points)) errors.push("Story points must be a whole number from 0 to 100");
+    if (points && !/^(100|[1-9]?\d)$/.test(points)) errors.push("Effort points must be a whole number from 0 to 100");
     const hours = get("estimate_hours");
     if (hours && !/^\d{1,5}(\.\d{1,2})?$/.test(hours)) errors.push("Estimate must be a positive number of hours");
     const start = get("start_date"), due = get("due_date");

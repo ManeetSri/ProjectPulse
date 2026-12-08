@@ -25,6 +25,8 @@ export type Permission = (typeof PERMISSIONS)[number];
 export type Viewer = {
   userId: string; role: Role; workspace: Workspace; projects: Project[];
   permissions: string[]; projectPermissions: Record<string, string[]>;
+  /** Present for signed-in pages: whether AI help is set up and switched on. */
+  ai?: { configured: boolean; enabled: boolean };
 };
 
 export const isWritable = (v: Viewer) => !v.workspace.archived_at;
@@ -50,6 +52,8 @@ export const canManageTeam = (v: Viewer, projectId: string) => writable(v, proje
 /** Mirrors app.project_team_guard. "projectRole" is the one they already hold there, if any. */
 export const mayStaff = (v: Viewer, member: { user_id: string; role: string }, projectRole?: string | null) =>
   can(v, "project.access_all") || (member.user_id !== v.userId && STAFFABLE.includes(member.role) && projectRole !== "project_manager");
+/** Mirrors public.set_client_access: who may choose what a client sees. */
+export const canChooseClientAccess = (v: Viewer) => isWritable(v) && can(v, "project.access_all") && can(v, "workspace.manage_members");
 /** Project roles the viewer may give someone with this workspace role. Empty: there is nothing to choose. */
 export const projectRoleChoices = (v: Viewer, memberRole: string) =>
   hasWorkspaceWideAccess(memberRole) || memberRole === "client" ? [] : can(v, "project.access_all") ? ["project_manager", ...STAFFABLE] : STAFFABLE;

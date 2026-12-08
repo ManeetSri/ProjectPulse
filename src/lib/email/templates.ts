@@ -17,8 +17,9 @@ const noticeFooter = (c: InWorkspace) => ({
   footerLinks: [{ label: "Notification settings", url: c.settingsUrl }, { label: "Open ProjectPulse", url: c.appUrl }],
 });
 
-const SEVERITY: Record<string, Tone> = { critical: "danger", major: "warning", minor: "info", trivial: "neutral" };
-const PRIORITY: Record<string, Tone> = { critical: "danger", high: "warning", medium: "info", low: "neutral" };
+// Keyed by the words shown, since that is what a message is given.
+const SEVERITY: Record<string, Tone> = { "blocks work": "danger", serious: "warning", small: "info", cosmetic: "neutral" };
+const PRIORITY: Record<string, Tone> = { urgent: "danger", high: "warning", medium: "info", low: "neutral" };
 const toneOf = (table: Record<string, Tone>, value?: string | null): Tone => table[value?.toLowerCase() ?? ""] ?? "neutral";
 
 export function workspaceInvitation(c: Recipient & { workspace: string; inviter: string; role: string; url: string; expires: string; projects?: string[] }): RenderedEmail {
@@ -119,7 +120,7 @@ export function bugReported(c: WorkItem & { severity?: string | null; headline: 
     title: c.itemTitle,
     greeting: hello(c.recipientName),
     paragraphs: [["Someone reported this in ", { strong: c.project || c.workspace }, ". It needs a first look."]],
-    details: [...item(c), { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
+    details: [...item(c), { label: "How bad", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
     cta: { label: "Open report", url: c.url },
     ...noticeFooter(c),
   });
@@ -133,7 +134,7 @@ export function bugAssignment(c: WorkItem & { severity?: string | null; priority
     title: c.itemTitle,
     greeting: hello(c.recipientName),
     paragraphs: [["This bug in ", { strong: c.workspace }, " is now yours."]],
-    details: [...item(c), { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }, { label: "Priority", value: c.priority, tone: toneOf(PRIORITY, c.priority) }],
+    details: [...item(c), { label: "How bad", value: c.severity, tone: toneOf(SEVERITY, c.severity) }, { label: "Priority", value: c.priority, tone: toneOf(PRIORITY, c.priority) }],
     cta: { label: "Open bug", url: c.url },
     ...noticeFooter(c),
   });
@@ -146,22 +147,22 @@ export function bugResolved(c: WorkItem & { headline: string; status?: string | 
     title: c.headline,
     greeting: hello(c.recipientName),
     paragraphs: [[{ strong: c.itemTitle }, " is now ", c.status ?? "updated", "."]],
-    details: [...item(c), { label: "Status", value: c.status, tone: "accent" }, { label: "Severity", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
+    details: [...item(c), { label: "Status", value: c.status, tone: "accent" }, { label: "How bad", value: c.severity, tone: toneOf(SEVERITY, c.severity) }],
     cta: { label: "Open bug", url: c.url },
     ...noticeFooter(c),
   });
 }
 
 /** A comment, review or question passed between the team and a client. */
-export const collaboration = (c: WorkItem & { headline: string; message?: string | null; question?: boolean }) => renderEmail({
+export const collaboration = (c: WorkItem & { headline: string; message?: string | null; question?: boolean; reply?: boolean; finished?: boolean }) => renderEmail({
   subject: c.headline,
-  eyebrow: c.question ? "Question" : "Client feedback",
+  eyebrow: c.question ? "Question" : c.finished ? "Finished work" : c.reply ? "Reply" : "Client feedback",
   tone: c.question ? "warning" : "info",
   title: c.headline,
   greeting: hello(c.recipientName),
-  paragraphs: [[c.question ? "The team needs a little more from you about " : "There is something new on ", { strong: c.itemTitle }, "."], ...(c.message?.trim() ? [[c.message.trim()]] : [])],
+  paragraphs: [[c.question ? "The team needs a little more from you about " : c.finished ? "Work shared with you is finished: " : "There is something new on ", { strong: c.itemTitle }, "."], ...(c.message?.trim() ? [[c.message.trim()]] : [])],
   details: item(c),
-  cta: { label: c.question ? "Answer in ProjectPulse" : "Open in ProjectPulse", url: c.url },
+  cta: { label: c.question ? "Answer in ProjectPulse" : c.finished ? "Review it in ProjectPulse" : "Open in ProjectPulse", url: c.url },
   ...noticeFooter(c),
 });
 

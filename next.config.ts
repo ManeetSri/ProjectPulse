@@ -5,7 +5,12 @@ const config: NextConfig = {
   poweredByHeader: false,
   // Keep the dev server from writing agent instruction files into the repository.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // A page seen in the last 30 seconds is shown again without asking the server. Saving anything
+    // refreshes at once, and signing in or out starts over with a full page load.
+    staleTimes: { dynamic: 30 },
+  },
   turbopack: { root: import.meta.dirname },
   async headers() {
     return [

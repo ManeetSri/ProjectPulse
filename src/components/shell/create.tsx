@@ -1,19 +1,23 @@
 "use client";
 import { Bug, Building2, CalendarPlus, CheckSquare, FolderPlus, Inbox, Plus, Timer, UserPlus, type LucideIcon } from "lucide-react";
+import dynamic from "next/dynamic";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { can, canAny, canCreateProject, canCreateTask, canManageSprints, canReportBug, canRequestMeeting, canScheduleMeeting, isWritable } from "@/lib/permissions";
 import { BugDialog } from "../dialogs/bug-dialog";
 import { MeetingDialog } from "../dialogs/meeting-dialog";
-import { MeetingRequestDialog } from "../features/meeting-requests";
+import { MeetingRequestDialog } from "../dialogs/meeting-request-dialog";
+import { RequestDialog } from "../dialogs/request-dialog";
 import { ProjectDialog } from "../dialogs/project-dialog";
 import { TaskDialog } from "../dialogs/task-dialog";
-import { InviteDialog } from "../features/members";
-import { RequestDialog } from "../features/requests";
-import { SprintDialog } from "../features/sprints";
-import { Menu } from "../menu";
+import { Menu, Popover } from "../menu";
+import { Opening } from "../opening";
 import { buttonClass } from "../ui";
 import { useWorkspace } from "../workspace-context";
-import { WorkspaceDialog } from "../workspaces";
+
+// These live beside whole screens, so they are fetched only when someone starts one.
+const InviteDialog = dynamic(() => import("../features/members").then((m) => m.InviteDialog), { loading: Opening });
+const SprintDialog = dynamic(() => import("../features/sprints").then((m) => m.SprintDialog), { loading: Opening });
+const WorkspaceDialog = dynamic(() => import("../workspaces").then((m) => m.WorkspaceDialog), { loading: Opening });
 
 export type CreateKind = "task" | "bug" | "meeting" | "project" | "sprint" | "invite" | "request" | "ask" | "workspace";
 export type CreateItem = { kind: CreateKind; label: string; icon: LucideIcon };
@@ -54,6 +58,15 @@ export function CreateProvider({ children }: { children: ReactNode }) {
 
 export function CreateMenu() {
   const { items, create } = useCreate();
+  const ws = useWorkspace();
+  // A button that vanishes leaves people looking for it; this one says why there is nothing to add.
+  if (!items.length) {
+    return (
+      <Popover label="Create" width={240} triggerClass={`${buttonClass("secondary", true)} !px-2 sm:!px-2.5`} trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}>
+        {() => <p className="p-3 text-[13px] text-muted">{ws.workspace.archived_at ? "This workspace is archived, so nothing can be added." : "There is nothing you can add yet. Ask your workspace admin to put you on a project."}</p>}
+      </Popover>
+    );
+  }
   return (
     <Menu label="Create" width={210} triggerClass={`${buttonClass("primary", true)} !px-2 sm:!px-2.5`}
       trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}

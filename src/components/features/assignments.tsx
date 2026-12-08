@@ -1,13 +1,11 @@
 "use client";
 import { FolderPlus, UserPlus, X } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { PROJECT_ROLES, projectRoleLabel, ROLES, optionOf } from "@/lib/constants";
-import { can, canManageTeam, canp, hasWorkspaceWideAccess, isWritable, mayStaff, projectRoleChoices } from "@/lib/permissions";
-import { assignClientsSchema } from "@/lib/schemas";
+import { useEffect, useState } from "react";
+import { CLIENT_LEVELS, PROJECT_ROLES, projectRoleLabel, ROLES, optionOf, WHOLE_WORKSPACE_WARNING } from "@/lib/constants";
+import { can, canChooseClientAccess, canManageTeam, canp, hasWorkspaceWideAccess, isWritable, mayStaff, projectRoleChoices } from "@/lib/permissions";
 import type { Member, Project } from "@/lib/types";
-import { Modal, useFeedback } from "../feedback";
-import { Form } from "../form";
+import { Modal, useFeedback, useModalGuard } from "../feedback";
 import { Avatar, Button, Card, Empty, IconButton, Notice, rowLink, textLink } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { DialogButton, useLookups } from "../workspace-context";
@@ -42,7 +40,7 @@ export function ProjectRoleControl({ project, member }: { project: Project; memb
   const current = project.project_roles[member.user_id] ?? "";
   const choices = projectRoleChoices(ws, member.role);
   const editable = isWritable(ws) && canp(ws, project.id, "project.manage_access") && mayStaff(ws, member, current) && choices.length > 0;
-  if (!editable) return <span className="whitespace-nowrap text-muted">{hasWorkspaceWideAccess(member.role) ? "All access" : member.role === "client" ? "Client" : projectRoleLabel(current)}</span>;
+  if (!editable) return <span className="whitespace-nowrap text-muted">{hasWorkspaceWideAccess(member.role) ? "All access" : member.role === "client" ? (member.all_projects ? "Client, whole workspace" : "Client") : projectRoleLabel(current)}</span>;
   return (
     <select aria-label={`Role of ${member.name} on ${project.name}`} className="control !w-40" disabled={busy} value={current} onChange={(e) => void setRole(project.id, member.user_id, e.target.value)}>
       <option value="">Workspace role</option>
@@ -128,6 +126,7 @@ export function MemberProjects({ member }: { member: Member }) {
   const open = ws.projects.filter((p) => canManageTeam(ws, p.id) && !p.member_ids.includes(member.user_id) && mayStaff(ws, member));
   const base = `/w/${ws.workspace.id}`;
   if (wide) return <Card title="Project access"><p className="text-xs text-muted">Owners and workspace admins can open every project.</p></Card>;
+  if (member.role === "client") return <ClientAccessCard member={member} />;
   return (
     <Card title={`Projects (${assigned.length})`} flush>
       {assigned.length === 0 ? (
@@ -156,36 +155,119 @@ export function MemberProjects({ member }: { member: Member }) {
   );
 }
 
-export function AssignClientsButton() {
+/** What a client can see: the projects ticked, or everything. The database enforces the same. */
+function ClientAccessForm({ client, onClose }: { client: Member; onClose: () => void }) {
   const { ws } = useLookups();
-  const { run } = useRun();
-  const projects = ws.projects.filter((project) => canManageTeam(ws, project.id));
-  if (!can(ws, "project.access_all") || projects.length === 0) return null;
-  const clients = ws.members.filter((member) => member.role === "client");
+  const { run, busy } = useRun();
+  const { confirm } = useFeedback();
+  const guard = useModalGuard();
+  const current = ws.projects.filter((p) => p.member_ids.includes(client.user_id)).map((p) => p.id);
+  const [all, setAll] = useState(!!client.all_projects);
+  const [picked, setPicked] = useState(current);
+  const add = all ? [] : picked.filter((id) => !current.includes(id));
+  const remove = all ? [] : current.filter((id) => !picked.includes(id));
+  const changed = all !== !!client.all_projects || add.length > 0 || remove.length > 0;
+  useEffect(() => { guard?.setDirty(changed); }, [guard, changed]);
+
+  const save = async () => {
+    const lost = remove.map((id) => ws.projects.find((p) => p.id === id)?.name).join(", ");
+    if (remove.length && !(await confirm({ title: "Remove access?", body: `${client.name} will no longer see ${lost}.`, confirmLabel: "Save and remove", danger: true }))) return;
+    const ok = await run(async (db) => {
+      if (ws.clientLevels) {
+        await must(db.rpc("set_client_access", { p_workspace: ws.workspace.id, p_user: client.user_id, p_all: all, p_add: add, p_remove: remove }));
+        return;
+      }
+      // Before database update 28: one project at a time.
+      for (const id of [...add, ...remove]) {
+        await must(db.rpc("update_project_clients", { p_project: id, p_add: add.includes(id) ? [client.user_id] : [], p_remove: remove.includes(id) ? [client.user_id] : [] }));
+      }
+    }, "Client access saved");
+    if (ok) onClose();
+  };
 
   return (
-    <DialogButton label={<><FolderPlus size={14} />Assign clients</>} dialog={(close) => (
-      <Modal title="Assign clients to projects" wide onClose={close}>
-        {clients.length === 0 ? (
-          <Empty compact title="No clients have joined this workspace" hint="Use Invite member and choose the Client role. You can assign projects here after they join." />
-        ) : (
-          <>
-            <p className="mb-4 text-sm text-muted">Each selected client gets access to the selected projects’ progress and shared work.</p>
-            <Form schema={assignClientsSchema} defaults={{ client_ids: [], project_ids: [] }} submitLabel="Grant access" onCancel={close}
-              fields={[
-                { name: "client_ids", label: "Client accounts", type: "checklist", half: true,
-                  options: clients.map((client) => ({ value: client.user_id, label: `${client.name} (${client.email})` })) },
-                { name: "project_ids", label: "Projects", type: "checklist", half: true,
-                  options: projects.map((project) => ({ value: project.id, label: `${project.key} · ${project.name}` })) },
-              ]}
-              onSubmit={async ({ client_ids, project_ids }) => {
-                if (await run((db) => must(db.rpc("assign_workspace_clients", {
-                  p_workspace: ws.workspace.id, p_client_ids: client_ids, p_project_ids: project_ids,
-                })), "Client project access updated")) close();
-              }} />
-          </>
-        )}
-      </Modal>
-    )} />
+    <>
+      {ws.clientLevels && (
+        <fieldset className="space-y-1.5">
+          <legend className="mb-1 text-xs font-medium">How much can {client.name} see?</legend>
+          {CLIENT_LEVELS.map((level) => (
+            <label key={level.value} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line-strong px-3 py-2 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
+              <input type="radio" name="level" className="check mt-0.5" checked={all === (level.value === "all")} onChange={() => setAll(level.value === "all")} />
+              <span className="min-w-0"><span className="block text-[13px] font-medium">{level.label}</span><span className="block text-xs text-muted">{level.hint}</span></span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {all ? (
+        <div className="mt-3"><Notice tone="warning">{WHOLE_WORKSPACE_WARNING}</Notice></div>
+      ) : (
+        <fieldset className="mt-3">
+          <legend className="mb-1 text-xs font-medium">Projects they can see</legend>
+          <ul className="max-h-52 divide-y divide-line overflow-y-auto rounded-md border border-line">
+            {ws.projects.map((p) => (
+              <li key={p.id}>
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover">
+                  <input type="checkbox" className="check" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
+                  <span className="min-w-0 truncate">{p.name}</span>
+                </label>
+              </li>
+            ))}
+            {ws.projects.length === 0 && <li className="px-3 py-3 text-xs text-muted">There are no projects yet.</li>}
+          </ul>
+        </fieldset>
+      )}
+      <p className="mt-2 text-xs text-muted">Inside a project they see only what you share with clients.</p>
+      <div className="mt-4 flex justify-end gap-2">
+        <Button onClick={guard?.requestClose ?? onClose}>Cancel</Button>
+        <Button variant="primary" disabled={busy || !changed} onClick={() => void save()}>Save</Button>
+      </div>
+    </>
+  );
+}
+
+function ClientAccessDialog({ member, onClose }: { member?: Member; onClose: () => void }) {
+  const { ws } = useLookups();
+  const clients = ws.members.filter((m) => m.role === "client");
+  const [who, setWho] = useState(member?.user_id ?? (clients.length === 1 ? clients[0].user_id : ""));
+  const client = clients.find((c) => c.user_id === who);
+  return (
+    <Modal title="Client access" onClose={onClose}>
+      {clients.length === 0 ? (
+        <Empty compact title="No client has joined yet" hint="Press Invite member and choose Client. You pick what they see while inviting them." />
+      ) : (
+        <>
+          {!member && (
+            <label className="mb-3 block text-xs font-medium">Client
+              <select className="control mt-1" value={who} onChange={(e) => setWho(e.target.value)}>
+                <option value="">Choose a client…</option>
+                {clients.map((c) => <option key={c.user_id} value={c.user_id}>{c.name} ({c.email})</option>)}
+              </select>
+            </label>
+          )}
+          {client && <ClientAccessForm key={client.user_id} client={client} onClose={onClose} />}
+        </>
+      )}
+    </Modal>
+  );
+}
+
+export function ClientAccessButton() {
+  const { ws } = useLookups();
+  if (!canChooseClientAccess(ws)) return null;
+  return <DialogButton label={<><FolderPlus size={14} />Client access</>} dialog={(close) => <ClientAccessDialog onClose={close} />} />;
+}
+
+/** For a client, what they can see is one setting rather than a list of assignments. */
+function ClientAccessCard({ member }: { member: Member }) {
+  const { ws } = useLookups();
+  const [open, setOpen] = useState(false);
+  const seen = ws.projects.filter((p) => p.member_ids.includes(member.user_id));
+  return (
+    <Card title="What they can see" flush actions={canChooseClientAccess(ws) && <Button small onClick={() => setOpen(true)}>Change</Button>}>
+      {member.all_projects ? <p className="px-4 py-3 text-[13px]">The whole workspace: every project, including new ones.</p>
+        : seen.length === 0 ? <div className="p-3"><Notice tone="warning">{member.name} has no project yet, so they see nothing.</Notice></div>
+        : <ul className="divide-y divide-line">{seen.map((p) => <li key={p.id} className="px-4 py-2 text-[13px]"><Link href={`/w/${ws.workspace.id}/projects/${p.id}`} className={rowLink}>{p.name}</Link></li>)}</ul>}
+      {open && <ClientAccessDialog member={member} onClose={() => setOpen(false)} />}
+    </Card>
   );
 }

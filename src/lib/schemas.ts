@@ -25,11 +25,8 @@ export const workspaceSchema = z.object({
   name: text(2, 80, "Name"), description: optional(1000),
   slug: z.string().trim().toLowerCase().regex(/^([a-z0-9][a-z0-9-]{1,46}[a-z0-9])?$/, "3–48 lowercase letters, digits or hyphens"),
 });
-export const inviteSchema = z.object({ email, role: z.string().min(1), project_ids: z.array(z.string()) });
-export const assignClientsSchema = z.object({
-  client_ids: z.array(z.uuid()).min(1, "Choose at least one client"),
-  project_ids: z.array(z.uuid()).min(1, "Choose at least one project"),
-});
+const chooseRole = "Choose what this person will be";
+export const inviteSchema = z.object({ email, role: z.string({ error: chooseRole }).min(1, chooseRole), level: z.string(), project_ids: z.array(z.string()) });
 export const requestSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), type: z.string().min(1), priority: z.string().min(1), title: optional(160), description: text(1, 5000, "Description"),
   sprint_name: optional(80), objective: optional(1000), start_date: date, end_date: date, items: optional(4000), justification: optional(4000),
@@ -51,20 +48,38 @@ export const testCaseSchema = z.object({
 export const documentSchema = z.object({ title: text(3, 200, "Title"), kind: z.string(), body: optional(60000), client_visible: z.boolean() });
 export const profileSchema = z.object({ full_name: text(2, 120, "Name"), job_title: optional(120), timezone: text(1, 64, "Time zone"), default_workspace_id: z.string() });
 
+/** A short code for task and bug numbers: "Mobile app" gives MA, "Website" gives WEB. */
+export function suggestKey(name: string, taken: Iterable<string> = []): string {
+  const words = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  const joined = words.join("");
+  let base = (words.length > 1 ? words.slice(0, 4).map((w) => w[0]).join("") : joined.slice(0, 3)).replace(/^[0-9]+/, "");
+  if (base.length < 2) base = joined.replace(/^[0-9]+/, "").slice(0, 3);
+  if (base.length < 2) base = "PRJ";
+  const used = new Set(taken);
+  let key = base;
+  for (let n = 2; used.has(key); n++) key = `${base.slice(0, 6 - String(n).length)}${n}`;
+  return key;
+}
+
 const projectFields = {
   name: text(2, 120, "Name"), description: optional(5000), client_name: optional(120), client_contact: optional(200), client_ids: z.array(z.string()),
   start_date: date, deadline: date, status: z.string().min(1), allow_parallel_sprints: z.boolean(), member_ids: z.array(z.string()),
 };
 export const projectCreateSchema = z.object({
   ...projectFields,
-  key: z.string().trim().toUpperCase().regex(/^[A-Z][A-Z0-9]{1,5}$/, "2–6 letters or digits, starting with a letter"),
+  // Left empty, one is made from the name.
+  key: z.string().trim().toUpperCase().regex(/^([A-Z][A-Z0-9]{1,5})?$/, "2–6 letters or digits, starting with a letter"),
 }).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 export const projectEditSchema = z.object(projectFields).refine(...ordered("start_date", "deadline", "Deadline is before the start date"));
 
-export const sprintSchema = z.object({
+const sprintFields = {
   name: text(2, 80, "Name"), goal: optional(1000),
   start_date: date.min(1, "Start date is required"), end_date: date.min(1, "End date is required"),
-}).refine(...ordered("start_date", "end_date", "End date is before the start date"));
+};
+export const sprintSchema = z.object(sprintFields).refine(...ordered("start_date", "end_date", "End date is before the start date"));
+/** A new sprint may cover several projects. */
+export const newSprintSchema = z.object({ ...sprintFields, project_ids: z.array(z.string()).min(1, "Choose at least one project") })
+  .refine(...ordered("start_date", "end_date", "End date is before the start date"));
 
 export const taskSchema = z.object({
   project_id: z.string().min(1, "Choose a project"), title: text(2, 200, "Title"), description: optional(20000),

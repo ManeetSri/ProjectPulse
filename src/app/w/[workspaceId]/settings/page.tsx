@@ -9,7 +9,7 @@ import { aiConfig } from "@/lib/ai/server";
 import { getWorkspace, unwrap } from "@/lib/data";
 import { zoomConfig } from "@/lib/zoom/service";
 import { emailConfig } from "@/lib/email/service";
-import { can, canVisit } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { Attachment, ZoomStatus } from "@/lib/types";
 
@@ -24,14 +24,12 @@ export default async function Settings({ params, searchParams }: { params: Promi
   if (wanted === "roles") redirect(`${base}/roles`);
   const config = can(ctx, "workspace.update");
   const own = (key: string, label: string): SettingsLink => ({ key, label, href: `${base}/settings?tab=${key}` });
-  const away = (path: string, label: string, show: boolean): SettingsLink[] => (show ? [{ key: path, label, href: `${base}/${path}`, external: true }] : []);
+  // People live under People, and export, security history and trash are tabs above this page.
   const groups = [
     { label: "Account", items: [own("profile", "Profile"), own("security", "Password & security"), own("appearance", "Appearance"), own("notifications", "My notifications")] },
     { label: "Workspace", items: [...(config || can(ctx, "workspace.archive") ? [own("workspace", "General")] : []), ...(config ? [own("projects", "Projects"), own("workflow", "Workflows"), own("alerts", "Notifications"), own("zoom", "Zoom")] : []), ...(can(ctx, "ai.manage") ? [own("ai", "AI assistant")] : [])] },
-    { label: "Access", items: [...away("team", "Members", canVisit(ctx, "team")), ...away("invitations", "Invitations", canVisit(ctx, "invitations")), ...away("roles", "Roles & permissions", canVisit(ctx, "roles"))] },
-    { label: "Data", items: [...away("export", "Data export", canVisit(ctx, "export")), ...away("audit", "Audit logs", canVisit(ctx, "audit")), ...away("trash", "Trash & recovery", canVisit(ctx, "trash"))] },
-  ];
-  const keys = [...groups[0].items, ...groups[1].items].map((i) => i.key);
+  ].filter((g) => g.items.length);
+  const keys = groups.flatMap((g) => g.items).map((i) => i.key);
   const tab = keys.includes(wanted) ? wanted : "profile";
   const db = await createClient();
   let body;
@@ -39,10 +37,9 @@ export default async function Settings({ params, searchParams }: { params: Promi
   else if (tab === "appearance") body = <ThemeSettings />;
   else if (tab === "notifications") {
     // Before migration 14 the email column does not exist; the rest of the page works without it.
-    const withEmail = await db.from("notification_preferences").select("type, in_app, push, email");
+    const [withEmail, address] = await Promise.all([db.from("notification_preferences").select("type, in_app, push, email"), db.rpc("my_email_status")]);
     type Prefs = Parameters<typeof NotificationPrefs>[0]["prefs"];
     const prefs = withEmail.error ? unwrap<Prefs>(await db.from("notification_preferences").select("type, in_app, push")) : (withEmail.data as Prefs);
-    const address = await db.rpc("my_email_status");
     body = (
       <div className="space-y-4">
         {!address.error && <EmailAddressCard status={address.data as EmailAddressStatus} />}

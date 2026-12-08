@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { before, describe, test } from "node:test";
-import { visibleNav } from "../src/components/shell/nav";
-import { PERMISSIONS } from "../src/lib/permissions";
+import { destinations, settingsNav, visibleNav } from "../src/components/shell/nav";
+import { PERMISSIONS, canVisit } from "../src/lib/permissions";
 import type { Project, Role, Workspace } from "../src/lib/types";
 import { allowWorkspaces, createUser } from "./helpers/db";
 import { createFixture, type Fixture } from "./helpers/fixture";
@@ -40,24 +40,56 @@ describe("one permission list", () => {
 });
 
 describe("menus and pages, from the permissions the database actually returns", () => {
-  const sections = async (user: string) => {
+  const viewerFor = async (user: string) => {
     const access = (await f.one(user, "select my_access($1) a", [f.ws])).a as { role: Role; permissions: string[]; projects: Record<string, string[]> };
     const projects = Object.keys(access.projects).map((id) => ({ id })) as Project[];
-    const viewer = { userId: user, role: access.role, workspace: { id: f.ws, archived_at: null } as Workspace, projects, permissions: access.permissions, projectPermissions: access.projects };
-    return visibleNav(viewer).flatMap((g) => g.items.map((i) => i.path)).sort();
+    return { userId: user, role: access.role, workspace: { id: f.ws, archived_at: null } as Workspace, projects, permissions: access.permissions, projectPermissions: access.projects };
   };
+  /** Pages a role may open, whether or not the menu names them one by one. */
+  const SECTIONS = ["activity", "assistant", "audit", "backlog", "board", "bugs", "calendar", "export", "invitations", "meetings", "my-work", "overview", "projects", "reports", "requests", "roles", "settings", "sprints", "tasks", "team", "trash"] as const;
+  const opens = async (user: string) => { const viewer = await viewerFor(user); return SECTIONS.filter((s) => canVisit(viewer, s)).sort(); };
   const common = ["assistant", "bugs", "calendar", "meetings", "overview", "projects", "settings"];
   const team = ["activity", "backlog", "board", "my-work", "reports", "sprints", "tasks"];
   const everything = [...common, ...team, "audit", "export", "invitations", "requests", "roles", "team", "trash"].sort();
 
-  test("each role is offered exactly its sections", async () => {
-    assert.deepEqual(await sections(f.u.owner), everything);
-    assert.deepEqual(await sections(f.u.admin), everything);
-    assert.deepEqual(await sections(f.u.pm), [...common, ...team, "requests", "team"].sort());
-    assert.deepEqual(await sections(f.u.dev), [...common, ...team].sort());
-    assert.deepEqual(await sections(f.u.qa), [...common, ...team].sort());
-    assert.deepEqual(await sections(f.u.client), [...common, "requests"].sort());
+  test("each role may open exactly its sections", async () => {
+    assert.deepEqual(await opens(f.u.owner), everything);
+    assert.deepEqual(await opens(f.u.admin), everything);
+    assert.deepEqual(await opens(f.u.pm), [...common, ...team, "requests", "team"].sort());
+    assert.deepEqual(await opens(f.u.dev), [...common, ...team].sort());
+    assert.deepEqual(await opens(f.u.qa), [...common, ...team].sort());
+    assert.deepEqual(await opens(f.u.client), [...common, "requests"].sort());
   });
+
+  const menu = async (user: string) => {
+    const viewer = await viewerFor(user);
+    return visibleNav(viewer).map((i) => `${i.label}: ${i.tabs.map((t) => t.path).join(" ")}`);
+  };
+  const settings = async (user: string) => settingsNav(await viewerFor(user)).tabs.map((t) => t.path);
+
+  test("each role is offered a short menu with only what it may open", async () => {
+    const work = "Work: tasks bugs sprints", reports = "Reports: reports activity";
+    const full = ["Home: overview", work, "Projects: projects", "Meetings: meetings", "Requests: requests", "People: team invitations roles", reports];
+    assert.deepEqual(await menu(f.u.owner), full);
+    assert.deepEqual(await menu(f.u.admin), full);
+    assert.deepEqual(await menu(f.u.pm), ["Home: overview", work, "Projects: projects", "Meetings: meetings", "Requests: requests", "People: team", reports]);
+    for (const user of [f.u.dev, f.u.qa]) assert.deepEqual(await menu(user), ["Home: overview", work, "Projects: projects", "Meetings: meetings", reports]);
+    assert.deepEqual(await menu(f.u.client), ["Home: overview", "Projects: projects", "Requests: requests", "Problems: bugs", "Meetings: meetings"]);
+    assert.deepEqual(await settings(f.u.owner), ["settings", "export", "audit", "trash"]);
+    for (const user of [f.u.pm, f.u.dev, f.u.qa, f.u.client]) assert.deepEqual(await settings(user), ["settings"]);
+  });
+
+  test("search reaches everything a role may open, and nothing else, by old names too", async () => {
+    for (const user of [f.u.owner, f.u.pm, f.u.dev, f.u.client]) {
+      const viewer = await viewerFor(user);
+      const found = destinations(viewer).map((d) => d.section).filter((s) => s !== "notifications").sort();
+      // My work became part of Home, which is found by that name.
+      assert.deepEqual(found, (await opens(user)).filter((s) => s !== "my-work"));
+    }
+    const names = destinations(await viewerFor(f.u.owner)).map((d) => `${d.label} ${d.words}`.toLowerCase()).join("|");
+    for (const old of ["dashboard", "my work", "backlog", "audit logs", "calendar", "board"]) assert.ok(names.includes(old), old);
+  });
+
   test("every restricted page applies the same rule itself", () => {
     for (const section of ["activity", "assistant", "audit", "backlog", "board", "export", "invitations", "my-work", "reports", "requests", "roles", "sprints", "tasks", "team", "trash"]) {
       const page = readFileSync(`src/app/w/[workspaceId]/${section}/page.tsx`, "utf8");

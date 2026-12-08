@@ -7,7 +7,7 @@ import { optionOf, ROLES } from "@/lib/constants";
 import { cleanupStorage } from "@/lib/cleanup";
 import { fmtDate } from "@/lib/format";
 import { workspaceSchema } from "@/lib/schemas";
-import { signOut } from "@/lib/sign-out";
+import { signOut, startOver } from "@/lib/sign-out";
 import { WorkspacePlanner } from "./ai/workspace-planner";
 import { DataTable, type Column } from "./data-table";
 import { Modal, useFeedback } from "./feedback";
@@ -55,8 +55,7 @@ export function NewWorkspaceButton({ ai }: { ai?: boolean }) {
 }
 
 export function SignOutButton() {
-  const router = useRouter();
-  return <Button onClick={async () => { await signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>;
+  return <Button onClick={async () => { await signOut(); startOver("/login"); }}>Sign out</Button>;
 }
 
 type Target = { id: string; name: string; archived: boolean };
@@ -96,7 +95,7 @@ export type WorkspaceRow = {
   owner: string | null; members: number | null; projects: number | null; current: boolean; permissions: string[];
 };
 
-export function WorkspaceDirectory({ rows, mayCreate }: { rows: WorkspaceRow[]; mayCreate: boolean }) {
+export function WorkspaceDirectory({ rows, mayCreate, email }: { rows: WorkspaceRow[]; mayCreate: boolean; email: string }) {
   const { toggleArchive, moveToTrash } = useWorkspaceActions();
   const [term, setTerm] = useState("");
   const [state, setState] = useState<"all" | "active" | "archived">("all");
@@ -128,12 +127,14 @@ export function WorkspaceDirectory({ rows, mayCreate }: { rows: WorkspaceRow[]; 
   ];
   return (
     <>
-      <Toolbar end={<Segmented label="Status" value={state} onChange={setState} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} />}>
-        <SearchInput value={term} onChange={setTerm} placeholder="Search workspaces" />
-        <Select label="Role" value={role} onChange={setRole} options={ROLES.filter((o) => rows.some((r) => r.role === o.value))} />
-      </Toolbar>
+      {rows.length > 0 && (
+        <Toolbar end={<Segmented label="Status" value={state} onChange={setState} options={[{ value: "all", label: "All" }, { value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} />}>
+          <SearchInput value={term} onChange={setTerm} placeholder="Search workspaces" />
+          <Select label="Role" value={role} onChange={setRole} options={ROLES.filter((o) => rows.some((r) => r.role === o.value))} />
+        </Toolbar>
+      )}
       <DataTable label="Workspaces" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} initialSort={{ key: "name" }}
-        empty={<Empty icon={Building2} title={rows.length ? "No workspace matches" : "No workspaces yet"} hint={rows.length ? undefined : mayCreate ? "Create one for your team, or open an invitation link someone sent you." : "Open the invitation link someone sent you. New workspaces can only be created by a workspace administrator."} action={rows.length || !mayCreate ? undefined : <NewWorkspaceButton />} />}
+        empty={<Empty icon={Building2} title={rows.length ? "No workspace matches" : "No workspaces yet"} hint={rows.length ? undefined : mayCreate ? "Create one for your team, or open an invitation link someone sent you." : `You join a workspace by invitation. Open the link in your invitation email while signed in as ${email}. No email? Ask the person who runs your team's ProjectPulse to invite that address.`} action={rows.length || !mayCreate ? undefined : <NewWorkspaceButton />} />}
         card={(r) => (
           <div className="flex items-start gap-2.5"><WorkspaceLogo workspace={r} size={30} />
             <div className="min-w-0 flex-1"><Link href={href(r)} className={rowLink}>{r.name}</Link><div className="mt-1 flex flex-wrap gap-1.5"><Status options={ROLES} value={r.role} />{badges(r)}</div><p className="mt-1 text-[11px] text-faint">{optionOf(ROLES, r.role).label}{r.projects !== null && ` · ${r.projects} projects`}</p></div>

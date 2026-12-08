@@ -1,6 +1,6 @@
 # ProjectPulse setup
 
-State on 4 December 2026. **Deployed; first live checks in progress.**
+State on 8 December 2026. **Deployed and in use; some live checks remain.**
 
 ## Status
 
@@ -8,30 +8,29 @@ State on 4 December 2026. **Deployed; first live checks in progress.**
 |---|---|
 | Supabase project | ✅ Created |
 | Test data | ✅ Removed: no accounts, workspaces or files. Leftover queue rows cleared; 344 audit rows kept |
-| Database updates 01–24 | ✅ Applied; live tables, functions and permissions matched the migrations (checked 4 December) |
-| Database update 25 (Zoom) | ✅ Applied 4 December; the code that uses it is not yet deployed |
-| Gmail SMTP | ✅ Settings in `.env.local`; sign-in and encryption verified. No send tested since the latest changes |
+| Database updates 01–30 | ✅ Applied (checked 8 December) |
+| Gmail SMTP | ✅ Settings in `.env.local`; invitations accepted by Gmail from the live site. Inbox (not spam) not yet confirmed |
 | Firebase (push) | ⚠️ Settings in `.env.local`; never tried on a device |
-| Code | ✅ Pushed and merged into `main` (pull request 6) |
+| Code | ⚠️ `main` holds work up to pull request 8. Client access levels, shared sprints and the simpler screens are ready to merge |
 | Netlify | ✅ Deployed; sends invitation and welcome email (accepted by Gmail) |
 | Supabase sign-up email | ✅ Sign-up and confirmation work (Supabase SMTP, hook off). Password reset not yet checked |
 | First administrator | ✅ Created, with one workspace and three projects; one project manager joined by invitation |
-| Zoom meetings | ❌ Code not yet deployed; Zoom not configured and never tried with real Zoom (tested against a local stand-in) |
+| Zoom meetings | ✅ Connected; meetings created with real Zoom links and invitations sent (checked 8 December). Joining as an outside guest not yet verified |
 | AI (Gemini) | ❌ Not configured; never tried with real Gemini |
 
 ## What is left, in order
 
 ### 1. Database: done
 
-Updates 01–25 are applied. Update 25 moved meetings to Zoom, so deploy the code that uses it: until then the live site's older meeting screens do not match the database.
+Updates 01–30 are applied.
 
-For a later update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.
+For this or any later update, back up first (the free plan has no backups; `npx supabase db dump` needs your database password), build only the new files with `npm run db:bundle -- --from <date>`, and run `supabase/upgrade.sql` once in Supabase → SQL Editor.
 
 ### 2. Cleanup: done
 
-### 3. Code: done
+### 3. Code: ready to merge
 
-`main` holds the released code. The repository is public; make it private if that is not intended.
+`main` is what Netlify deploys; merge the newer work into it. The repository is public; make it private if that is not intended.
 
 ### 4. Netlify
 
@@ -94,7 +93,9 @@ Add `--dry-run` to only check the message. If it lands in Spam: open it, ⋮ →
 
 One Zoom account hosts every meeting. It needs a **Server-to-Server OAuth** app; if your account does not offer that type, meetings cannot be connected.
 
-1. Deploy the Zoom code (database update 25 is already applied).
+Connected on this site; steps 1–5 are for setting it up again. Step 6 is still to do.
+
+1. Deploy the application with database update 25 applied.
 2. Sign in at [marketplace.zoom.us](https://marketplace.zoom.us) with the hosting account → **Develop → Build App → Server-to-Server OAuth App**.
 3. Fill in the app and developer contact details. Add these scopes: `meeting:write:meeting:admin`, `meeting:update:meeting:admin`, `meeting:delete:meeting:admin`, `user:read:user:admin`. **Activate** the app.
 4. In Netlify, set `ZOOM_ACCOUNT_ID`, `ZOOM_CLIENT_ID` and `ZOOM_CLIENT_SECRET` from the app's **App Credentials** page (mark the last two secret). Delete any `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_TOKEN_KEY`. Redeploy.

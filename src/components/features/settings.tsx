@@ -2,14 +2,13 @@
 import Link from "next/link";
 import { useStored } from "@/lib/client-store";
 import { parseSoundPrefs, play, SOUND_KEY, type SoundPrefs } from "@/lib/sound";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { BUG_STATUSES, EMAIL_DEFAULTS, NOTIFICATION_TYPES, SEVERITIES, TASK_PRIORITIES, TASK_STATUSES, type WorkflowSettings } from "@/lib/constants";
 import { fmtDate } from "@/lib/format";
 import { can, canAny, isClient, isWritable } from "@/lib/permissions";
 import { currentPushToken, enablePush, disablePush, pushState, type PushState } from "@/lib/push";
 import { passwordSchema, profileSchema, workspaceSchema, nullable } from "@/lib/schemas";
-import { signOut } from "@/lib/sign-out";
+import { signOut, startOver } from "@/lib/sign-out";
 import type { Attachment, WorkspaceSettings } from "@/lib/types";
 import { putObject } from "@/lib/upload";
 import { useFeedback } from "../feedback";
@@ -50,7 +49,6 @@ export function ProfileSettings() {
 
 export function SecuritySettings() {
   const { run, busy } = useRun();
-  const router = useRouter();
   const [version, setVersion] = useState(0);
   return (
     <div className="space-y-4">
@@ -65,7 +63,7 @@ export function SecuritySettings() {
               // Anyone else holding a session with the old password is signed out.
               await db.auth.signOut({ scope: "others" });
               await db.from("push_tokens").delete().neq("token", currentPushToken() ?? "none");
-            }, "Password updated. Other devices were signed out.")) setVersion(version + 1);
+            }, "Password updated. Other devices are signed out within the hour.")) setVersion(version + 1);
           }} />
       </Card>
       <Card title="Sessions" flush>
@@ -76,11 +74,11 @@ export function SecuritySettings() {
             if (error) throw error;
             // Their push registrations go too; this device keeps its own.
             await db.from("push_tokens").delete().neq("token", currentPushToken() ?? "none");
-          }, "Signed out of other devices")}>Sign out other devices</Button>
+          }, "Other devices are signed out within the hour")}>Sign out other devices</Button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div><p className="text-[13px] font-medium">This device</p><p className="text-xs text-muted">Sign out of ProjectPulse here.</p></div>
-          <Button variant="danger" onClick={async () => { await signOut(); router.push("/login"); router.refresh(); }}>Sign out</Button>
+          <Button variant="danger" onClick={async () => { await signOut(); startOver("/login"); }}>Sign out</Button>
         </div>
       </Card>
     </div>
@@ -313,12 +311,12 @@ export function WorkflowEditor() {
   );
   return (
     <>
-      <p className="mb-3 text-[13px] text-muted">Rename stages, priorities and severities, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
+      <p className="mb-3 text-[13px] text-muted">Rename stages, priorities and bug levels, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
         {group("Task workflow", "taskLabels", TASK_STATUSES, true)}
         {group("Bug workflow", "bugLabels", BUG_STATUSES)}
         {group("Task priorities", "priorityLabels", TASK_PRIORITIES)}
-        {group("Bug severities", "severityLabels", SEVERITIES)}
+        {group("How bad a bug is", "severityLabels", SEVERITIES)}
       </div>
       <div className="mt-4 flex justify-end"><Button variant="primary" disabled={busy || locked} onClick={() => void save({ ...ws.workspace.settings, workflow: draft }, "Workflow saved")}>Save workflow settings</Button></div>
     </>
