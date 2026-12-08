@@ -68,6 +68,8 @@ export type WorkspaceContext = Viewer & {
   profile: Profile;
   /** False until the newest database migrations have been applied. */
   upToDate: boolean;
+  /** Whether a client can be given the whole workspace (database update 28). */
+  clientLevels: boolean;
   /** Projects the viewer may read about but is not on. Their work is not visible. */
   otherProjects: Project[];
   mayCreateWorkspace: boolean;
@@ -90,7 +92,7 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
   const db = await createClient();
   // Asked together: Row Level Security returns nothing for a workspace the viewer is not in,
   // and the membership check below still turns them away before anything is shown.
-  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes] = await Promise.all([
+  const [profile, memberships, accessRes, projectsRes, membersRes, activityRes, createRes, aiRes, wideRes] = await Promise.all([
     requireProfile(),
     getMemberships(),
     db.rpc("my_access", { p_workspace: workspaceId }),
@@ -99,6 +101,8 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     db.from("member_activity").select("user_id, last_active_at").eq("workspace_id", workspaceId),
     db.rpc("can_create_workspace"),
     db.rpc("ai_status", { p_workspace: workspaceId }),
+    // Asked on its own, so a database without update 28 only loses the choice.
+    db.from("workspace_members").select("user_id").eq("workspace_id", workspaceId).eq("client_all_projects", true),
   ]);
   const current = memberships.find((m) => m.workspace.id === workspaceId);
   const access = unwrap<Access | null>(accessRes);
@@ -113,10 +117,11 @@ export const getWorkspace = cache(async (workspaceId: string): Promise<Workspace
     .map((m) => ({
       user_id: m.user_id, role: m.role, created_at: m.created_at, name: m.profiles.full_name || m.profiles.email, email: m.profiles.email, job_title: m.profiles.job_title,
       avatar_path: m.profiles.avatar_path || undefined, last_active_at: activityRes.data?.find((a) => a.user_id === m.user_id)?.last_active_at as string | undefined,
+      all_projects: wideRes.data?.some((w) => w.user_id === m.user_id) || undefined,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
-    userId: profile.id, profile, upToDate: !activityRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
+    userId: profile.id, profile, upToDate: !activityRes.error, clientLevels: !wideRes.error, role: access.role, workspace: current.workspace, projects, otherProjects, members,
     mayCreateWorkspace: createRes.data === true,
     ai: { configured: aiConfig().ready, enabled: (aiRes.data as { enabled?: boolean } | null)?.enabled === true },
     permissions: access.permissions, projectPermissions: access.projects,

@@ -2,12 +2,12 @@
 import { Copy, KeyRound, LogOut, MailPlus, RefreshCw, UserMinus, UserPlus, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import clsx from "clsx";
-import { ASSIGNABLE_ROLES, ROLE_RANK, ROLES, optionOf } from "@/lib/constants";
+import { ASSIGNABLE_ROLES, CLIENT_LEVELS, ROLE_RANK, ROLES, optionOf, WHOLE_WORKSPACE_WARNING } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabase } from "@/lib/supabase/client";
-import { can, hasWorkspaceWideAccess, isClient, isWritable } from "@/lib/permissions";
+import { can, canChooseClientAccess, hasWorkspaceWideAccess, isClient, isWritable } from "@/lib/permissions";
 import { play } from "@/lib/sound";
 import { inviteSchema } from "@/lib/schemas";
 import type { Member } from "@/lib/types";
@@ -23,7 +23,7 @@ import { must, mustAffect, useRun } from "../use-run";
 import { choices, useLookups } from "../workspace-context";
 import { MemberProjects } from "./assignments";
 
-export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null };
+export type Invitation = { id: string; email: string; role: string; project_ids: string[]; invited_by: string | null; expires_at: string; accepted_at: string | null; revoked_at: string | null; created_at: string; email_sent_at?: string | null; email_error?: string | null; email_status?: string | null; client_all_projects?: boolean };
 const MAIL_PROBLEMS: Record<string, string> = { bounced: "Bounced", complained: "Marked as spam", failed: "Failed", delayed: "Delayed" };
 
 /** "Accepted" is the email service taking the message; only a delivery report makes it "Delivered". */
@@ -40,17 +40,23 @@ export type Workload = Record<string, { tasks: number; bugs: number }>;
 
 export const ROLE_HELP: Record<string, string> = {
   owner: "Owns the workspace: full control, including ownership and deleting it. Given through Transfer ownership.",
-  admin: "Runs the workspace: members, every project, roles, settings, trash, audit and reports.",
-  project_manager: "Runs the projects they are assigned to; can view information about the others.",
-  developer: "Works on the projects they are assigned to.",
-  qa: "Tests, reports, verifies and reopens bugs on assigned projects.",
-  client: "External stakeholder: sees their project's progress and shared work, and submits requests.",
+  admin: "Runs the whole workspace: people, every project and the settings.",
+  project_manager: "Plans and runs the projects you give them.",
+  developer: "Your team: does the work on the projects you give them.",
+  qa: "Your team: tests work and checks that bugs are fixed.",
+  client: "Your customer: sees only what you share, and can ask for changes and report problems.",
 };
 
-export function InviteDialog({ onClose, initial }: { onClose: () => void; initial?: { email: string; role: string; project_ids: string[] } }) {
+export function InviteDialog({ onClose, initial }: { onClose: () => void; initial?: { email: string; role: string; project_ids: string[]; level?: string } }) {
   const { ws } = useLookups();
   const { run } = useRun();
   const { toast } = useFeedback();
+  // Which fields show depends on what has been chosen so far.
+  const [role, setRole] = useState(initial?.role ?? "");
+  const [level, setLevel] = useState(initial?.level ?? "chosen");
+  const watch = useCallback((v: Record<string, unknown>) => { setRole(String(v.role ?? "")); setLevel(String(v.level ?? "chosen")); }, []);
+  const offerLevel = role === "client" && ws.clientLevels && canChooseClientAccess(ws);
+  const wholeWorkspace = offerLevel && level === "all";
   const [link, setLink] = useState<{ url: string; email: string; token: string } | null>(null);
   const [mail, setMail] = useState<{ state: "sending" | "sent" | "off" | "failed"; detail?: string }>({ state: "sending" });
   const router = useRouter();
@@ -83,17 +89,21 @@ export function InviteDialog({ onClose, initial }: { onClose: () => void; initia
           </div>
         </div>
       ) : (
-        <Form schema={inviteSchema} defaults={initial ?? { email: "", role: "developer", project_ids: [] as string[] }} submitLabel="Create invitation" onCancel={onClose}
+        <Form schema={inviteSchema} defaults={{ email: "", role: "", project_ids: [] as string[], ...initial, level: initial?.level ?? "chosen" }} submitLabel="Create invitation" onCancel={onClose} onValues={watch}
           fields={[
             { name: "email", label: "Email address", type: "email", required: true, disabled: !!initial },
-            { name: "role", label: "Workspace role", type: "select", options: roles, required: true },
-            { name: "project_ids", label: "Give access to projects", type: "checklist", options: ws.projects.map((p) => ({ value: p.id, label: p.name })),
-              help: "You can also assign projects after they join." },
+            { name: "role", label: "Who are they?", type: "radio", required: true, options: roles.map((r) => ({ value: r.value, label: r.label, hint: ROLE_HELP[r.value] })) },
+            { name: "level", label: "How much can they see?", type: "radio", hidden: !offerLevel, options: CLIENT_LEVELS, warning: level === "all" ? WHOLE_WORKSPACE_WARNING : undefined },
+            { name: "project_ids", label: "Which projects?", type: "checklist", hidden: !role || hasWorkspaceWideAccess(role) || wholeWorkspace, options: ws.projects.map((p) => ({ value: p.id, label: p.name })),
+              help: "Without a project they join but see no project work. You can add projects later." },
           ]}
           onSubmit={async (v) => {
             await run(async (db) => {
-              const res = await must<{ token: string }>(db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: v.email ?? initial?.email, p_role: v.role, p_project_ids: v.project_ids }));
-              setLink({ url: `${window.location.origin}/invite/${res.token}`, email: v.email ?? initial?.email ?? "", token: res.token });
+              const email = v.email ?? initial?.email;
+              const res = await must<{ token: string }>(wholeWorkspace
+                ? db.rpc("invite_workspace_client", { p_workspace: ws.workspace.id, p_email: email })
+                : db.rpc("create_invitation", { p_workspace: ws.workspace.id, p_email: email, p_role: v.role, p_project_ids: hasWorkspaceWideAccess(v.role) ? [] : v.project_ids }));
+              setLink({ url: `${window.location.origin}/invite/${res.token}`, email: email ?? "", token: res.token });
               void deliver(res.token);
             });
           }} />
@@ -285,7 +295,7 @@ export function Members({ removed = [], workload, initialMember, only }: { remov
   const people = only ? ws.members.filter((m) => only.includes(m.user_id)) : ws.members;
   const shown = people.filter((m) => (!role || m.role === role) && `${m.name} ${m.email} ${m.job_title}`.toLowerCase().includes(q));
   const gone = removed.filter((m) => (!role || m.role === role) && `${m.name} ${m.email}`.toLowerCase().includes(q));
-  const access = (m: Member) => (hasWorkspaceWideAccess(m.role) ? "All projects" : ws.projects.filter((p) => p.member_ids.includes(m.user_id)).map((p) => p.key).join(", ") || "None assigned");
+  const access = (m: Member) => (hasWorkspaceWideAccess(m.role) ? "All projects" : m.all_projects ? "Whole workspace" : ws.projects.filter((p) => p.member_ids.includes(m.user_id)).map((p) => p.key).join(", ") || "None assigned");
   const unassigned = manageMembers ? ws.members.filter((m) => access(m) === "None assigned") : [];
   const detail = ws.members.find((m) => m.user_id === open);
   const menu = (m: Member) => {
@@ -360,7 +370,7 @@ export function Invitations({ invitations: source }: { invitations: Invitation[]
   const now = new Date().toISOString();
   const stateOf = (i: Invitation): InviteState => (i.accepted_at ? "accepted" : i.revoked_at ? "revoked" : i.expires_at < now ? "expired" : "pending");
   const shown = invitations.filter((i) => (!state || stateOf(i) === state) && i.email.toLowerCase().includes(term.trim().toLowerCase()));
-  const projects = (i: Invitation) => i.project_ids.map((id) => ws.projects.find((p) => p.id === id)?.key).filter(Boolean).join(", ");
+  const projects = (i: Invitation) => (i.client_all_projects ? "Whole workspace" : hasWorkspaceWideAccess(i.role) ? "All projects" : i.project_ids.map((id) => ws.projects.find((p) => p.id === id)?.key).filter(Boolean).join(", "));
   const menu = (i: Invitation) => {
     const s = stateOf(i);
     if (!manage || s === "accepted" || ROLE_RANK[i.role] > ROLE_RANK[ws.role]) return null;
@@ -390,7 +400,7 @@ export function Invitations({ invitations: source }: { invitations: Invitation[]
       <DataTable label="Invitations" rows={shown} columns={columns} rowKey={(i) => i.id} initialSort={{ key: "sent", desc: true }}
         empty={<Empty icon={MailPlus} title={invitations.length ? `No ${state || "matching"} invitations` : "No invitations yet"} action={manage ? <InviteButton /> : undefined} />} />
       <p className="mt-2 max-w-2xl text-xs text-muted">Invitations are emailed when email delivery is configured; otherwise copy the link when it is created. Creating a new link (resending) stops the old one from working.</p>
-      {renew && <InviteDialog initial={{ email: renew.email, role: renew.role, project_ids: renew.project_ids }} onClose={() => setRenew(null)} />}
+      {renew && <InviteDialog initial={{ email: renew.email, role: renew.role, project_ids: renew.project_ids, level: renew.client_all_projects ? "all" : "chosen" }} onClose={() => setRenew(null)} />}
     </>
   );
 }

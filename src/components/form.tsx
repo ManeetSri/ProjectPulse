@@ -8,16 +8,18 @@ import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form
 import type { z } from "zod";
 import { passwordFill } from "@/lib/auth-messages";
 import { Modal, useFeedback, useModalGuard } from "./feedback";
-import { Button } from "./ui";
+import { Button, Notice } from "./ui";
 
-type Choice = { value: string; label: string };
+type Choice = { value: string; label: string; /** Shown under a radio choice. */ hint?: string };
 export type Field = {
   name: string;
   label: string;
-  type?: "text" | "email" | "password" | "url" | "number" | "date" | "time" | "textarea" | "select" | "checkbox" | "checklist";
+  type?: "text" | "email" | "password" | "url" | "number" | "date" | "time" | "textarea" | "select" | "checkbox" | "checklist" | "radio";
   options?: Choice[] | ((values: FieldValues) => Choice[]);
   placeholder?: string;
   help?: string;
+  /** Shown in a warning box under the field, for a choice with consequences. */
+  warning?: string;
   /** For number fields; quarter steps suit hours, whole numbers need "1". */
   step?: string;
   half?: boolean;
@@ -89,11 +91,20 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                   </label>
                 ) : (
                   <>
-                    {/* A group of checkboxes has no single control for a <label> to name. */}
-                    {f.type === "checklist"
-                      ? <p id={`${id}-label`} className="mb-1 text-xs font-medium">{f.label}</p>
+                    {/* A group of choices has no single control for a <label> to name. */}
+                    {f.type === "checklist" || f.type === "radio"
+                      ? <p id={`${id}-label`} className="mb-1 text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</p>
                       : <label htmlFor={id} className="mb-1 block text-xs font-medium">{f.label}{f.required && <span aria-hidden className="ml-0.5 text-danger">*</span>}</label>}
-                    {f.type === "textarea" ? (
+                    {f.type === "radio" ? (
+                      <div role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={describedBy} aria-invalid={!!error} aria-required={f.required || undefined} className="space-y-1.5">
+                        {options.map((o) => (
+                          <label key={o.value} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line-strong px-3 py-2 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
+                            <input type="radio" value={o.value} disabled={f.disabled} className="check mt-0.5" {...register(f.name)} />
+                            <span className="min-w-0"><span className="block text-[13px] font-medium">{o.label}</span>{o.hint && <span className="block text-xs text-muted">{o.hint}</span>}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : f.type === "textarea" ? (
                       <textarea {...common} rows={f.rows ?? 3} placeholder={f.placeholder} {...register(f.name)} />
                     ) : f.type === "select" ? (
                       // The key re-applies the value when the available options change.
@@ -110,6 +121,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                   </>
                 )}
                 {f.help && !error && <p id={`${id}-help`} className="mt-1 text-xs text-muted">{f.help}</p>}
+                {f.warning && <div className="mt-2"><Notice tone="warning">{f.warning}</Notice></div>}
                 {error && <p id={`${id}-error`} className="mt-1 text-xs text-danger" role="alert">{error}</p>}
               </div>
             </Fragment>

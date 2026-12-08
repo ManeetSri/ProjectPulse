@@ -18,11 +18,15 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
   const { confirm } = useFeedback();
   const { add } = useAssignments();
   const router = useRouter();
-  const clients = ws.members.filter((m) => m.role === "client");
+  // Clients with the whole workspace are on every project already, so there is nothing to tick for them.
+  const clients = ws.members.filter((m) => m.role === "client" && !m.all_projects);
+  const everywhere = ws.members.filter((m) => m.all_projects).map((m) => m.name).join(", ");
+  const everywhereNote = everywhere && `${everywhere} can see the whole workspace, so this project is included.`;
   const assignedClients = clients.filter((m) => project?.member_ids.includes(m.user_id)).map((m) => m.user_id);
   // Clients are an admin's business; project managers staff developers and QA.
   const mayStaffTeam = !project || canManageTeam(ws, project.id);
   const mayAssignClient = can(ws, "project.access_all") && mayStaffTeam;
+  const choosable = mayAssignClient && !(clients.length === 0 && everywhere);
   const team = ws.members.filter((m) => m.role !== "client" && (project ? mayStaff(ws, m, project.project_roles[m.user_id]) : m.user_id !== ws.userId && mayStaff(ws, m)));
   const onTeam = project ? team.filter((m) => project.member_ids.includes(m.user_id)).map((m) => m.user_id) : [];
 
@@ -30,10 +34,10 @@ export function ProjectDialog({ project, onClose }: { project?: Project; onClose
     { name: "name", label: "Project name", section: "Basics", half: !project, required: true },
     { name: "key", label: "Key", required: true, half: true, hidden: !!project, placeholder: "WEB", help: "Prefix for task and bug IDs. Cannot be changed later." },
     { name: "description", label: "Description", type: "textarea" },
-    { name: "client_ids", label: "Client accounts", section: "Client", type: "checklist", hidden: !mayAssignClient, disabled: clients.length === 0,
+    { name: "client_ids", label: "Client accounts", section: "Client", type: "checklist", hidden: !choosable, disabled: clients.length === 0,
       options: clients.map((m) => ({ value: m.user_id, label: `${m.name} (${m.email})` })),
-      help: clients.length === 0 ? "Invite someone with the Client role to choose them here." : "Selected clients can see this project's progress and shared work." },
-    { name: "client_name", label: "Client company (optional)", section: mayAssignClient ? undefined : "Client", half: true },
+      help: clients.length === 0 ? "Invite someone with the Client role to choose them here." : ["Selected clients can see this project's progress and shared work.", everywhereNote].filter(Boolean).join(" ") },
+    { name: "client_name", label: "Client company (optional)", section: choosable ? undefined : "Client", half: true, help: choosable ? undefined : everywhereNote || undefined },
     { name: "start_date", label: "Start date", section: "Schedule", type: "date", half: true },
     { name: "deadline", label: "Deadline", type: "date", half: true },
     { name: "status", label: "Status", type: "select", half: true, options: PROJECT_STATUSES },

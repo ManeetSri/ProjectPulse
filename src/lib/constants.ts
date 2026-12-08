@@ -10,6 +10,13 @@ export const ROLES = list([
 /** The roles that can be chosen. Ownership is a designation, given only through Transfer ownership. */
 export const ASSIGNABLE_ROLES = ROLES.filter((r) => r.value !== "owner");
 
+/** How much of a workspace a client can see. */
+export const CLIENT_LEVELS = [
+  { value: "chosen", label: "Only chosen projects", hint: "The projects you tick, and nothing else." },
+  { value: "all", label: "Whole workspace", hint: "Every project, including ones created later." },
+];
+export const WHOLE_WORKSPACE_WARNING = "They will see every project's name, description, dates, client contact and progress, plus other clients' names and shared comments. Choose this only if everything in this workspace belongs to this customer.";
+
 /** Mirrors public.roles.rank; used only to decide which controls to show. */
 export const ROLE_RANK: Record<string, number> = { owner: 100, admin: 80, project_manager: 60, developer: 40, qa: 40, client: 10 };
 

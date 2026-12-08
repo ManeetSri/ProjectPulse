@@ -186,7 +186,7 @@ export function ProjectMembers({ project }: { project: Project }) {
     { key: "workspace", header: "Workspace role", from: "md", sort: (m) => m.role, cell: (m) => <Status options={ROLES} value={m.role} /> },
     { key: "project", header: "Project role", cell: (m) => <ProjectRoleControl project={project} member={m} /> },
     { key: "joined", header: "Joined workspace", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
-    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && mayStaff(ws, m, project.project_roles[m.user_id]) && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(project, m)}><X size={15} /></IconButton> },
+    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manages && !m.all_projects && mayStaff(ws, m, project.project_roles[m.user_id]) && <IconButton label={`Remove ${m.name}`} danger onClick={() => void remove(project, m)}><X size={15} /></IconButton> },
   ];
 
   return (

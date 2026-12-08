@@ -21,6 +21,8 @@ export type Member = {
   user_id: string; role: Role; created_at: string; name: string; email: string; job_title: string; avatar_path?: string;
   /** Present only for the viewer's own row, or for people who manage members. */
   last_active_at?: string;
+  /** A client given the whole workspace: every project, including later ones. */
+  all_projects?: boolean;
 };
 
 export type Project = {
