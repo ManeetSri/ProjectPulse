@@ -9,6 +9,7 @@ import { refuseAddress } from "./queue";
 import { calendarInvite, meetingUid, type Calendar } from "./ics";
 import type { RenderedEmail } from "./layout";
 import type { SendResult } from "./smtp";
+import { withConnection } from "./smtp";
 import { meetingInvitation, type MeetingMessage } from "./templates";
 
 export type InviteRow = { meeting_id: string; workspace_id: string; user_id: string; method: "REQUEST" | "CANCEL"; revision: number; sequence: number; attempts: number; ever_sent: boolean };
@@ -102,7 +103,10 @@ export type InviteSummary = { sent: number; skipped: number; retried: number; fa
 const MAX_ATTEMPTS = 5;
 
 /** `db` must be the secret-key client. Rows are claimed in one statement, so no two runs send the same one. */
-export async function runMeetingInvites(db: SupabaseClient, deliver: DeliverInvite, sender: string, meetingId?: string): Promise<InviteSummary> {
+export const runMeetingInvites = (db: SupabaseClient, deliver: DeliverInvite, sender: string, meetingId?: string): Promise<InviteSummary> =>
+  withConnection(() => meetingInvites(db, deliver, sender, meetingId));
+
+async function meetingInvites(db: SupabaseClient, deliver: DeliverInvite, sender: string, meetingId?: string): Promise<InviteSummary> {
   const claimed = await db.rpc("claim_meeting_invites", { p_meeting: meetingId ?? null, p_limit: 50 });
   if (claimed.error) throw new Error(claimed.error.message);
   const summary: InviteSummary = { sent: 0, skipped: 0, retried: 0, failed: 0 };

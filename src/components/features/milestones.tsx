@@ -67,19 +67,19 @@ export function Milestones({ project, milestones, tasks, initial }: { project: P
                 <div className="flex flex-wrap items-center gap-3 px-3.5 py-3">
                   <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : m.id)} className="flex min-w-0 flex-1 basis-60 items-center gap-2 text-left">
                     <ChevronRight size={15} aria-hidden className={`shrink-0 text-faint transition-transform ${expanded ? "rotate-90" : ""}`} />
-                    <span className="min-w-0"><span className="block truncate text-[13px] font-semibold">{m.name}</span><span className="block truncate text-xs text-muted">{m.description || "No description"}</span></span>
+                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{m.name}</span><span className="block truncate text-xs text-muted">{m.description || "No description"}</span></span>
                   </button>
                   <Status options={MILESTONE_STATUSES} value={m.status} />
                   {m.client_visible && <Badge tone="success">Shared</Badge>}
                   <span className={`text-xs whitespace-nowrap ${late ? "font-medium text-danger" : "text-muted"}`}>{m.due_date ? `${late ? "Overdue · " : "Due "}${fmtDate(m.due_date)}` : "No date"}</span>
-                  <div className="w-40"><Progress value={percent(done, own.length)} label={`${m.name} progress`} /><p className="text-[11px] text-faint">{done} of {own.length} tasks done</p></div>
+                  <div className="w-40"><Progress value={percent(done, own.length)} label={`${m.name} progress`} /><p className="text-xs text-faint">{done} of {own.length} tasks done</p></div>
                   {manages && <Button small onClick={() => setEditing(m)} aria-label={`Edit ${m.name}`}><Pencil size={12} />Edit</Button>}
                 </div>
                 {expanded && (
                   <div className="border-t border-line">
                     {own.length === 0 ? <p className="px-4 py-3 text-xs text-muted">No tasks linked. Choose this milestone on a task.</p> : (
                       <ul className="divide-y divide-line">{own.map((t) => (
-                        <li key={t.id} className="flex items-center justify-between gap-2 px-4 py-2"><Link scroll={false} href={`/w/${ws.workspace.id}/tasks/${t.id}`} className="min-w-0 truncate text-[13px] hover:text-accent-text"><span className="mr-2 font-mono text-[11px] text-faint">{t.key}</span>{t.title}</Link><Status options={flow(project.id).taskStatuses} value={t.status} /></li>
+                        <li key={t.id} className="flex items-center justify-between gap-2 px-4 py-2"><Link scroll={false} href={`/w/${ws.workspace.id}/tasks/${t.id}`} className="min-w-0 truncate text-sm hover:text-accent-text"><span className="mr-2 font-mono text-xs text-faint">{t.key}</span>{t.title}</Link><Status options={flow(project.id).taskStatuses} value={t.status} /></li>
                       ))}</ul>
                     )}
                     {manages && m.status === "open" && <div className="border-t border-line px-4 py-2"><NewTaskButton small label="Add task to milestone" defaults={{ project_id: project.id, milestone_id: m.id }} /></div>}

@@ -110,7 +110,7 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
                   </tbody></table>
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="check" checked={skip} onChange={(e) => setSkip(e.target.checked)} />Skip rows whose title already exists in the project</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="check" checked={skip} onChange={(e) => setSkip(e.target.checked)} />Skip rows whose title already exists in the project</label>
             </>
           )}
           {progress !== null && <div role="status"><p className="mb-1 text-xs text-muted">Importing…</p><Progress value={progress} label="Import progress" /></div>}

@@ -35,11 +35,14 @@ describe("brand assets", () => {
     }
     assert.ok(read("src/app/layout.tsx").includes("/icons/favicon.svg"));
   });
-  test("the previous brand colours are gone from the application", () => {
+  test("the interface accent appears only in the design tokens, and the old navy nowhere", () => {
     const files = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
-    // The first chart series keeps its validated colour; it identifies data, not the product.
-    const found = [...files("src"), ...files("supabase/templates")].filter((f) => /#16865b|#3ecf8e|#0b1246/i.test(read(f).replace(/--series-1: #16865b;/g, "")));
-    assert.deepEqual(found, []);
+    const all = [...files("src"), ...files("supabase/templates")];
+    assert.deepEqual(all.filter((f) => /#0b1246/i.test(read(f))), []);
+    // The 10 December design brief chose these greens for the interface. The logo and emails keep
+    // the brand's forest green, so they may be written only where the interface's colours are set.
+    const tokens = ["src/app/globals.css", "src/components/features/settings.tsx"];
+    assert.deepEqual(all.filter((f) => !tokens.includes(f) && /#16865b|#3ecf8e/i.test(read(f))), []);
   });
 });
 

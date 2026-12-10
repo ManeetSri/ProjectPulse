@@ -43,7 +43,7 @@ export function ClientActions() {
           <button key={a.kind} type="button" onClick={() => create(a.kind)}
             className={clsx("flex items-center gap-3 rounded-lg border p-4 text-left transition-colors", n === 0 ? "border-accent bg-accent-soft/40 hover:bg-accent-soft/70" : "border-line-strong bg-surface hover:bg-hover")}>
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent-soft text-accent-text"><a.icon size={20} aria-hidden /></span>
-            <span className="min-w-0"><span className="block text-[15px] font-semibold">{a.title}</span><span className="block text-xs text-muted">{a.hint}</span></span>
+            <span className="min-w-0"><span className="block text-base font-semibold">{a.title}</span><span className="block text-xs text-muted">{a.hint}</span></span>
           </button>
         ))}
       </div>
@@ -68,7 +68,7 @@ export function GettingStarted({ steps }: { steps: Step[] }) {
           <li key={s.kind} className="flex items-center gap-3 px-4 py-3">
             {s.done ? <CheckCircle2 size={18} className="shrink-0 text-success" aria-hidden /> : <Circle size={18} className="shrink-0 text-faint" aria-hidden />}
             <div className="min-w-0 flex-1">
-              <p className={clsx("text-[13px] font-medium", s.done && "text-muted line-through")}>{s.label}<span className="sr-only">{s.done ? " (done)" : " (to do)"}</span></p>
+              <p className={clsx("text-sm font-medium", s.done && "text-muted line-through")}>{s.label}<span className="sr-only">{s.done ? " (done)" : " (to do)"}</span></p>
               <p className="text-xs text-muted">{s.hint}</p>
             </div>
             {!s.done && items.some((i) => i.kind === s.kind) && <Button small onClick={() => create(s.kind)}>Start</Button>}
@@ -86,7 +86,7 @@ export function MoreDetail({ open: asked, children }: { open: boolean; children:
   const open = chosen ?? (asked || stored === "open");
   return (
     <section className="mt-6 border-t border-line pt-3">
-      <button type="button" aria-expanded={open} onClick={() => { choose(!open); store(open ? "closed" : "open"); }} className="flex items-center gap-2 text-sm font-semibold hover:text-accent-text">
+      <button type="button" aria-expanded={open} onClick={() => { choose(!open); store(open ? "closed" : "open"); }} className="flex items-center gap-2 text-sm font-semibold hover:text-accent-text pointer-coarse:min-h-11">
         <ChevronDown size={16} className={clsx("transition-transform", !open && "-rotate-90")} aria-hidden />
         More detail<span className="text-xs font-normal text-muted">figures, charts and filters</span>
       </button>

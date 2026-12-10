@@ -57,7 +57,7 @@ function Detail({ document: d, onClose }: { document: ProjectDocument; onClose: 
           <Badge>{optionOf(DOCUMENT_KINDS, d.kind).label}</Badge>{d.ai_assisted && <Badge tone="accent">Drafted with AI</Badge>}{d.client_visible && !isClient(ws) && <Badge tone="info">Shared with client</Badge>}
           <span>Updated {fmtDate(d.updated_at, ws.profile.timezone)}{nameOf(d.updated_by) && ` by ${nameOf(d.updated_by)}`}</span>
         </div>
-        <div className="max-h-[52dvh] overflow-y-auto rounded-md border border-line bg-surface-2 p-3 text-[13px] break-words whitespace-pre-wrap">{d.body || <span className="text-muted">This document is empty.</span>}</div>
+        <div className="max-h-[52dvh] overflow-y-auto rounded-md border border-line bg-surface-2 p-3 text-sm break-words whitespace-pre-wrap">{d.body || <span className="text-muted">This document is empty.</span>}</div>
         <div className="flex flex-wrap gap-2">
           <Button small onClick={() => void navigator.clipboard.writeText(d.body).then(() => toast("Copied"), () => toast("Copying is not allowed in this browser", "error"))}><Copy size={13} />Copy</Button>
           <Button small onClick={download}><Download size={13} />Download</Button>
@@ -102,7 +102,7 @@ export function Documents({ projectId, rows }: { projectId: string; rows: Projec
             {shown.map((d) => (
               <li key={d.id}>
                 <button type="button" onClick={() => setOpen(d.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left hover:bg-hover">
-                  <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-[13px] font-medium">{d.title}</span><span className="block text-[11px] text-faint">{optionOf(DOCUMENT_KINDS, d.kind).label} · {fmtDate(d.updated_at, ws.profile.timezone)}</span></span>
+                  <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-sm font-medium">{d.title}</span><span className="block text-xs text-faint">{optionOf(DOCUMENT_KINDS, d.kind).label} · {fmtDate(d.updated_at, ws.profile.timezone)}</span></span>
                   {d.ai_assisted && <Badge tone="accent">AI draft</Badge>}
                   {d.client_visible && !isClient(ws) && <Badge tone="info">Shared</Badge>}
                 </button>

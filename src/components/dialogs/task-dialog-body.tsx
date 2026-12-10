@@ -14,7 +14,7 @@ import { taskChange } from "../features/tasks";
 import { must, mustAffect, useRun } from "../use-run";
 import { choices, teamOf, useLookups } from "../workspace-context";
 
-export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?: Defaults; onClose: () => void }) {
+export function TaskDialog({ task, defaults, onClose, onCreated }: { task?: Task; defaults?: Defaults; onClose: () => void; /** The caller stays on screen and links the new task. */ onCreated?: (id: string) => Promise<unknown> }) {
   const { ws, flow } = useLookups();
   const { run } = useRun();
   const router = useRouter();
@@ -54,7 +54,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   };
 
   const form: Field[] = [
-    { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
+    { name: "project_id", label: "Project", type: "select", required: true, disabled: !!task || !!onCreated, options: (task ? ws.projects : creatable).map((p) => ({ value: p.id, label: p.name })) },
     { name: "title", label: "Title", required: true, placeholder: "What needs to be done?", disabled: lock("title") },
     { name: "description", label: "Description", type: "textarea", rows: 4, disabled: lock("description") },
     { name: "assignee_id", label: "Who does it", type: "select", half: true, options: choices(assignees, "Unassigned"), disabled: lock("assignee_id") },
@@ -83,7 +83,7 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
   ];
 
   const initial = {
-    project_id: projectId, title: task?.title ?? "", description: task?.description ?? "",
+    project_id: projectId, title: task?.title ?? defaults?.title ?? "", description: task?.description ?? defaults?.description ?? "",
     sprint_id: sprintKeyOf(task?.sprint_id ?? defaults?.sprint_id), assignee_id: task?.assignee_id ?? "",
     priority: task?.priority ?? "medium", status: task?.status ?? defaults?.status ?? (defaults?.sprint_id ? "todo" : "backlog"),
     start_date: task?.start_date ?? "", due_date: task?.due_date ?? "",
@@ -116,7 +116,8 @@ export function TaskDialog({ task, defaults, onClose }: { task?: Task; defaults?
                 const created = await must<Task>(db.from("tasks").insert({ ...row, project_id: projectChoice }).select("*").single());
                 apply({ table: "tasks", id: created.id, insert: created });
                 // A subtask is added from its parent, which should stay on screen.
-                if (!defaults?.parent_id) router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
+                if (onCreated) await onCreated(created.id);
+                else if (!defaults?.parent_id) router.push(`/w/${ws.workspace.id}/tasks/${created.id}`);
                 return;
               }
               if (Object.keys(changes).length) await mustAffect(db.from("tasks").update(changes).eq("id", task.id).select("id"));

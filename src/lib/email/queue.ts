@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { appBaseUrl } from "../app-url";
 import { EMAIL_DEFAULTS } from "../constants";
 import type { SendResult } from "./smtp";
+import { withConnection } from "./smtp";
 import { composeEmail, linkTarget, type EmailRecords, type QueuedEmail } from "./compose";
 import { PAUSE_MS } from "./eligibility";
 import type { RenderedEmail } from "./layout";
@@ -74,7 +75,10 @@ export type DispatchSummary = { accepted: number; skipped: number; retried: numb
  * Sends what is waiting in the outbox. Rows are claimed in one statement, so concurrent calls never
  * take the same one. `db` must be the secret-key client.
  */
-export async function runQueue(db: SupabaseClient, deliver: Deliver, budgetMs = BUDGET_MS): Promise<DispatchSummary> {
+export const runQueue = (db: SupabaseClient, deliver: Deliver, budgetMs = BUDGET_MS): Promise<DispatchSummary> =>
+  withConnection(() => queue(db, deliver, budgetMs));
+
+async function queue(db: SupabaseClient, deliver: Deliver, budgetMs = BUDGET_MS): Promise<DispatchSummary> {
   const started = Date.now();
   const summary: DispatchSummary = { accepted: 0, skipped: 0, retried: 0, failed: 0 };
   let paused: { reason: string; until: number } | null = null;

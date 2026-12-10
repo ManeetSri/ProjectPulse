@@ -68,7 +68,7 @@ export function SecuritySettings() {
       </Card>
       <Card title="Sessions" flush>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div><p className="text-[13px] font-medium">Other devices</p><p className="text-xs text-muted">End every session except this one.</p></div>
+          <div><p className="text-sm font-medium">Other devices</p><p className="text-xs text-muted">End every session except this one.</p></div>
           <Button disabled={busy} onClick={() => void run(async (db) => {
             const { error } = await db.auth.signOut({ scope: "others" });
             if (error) throw error;
@@ -77,7 +77,7 @@ export function SecuritySettings() {
           }, "Other devices are signed out within the hour")}>Sign out other devices</Button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div><p className="text-[13px] font-medium">This device</p><p className="text-xs text-muted">Sign out of ProjectPulse here.</p></div>
+          <div><p className="text-sm font-medium">This device</p><p className="text-xs text-muted">Sign out of ProjectPulse here.</p></div>
           <Button variant="danger" onClick={async () => { await signOut(); startOver("/login"); }}>Sign out</Button>
         </div>
       </Card>
@@ -96,12 +96,12 @@ export function ThemeSettings() {
             <span aria-hidden className="flex h-16 overflow-hidden rounded-md border border-line">
               {(t.value === "system" ? ["#ffffff", "#17191c"] : [t.value === "dark" ? "#17191c" : "#ffffff"]).map((bg) => (
                 <span key={bg} className="flex flex-1 flex-col justify-center gap-1.5 px-3" style={{ background: bg }}>
-                  <span className="h-1.5 w-2/3 rounded" style={{ background: bg === "#ffffff" ? "#1a4d3a" : "#6b8e7b" }} />
+                  <span className="h-1.5 w-2/3 rounded" style={{ background: bg === "#ffffff" ? "#16865b" : "#3ecf8e" }} />
                   <span className="h-1.5 w-full rounded" style={{ background: bg === "#ffffff" ? "#e5e7eb" : "#30343a" }} />
                 </span>
               ))}
             </span>
-            <span className="flex items-center gap-2 text-[13px]"><input type="radio" name="theme" className="check" checked={theme === t.value} onChange={() => choose(t.value)} /><t.icon size={14} aria-hidden />{t.label}</span>
+            <span className="flex items-center gap-2 text-sm"><input type="radio" name="theme" className="check" checked={theme === t.value} onChange={() => choose(t.value)} /><t.icon size={14} aria-hidden />{t.label}</span>
           </label>
         ))}
       </fieldset>
@@ -124,8 +124,8 @@ function SoundCard() {
   return (
     <Card title="Sounds on this device" description="Short, quiet tones. Nothing plays before you have clicked or typed on the page." className="mb-4">
       <div className="space-y-2">
-        <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={check} checked={prefs.actions} onChange={(e) => set({ actions: e.target.checked })} />Confirm my actions (task created or completed, meeting scheduled, errors)</label>
-        <label className="flex items-center gap-2 text-[13px]"><input type="checkbox" className={check} checked={prefs.notifications} onChange={(e) => set({ notifications: e.target.checked })} />Announce new notifications</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className={check} checked={prefs.actions} onChange={(e) => set({ actions: e.target.checked })} />Confirm my actions (task created or completed, meeting scheduled, errors)</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className={check} checked={prefs.notifications} onChange={(e) => set({ notifications: e.target.checked })} />Announce new notifications</label>
       </div>
       <div className="mt-3"><Button small disabled={!prefs.actions} onClick={() => play("success")}>Play a sample</Button></div>
     </Card>
@@ -159,11 +159,11 @@ function PushCard() {
   return (
     <Card title="Browser push notifications">
       <div aria-live="polite">
-        {state === "loading" ? <p className="text-[13px] text-muted">Checking this browser…</p>
+        {state === "loading" ? <p className="text-sm text-muted">Checking this browser…</p>
           : PUSH_NOTICES[state] ? <Notice tone="warning">{PUSH_NOTICES[state]}</Notice>
           : state === "on" ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[13px]">This device receives push notifications.</p>
+              <p className="text-sm">This device receives push notifications.</p>
               <span className="flex gap-2">
                 <Button disabled={working} onClick={() => void test()}>Send test</Button>
                 <Button disabled={working} onClick={() => void act(async () => { await disablePush(); return "Push turned off on this device"; })}>Turn off</Button>
@@ -171,7 +171,7 @@ function PushCard() {
             </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="max-w-xl text-[13px]">
+              <div className="max-w-xl text-sm">
                 <p>Hear about work that needs you even when ProjectPulse is closed: assignments, bug progress, mentions and meeting changes.</p>
                 <p className="mt-1 text-xs text-muted">Your browser asks for permission after you press the button. You choose the events below and can turn push off at any time.</p>
               </div>
@@ -273,13 +273,13 @@ export function WorkspaceProfile({ files }: { files: Attachment[] }) {
             { name: "description", label: "Description", type: "textarea", disabled: !editable },
           ]}
           onSubmit={(v) => run((db) => mustAffect(db.from("workspaces").update({ ...v, slug: v.slug || w.slug }).eq("id", w.id).select("id")), "Workspace saved")} />
-        <p className="mt-3 border-t border-line pt-3 text-[11px] break-all text-faint">ID {w.id} · created {fmtDate(w.created_at)} · {w.status === "archived" ? "Archived" : "Active"}</p>
+        <p className="mt-3 border-t border-line pt-3 text-xs break-all text-faint">ID {w.id} · created {fmtDate(w.created_at)} · {w.status === "archived" ? "Archived" : "Active"}</p>
       </Card>
       <Files title="Workspace documents" place={{ type: "workspace", id: w.id, projectId: null }} files={files} />
       {(can(ws, "workspace.archive") || can(ws, "workspace.delete")) && (
         <Card title="Danger zone" className="!border-danger-line">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 flex-1 basis-64"><p className="text-[13px] font-medium">{w.archived_at ? "Restore or delete" : "Archive"} {w.name}</p><p className="text-xs text-muted">{w.archived_at ? "Restore to make changes again. An owner can move an archived workspace to trash." : "Archiving makes the workspace read-only. Only roles with archive access can still open it."}</p></div>
+            <div className="min-w-0 flex-1 basis-64"><p className="text-sm font-medium">{w.archived_at ? "Restore or delete" : "Archive"} {w.name}</p><p className="text-xs text-muted">{w.archived_at ? "Restore to make changes again. An owner can move an archived workspace to trash." : "Archiving makes the workspace read-only. Only roles with archive access can still open it."}</p></div>
             <WorkspaceActions workspace={{ id: w.id, name: w.name, archived: !!w.archived_at }} canArchive={can(ws, "workspace.archive")} canDelete={can(ws, "workspace.delete")} />
           </div>
         </Card>
@@ -297,11 +297,11 @@ export function WorkflowEditor() {
       <div className="space-y-2">
         {options.map((o) => (
           <div key={o.value} className="grid grid-cols-[7rem_1fr_auto] items-center gap-3">
-            <span className="text-[13px] text-muted">{o.label}</span>
+            <span className="text-sm text-muted">{o.label}</span>
             <input aria-label={`Name for ${o.label}`} className="control" maxLength={30} placeholder={o.label} disabled={locked} value={draft[key]?.[o.value] ?? ""}
               onChange={(e) => setDraft({ ...draft, [key]: { ...draft[key], [o.value]: e.target.value } })} />
             {hideable ? (
-              <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" className={check} disabled={locked || o.value === "backlog" || o.value === "done"} checked={!hidden.includes(o.value)}
+              <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" className={check} disabled={locked || o.value === "backlog" || o.value === "done"} checked={!hidden.includes(o.value)}
                 onChange={(e) => setDraft({ ...draft, hiddenTaskStatuses: e.target.checked ? hidden.filter((h) => h !== o.value) : [...hidden, o.value] })} />Shown</label>
             ) : <span />}
           </div>
@@ -311,7 +311,7 @@ export function WorkflowEditor() {
   );
   return (
     <>
-      <p className="mb-3 text-[13px] text-muted">Rename stages, priorities and bug levels, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
+      <p className="mb-3 text-sm text-muted">Rename stages, priorities and bug levels, or hide task board columns. The underlying stages and bug transition rules are fixed. Projects can override task stages in their own settings.</p>
       <div className="grid grid-cols-1 gap-4 2xl:grid-cols-2">
         {group("Task workflow", "taskLabels", TASK_STATUSES, true)}
         {group("Bug workflow", "bugLabels", BUG_STATUSES)}
@@ -328,10 +328,10 @@ export function WorkspaceNotifications() {
   const muted = ws.workspace.settings.muted_notifications ?? [];
   return (
     <Card title="Notifications in this workspace">
-      <p className="mb-3 text-[13px] text-muted">Turning one off stops it for every member of this workspace.</p>
+      <p className="mb-3 text-sm text-muted">Turning one off stops it for every member of this workspace.</p>
       <div className="space-y-2">
         {NOTIFICATION_TYPES.map((t) => (
-          <label key={t.value} className="flex items-center gap-2 text-[13px]">
+          <label key={t.value} className="flex items-center gap-2 text-sm">
             <input type="checkbox" className={check} disabled={busy || locked} checked={!muted.includes(t.value)}
               onChange={(e) => void save({ ...ws.workspace.settings, muted_notifications: e.target.checked ? muted.filter((m) => m !== t.value) : [...muted, t.value] }, "Saved")} />{t.label}
           </label>
@@ -346,8 +346,8 @@ export function ProjectSettingsList() {
   return (
     <Card title="Project settings" description="Workflow names, sprint policy and archiving are set per project." flush>
       <ul className="divide-y divide-line">
-        {ws.projects.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-[13px]"><span>{p.name} <span className="font-mono text-[11px] text-faint">{p.key}</span></span><Link className="text-xs font-medium text-accent-text hover:underline" href={`/w/${ws.workspace.id}/projects/${p.id}?tab=settings`}>Configure</Link></li>)}
-        {ws.projects.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-muted">No projects yet.</li>}
+        {ws.projects.map((p) => <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm"><span>{p.name} <span className="font-mono text-xs text-faint">{p.key}</span></span><Link className="text-xs font-medium text-accent-text hover:underline" href={`/w/${ws.workspace.id}/projects/${p.id}?tab=settings`}>Configure</Link></li>)}
+        {ws.projects.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted">No projects yet.</li>}
       </ul>
     </Card>
   );

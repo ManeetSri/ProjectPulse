@@ -56,7 +56,7 @@ export function AISettings({ status, server, requests }: { status: AIStatus; ser
         actions={<Badge dot tone={!server.ready ? "warning" : status.enabled ? "success" : "neutral"}>{!server.ready ? "Configuration required" : status.enabled ? "On" : "Off"}</Badge>}>
         <div className="space-y-4">
           {!server.ready && <Notice tone="warning">{server.problem} AI cannot run until the person who deploys ProjectPulse sets it up (see SETUP.md). Everything else works as usual.</Notice>}
-          <dl className="grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-2">
+          <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
             <div><dt className="text-xs text-muted">Provider</dt><dd>{server.provider}</dd></div>
             <div><dt className="text-xs text-muted">Model</dt><dd className="font-mono text-xs">{server.model}</dd></div>
           </dl>
@@ -66,7 +66,7 @@ export function AISettings({ status, server, requests }: { status: AIStatus; ser
       </Card>
 
       <Card title="Processing by an external AI provider">
-        <ul className="mb-4 list-disc space-y-1 pl-5 text-[13px] text-muted">{AI_DISCLOSURE.map((line) => <li key={line}>{line}</li>)}</ul>
+        <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-muted">{AI_DISCLOSURE.map((line) => <li key={line}>{line}</li>)}</ul>
         {status.accepted_at && !status.needs_consent && <p className="mb-3 text-xs text-muted">Accepted {fmtDateTime(status.accepted_at, ws.profile.timezone)}.</p>}
         <Form key={`${status.enabled}-${status.needs_consent}-${status.user_daily_limit}-${status.workspace_daily_limit}-${status.workspace_monthly_limit}`} schema={schema} submitLabel="Save AI settings"
           defaults={{ enabled: status.enabled, accept: !status.needs_consent, user_daily_limit: status.user_daily_limit?.toString() ?? "", workspace_daily_limit: status.workspace_daily_limit?.toString() ?? "", workspace_monthly_limit: status.workspace_monthly_limit?.toString() ?? "" }}

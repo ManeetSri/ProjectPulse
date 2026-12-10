@@ -28,7 +28,7 @@
     "@supabase/supabase-js": "^2.109.0",
     "clsx": "^2.1.1",
     "fflate": "^0.8.3",
-    "firebase": "^13.4.0",
+    "firebase": "^13.5.0",
     "firebase-admin": "^13.10.0",
     "lottie-react": "^3.1.2",
     "lucide-react": "^1.86.0",

@@ -91,7 +91,7 @@ export function BugDialog({ bug, projectId: initialProject, taskId, onClose }: {
                 return;
               }
               if (Object.keys(changes).length) await mustAffect(db.from("bugs").update(changes).eq("id", bug.id).select("id"));
-            }, bug ? "Bug updated" : "Report submitted", { optimistic: bug ? { table: "bugs", id: bug.id, patch: changes } : undefined, sound: "success" });
+            }, bug ? "Bug updated" : "Report submitted. You can add screenshots under Attachments.", { optimistic: bug ? { table: "bugs", id: bug.id, patch: changes } : undefined, sound: "success" });
             if (ok) onClose();
           }} />
         </>

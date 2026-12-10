@@ -2,7 +2,7 @@
 import { plainWords } from "@/lib/glossary";
 import { TimeAgo } from "../time-ago";
 import clsx from "clsx";
-import { Bell, BellOff } from "lucide-react";
+import { Bell, BellOff, Settings } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -97,21 +97,27 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
     <Popover label={`Notifications, ${unread} unread${urgent ? ", some need attention" : ""}`} width={380} onOpen={() => { setItems(null); void load(filter); }} triggerClass={clsx(iconButtonClass, "relative !size-8", unread > 0 && "!text-ink")}
       trigger={<>
         <Bell key={ring} size={17} aria-hidden className={clsx(ring > 0 && "bell-ring", urgent && unread > 0 && "text-danger")} />
-        {unread > 0 && <span aria-hidden className={clsx("absolute -top-0.5 -right-1 min-w-4 rounded-full border border-bg px-1 text-center text-[10px] leading-3.5 font-bold", urgent ? "bg-danger text-white" : "bg-accent text-accent-fg")}>{unread > 99 ? "99+" : unread}</span>}
+        {unread > 0 && <span aria-hidden className={clsx("absolute -top-0.5 -right-1 min-w-4 rounded-full border border-bg px-1 text-center text-[11px] leading-3.5 font-bold", urgent ? "bg-danger text-danger-fg" : "bg-accent text-accent-fg")}>{unread > 99 ? "99+" : unread}</span>}
       </>}>
       {(close) => (
         <>
-          <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-2">
-            <Segmented label="Show" value={filter} onChange={(v) => { setFilter(v); setItems(null); void load(v); }} options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: unread }]} />
-            <Button variant="ghost" small disabled={unread === 0} onClick={() => void markRead()}>Mark all read</Button>
+          <div className="border-b border-line px-3 pt-1.5 pb-2">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Notifications</h2>
+              <Link href={`/w/${ws.workspace.id}/settings?tab=notifications`} onClick={close} aria-label="Notification settings" title="Notification settings" className={clsx(iconButtonClass, "-mr-1.5")}><Settings size={15} aria-hidden /></Link>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <Segmented label="Show" value={filter} onChange={(v) => { setFilter(v); setItems(null); void load(v); }} options={[{ value: "all", label: "All" }, { value: "unread", label: "Unread", count: unread }]} />
+              <Button variant="ghost" small disabled={unread === 0} onClick={() => void markRead()}>Mark all read</Button>
+            </div>
           </div>
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-[min(24rem,60dvh)] overflow-y-auto">
             {items === null && <div className="space-y-3 p-3" role="status"><span className="sr-only">Loading notifications…</span>{[0, 1, 2].map((i) => <div key={i} className="skeleton h-10" />)}</div>}
             {items && failed && <Empty compact title="Notifications could not be loaded" action={<Button small onClick={() => void load(filter)}>Try again</Button>} />}
             {items && !failed && items.length === 0 && <Empty compact icon={BellOff} title={filter === "unread" ? "No unread notifications" : "No notifications yet"} />}
             {items && !failed && groupsOf(items).map(([label, list]) => (
               <section key={label} aria-label={label}>
-                <h3 className="sticky top-0 border-b border-line bg-surface-2 px-3 py-1 text-[11px] font-semibold text-muted">{label}</h3>
+                <h3 className="sticky top-0 border-b border-line bg-surface-2 px-3 py-1 text-xs font-semibold text-muted">{label}</h3>
                 {list.map((n) => {
                   const category = CATEGORIES[categoryOf(n.type)];
                   const tag = PRIORITY_TAG[priorityOf(n)];
@@ -121,9 +127,9 @@ export function NotificationBell({ initialUnread }: { initialUnread: number }) {
                         !n.read_at && priorityOf(n) === "critical" && "border-l-2 border-l-danger")}>
                       <category.icon size={15} className="mt-0.5 shrink-0 text-faint" aria-label={category.label} />
                       <span className="min-w-0 flex-1">
-                        <span className={clsx("block text-[13px] break-words", !n.read_at && "font-semibold")}>{plainWords(n.title)}</span>
+                        <span className={clsx("block text-sm break-words", !n.read_at && "font-semibold")}>{plainWords(n.title)}</span>
                         {n.body && <span className="block truncate text-xs text-muted">{n.body}</span>}
-                        <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint"><TimeAgo value={n.created_at} />{tag && !n.read_at && <Badge tone={tag.tone}>{tag.label}</Badge>}</span>
+                        <span className="flex flex-wrap items-center gap-1.5 text-xs text-faint"><TimeAgo value={n.created_at} />{tag && !n.read_at && <Badge tone={tag.tone}>{tag.label}</Badge>}</span>
                       </span>
                       {!n.read_at && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" role="img" />}
                     </Link>

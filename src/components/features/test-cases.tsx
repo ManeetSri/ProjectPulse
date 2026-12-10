@@ -14,6 +14,8 @@ import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Badge, Button, Card, Empty, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
+import { testSummary } from "@/lib/home";
+import { NewBugButton } from "../dialogs/bug-dialog";
 
 type Req = Pick<Requirement, "id" | "number" | "title">;
 
@@ -80,12 +82,13 @@ function Detail({ testCase: c, requirements, onClose }: { testCase: TestCase; re
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2"><Status options={TEST_RESULTS} value={c.last_result ?? "not_run"} /><Badge>{optionOf(TEST_KINDS, c.kind).label}</Badge>{requirement && <span className="text-xs text-muted">Covers REQ-{requirement.number} {requirement.title}</span>}</div>
         {[["Preconditions", c.preconditions], ["Steps", c.steps], ["Expected result", c.expected_result]].map(([title, body]) => body && (
-          <section key={title}><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-[13px] break-words whitespace-pre-wrap">{body}</p></section>
+          <section key={title}><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-sm break-words whitespace-pre-wrap">{body}</p></section>
         ))}
         {execute && (
           <section className="space-y-2 border-t border-line pt-3">
             <label className="block text-xs font-medium">Record a run<textarea className="control mt-1 font-normal" rows={2} maxLength={4000} placeholder="Build, device, what you saw (optional)" value={note} onChange={(e) => setNote(e.target.value)} /></label>
             <div className="flex flex-wrap gap-2">{(["passed", "failed", "blocked"] as const).map((r) => <Button key={r} small disabled={busy} onClick={() => void record(r)}>{optionOf(TEST_RESULTS, r).label}</Button>)}</div>
+            {c.last_result === "failed" && <div className="flex flex-wrap items-center gap-2 text-xs text-muted"><span>Found a defect?</span><NewBugButton projectId={c.project_id} variant="secondary" small /></div>}
           </section>
         )}
         <section><h3 className="mb-1 text-xs font-semibold text-muted">Runs</h3><Runs testCase={c} /></section>
@@ -113,6 +116,8 @@ export function TestCases({ projectId, rows, requirements }: { projectId: string
   const shown = rows.filter((c) => (!result || (c.last_result ?? "not_run") === result) && c.title.toLowerCase().includes(term.trim().toLowerCase()));
   const current = rows.find((c) => c.id === open);
   const covered = new Set(rows.map((c) => c.requirement_id).filter(Boolean)).size;
+  const { failed, blocked, notRun } = testSummary(rows, []);
+  const summary = [failed.length && `${failed.length} failed`, blocked.length && `${blocked.length} blocked`, notRun.length && `${notRun.length} not run`].filter(Boolean).join(", ");
   return (
     <>
       <Toolbar>
@@ -124,14 +129,14 @@ export function TestCases({ projectId, rows, requirements }: { projectId: string
           {manage && <Button variant="primary" onClick={() => setAdding(true)}><Plus size={15} />New test case</Button>}
         </span>
       </Toolbar>
-      <Card title={`Test cases (${shown.length})`} description={requirements.length ? `${covered} of ${requirements.length} requirements have a test case.` : undefined} flush>
+      <Card title={`Test cases (${shown.length})`} description={[summary, requirements.length ? `${covered} of ${requirements.length} requirements have a test case.` : ""].filter(Boolean).join(" · ") || undefined} flush>
         {shown.length === 0 ? <Empty icon={FlaskConical} title={rows.length ? "Nothing matches" : "No test cases yet"} /> : (
           <ul className="divide-y divide-line">
             {shown.map((c) => (
               <li key={c.id}>
                 <button type="button" onClick={() => setOpen(c.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left hover:bg-hover">
-                  <span className="w-14 shrink-0 font-mono text-[11px] text-faint">TC-{c.number}</span>
-                  <span className="min-w-0 flex-1 basis-48 truncate text-[13px] font-medium">{c.title}</span>
+                  <span className="w-14 shrink-0 font-mono text-xs text-faint">TC-{c.number}</span>
+                  <span className="min-w-0 flex-1 basis-48 text-sm font-medium break-words sm:truncate">{c.title}</span>
                   <Badge>{optionOf(TEST_KINDS, c.kind).label}</Badge>
                   <Status options={TEST_RESULTS} value={c.last_result ?? "not_run"} />
                 </button>

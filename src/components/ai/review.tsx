@@ -42,7 +42,7 @@ function Items({ block, value, excluded, onChange, onToggle, describe }: {
             <li key={i} className="flex items-start gap-2 px-3 py-2">
               <input type="checkbox" className="check mt-1" aria-label={`Include ${name}`} checked={!excluded.has(i)} onChange={() => onToggle(i)} />
               <details className="min-w-0 flex-1">
-                <summary className="cursor-pointer text-[13px] break-words">{name || <span className="text-faint">Untitled</span>}</summary>
+                <summary className="cursor-pointer text-sm break-words">{name || <span className="text-faint">Untitled</span>}</summary>
                 <div className="space-y-2.5 pt-2.5 pb-1">
                   {block.item.map((b) => <Field key={b.key} block={b} value={item[b.key] ?? ""} onChange={(v) => onChange(value.map((x, j) => (j === i ? { ...x, [b.key]: v as string } : x)))} />)}
                 </div>
@@ -71,7 +71,7 @@ export function ReviewEditor({ blocks, value, excluded, onChange, onExclude, des
 
 export function ReadOnly({ blocks, value }: { blocks: readonly Block[]; value: Proposal }) {
   return (
-    <div className="space-y-3.5 text-[13px]">
+    <div className="space-y-3.5 text-sm">
       {blocks.map((b) => {
         const v = value[b.key];
         if (Array.isArray(v) ? !v.length : !v) return null;

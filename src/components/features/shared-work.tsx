@@ -29,7 +29,7 @@ function Review({ task }: { task: SharedTask }) {
       {task.reviews.length > 0 && (
         <ul className="divide-y divide-line">
           {task.reviews.map((r) => (
-            <li key={r.id} className="px-4 py-2.5 text-[13px]">
+            <li key={r.id} className="px-4 py-2.5 text-sm">
               <p className="flex flex-wrap items-center gap-2">{verdict(r.verdict)}<span className="text-xs text-muted">{r.reviewer} · {fmtDateTime(r.created_at, ws.profile.timezone)}</span></p>
               {r.comment && <p className="mt-1 break-words whitespace-pre-wrap">{r.comment}</p>}
             </li>
@@ -69,8 +69,8 @@ export function SharedTaskView({ task, files }: { task: SharedTask; files: Attac
                 <li key={c.id} className="flex gap-2.5 px-4 py-3">
                   <Avatar name={c.author} />
                   <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2"><span className="text-[13px] font-medium">{c.mine ? "You" : c.author}</span><span className="text-[11px] text-faint">{fmtDateTime(c.created_at, ws.profile.timezone)}</span></p>
-                    <p className="mt-1 text-[13px] break-words whitespace-pre-wrap">{c.body}</p>
+                    <p className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium">{c.mine ? "You" : c.author}</span><span className="text-xs text-faint">{fmtDateTime(c.created_at, ws.profile.timezone)}</span></p>
+                    <p className="mt-1 text-sm break-words whitespace-pre-wrap">{c.body}</p>
                   </div>
                 </li>
               ))}
@@ -88,7 +88,7 @@ export function SharedTaskView({ task, files }: { task: SharedTask; files: Attac
         </Card>
         {files.length > 0 && <Files title="Shared files" place={{ type: "task", id: task.id, projectId: task.project_id }} files={files} />}
       </div>
-      <div className="order-first min-w-0 xl:order-none">
+      <div className="min-w-0">
         <Card title="Details"><dl>
           <Row label="Status"><Status options={f.taskStatuses} value={task.status} /></Row>
           <Row label="Priority"><Level options={f.taskPriorities} value={task.priority} /></Row>
@@ -115,7 +115,7 @@ export function ClientReviews({ taskId }: { taskId: string }) {
       {reviews.length === 0 ? <p className="px-4 py-3 text-xs text-muted">The client has not reviewed this yet. Only comments you send to them appear on their side.</p> : (
         <ul className="divide-y divide-line">
           {reviews.map((r) => (
-            <li key={r.id} className="px-4 py-2.5 text-[13px]">
+            <li key={r.id} className="px-4 py-2.5 text-sm">
               <p className="flex flex-wrap items-center gap-2">{verdict(r.verdict)}<span className="text-xs text-muted">{nameOf(r.reviewer_id) ?? "Client"} · {fmtDateTime(r.created_at, ws.profile.timezone)}</span></p>
               {r.comment && <p className="mt-1 break-words whitespace-pre-wrap">{r.comment}</p>}
             </li>

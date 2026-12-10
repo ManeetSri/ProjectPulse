@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { AccessDenied } from "@/components/access-denied";
 import { RequestDetail } from "@/components/features/requests";
 import { Crumbs } from "@/components/shell/crumbs";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Status } from "@/components/ui";
+import { REQUEST_STATUSES } from "@/lib/constants";
 import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import { isUuid } from "@/lib/ids";
 import { canVisit } from "@/lib/permissions";
@@ -29,7 +30,7 @@ export default async function RequestPage({ params }: { params: Promise<{ worksp
   return (
     <>
       <Crumbs items={[{ label: "Requests", href: "/requests" }, { label: request.title }]} />
-      <PageHeader title={request.title} />
+      <PageHeader title={request.title} description={<Status options={REQUEST_STATUSES} value={request.status} />} />
       <RequestDetail request={request} comments={comments.sort((a, b) => a.created_at.localeCompare(b.created_at))}
         history={(history.data ?? []) as RequestEvent[]} files={(files.data ?? []) as Attachment[]} />
     </>

@@ -76,7 +76,7 @@ export function WorkspacePlanner({ onBack, onDone }: { onBack: () => void; onDon
       <label className="block text-xs font-medium">{f.inputs[0].label}<textarea className="control mt-1 font-normal" rows={4} maxLength={4000} placeholder={f.inputs[0].placeholder} value={idea} onChange={(e) => setIdea(e.target.value)} /></label>
       <div className="space-y-2 rounded-md border border-line bg-surface-2 p-3">
         <ul className="list-disc space-y-1 pl-4 text-xs text-muted">{AI_DISCLOSURE.map((l) => <li key={l}>{l}</li>)}</ul>
-        <label className="flex items-start gap-2 text-[13px]"><input type="checkbox" className="check mt-0.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /><span>Send my description to Google Gemini on these terms</span></label>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="check mt-0.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} /><span>Send my description to Google Gemini on these terms</span></label>
       </div>
       <div className="flex flex-wrap justify-between gap-2">
         <Button onClick={onBack}>Back to the form</Button>

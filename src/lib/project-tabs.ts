@@ -2,6 +2,8 @@
  * A project's pages, gathered into a few groups. Each page keeps its own `?tab=` address, so links
  * made before the grouping still open the same thing.
  */
+import { canManageProject, canp, isClient, type Viewer } from "./permissions";
+
 export type ProjectView = { key: string; label: string };
 export type ProjectGroup = { label: string; views: ProjectView[] };
 
@@ -27,3 +29,13 @@ export function projectGroups({ client, requirements, documents, tests, manages 
     group(manages ? "Team and settings" : "Team", view("members", "Team"), view("settings", "Settings", manages)),
   ];
 }
+
+/** The groups this person may open on one project. The page and the menu both ask here. */
+export const projectGroupsFor = (viewer: Viewer, projectId: string): ProjectGroup[] =>
+  projectGroups({
+    client: isClient(viewer),
+    manages: canManageProject(viewer, projectId) || canp(viewer, projectId, "project.manage_access") || canp(viewer, projectId, "project.delete"),
+    requirements: canp(viewer, projectId, "requirement.view"),
+    documents: canp(viewer, projectId, "document.view"),
+    tests: canp(viewer, projectId, "test.view"),
+  });

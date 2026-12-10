@@ -82,9 +82,9 @@ export function ProjectOverview({ rows }: { rows: ProjectRow[] }) {
   const client = isClient(ws);
   const shown = rows.filter((r) => (!status || r.status === status) && `${r.name} ${r.key}`.toLowerCase().includes(term.trim().toLowerCase()));
   const columns: Column<ProjectRow>[] = [
-    { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-40", cell: (r) => <><Link className={rowLink} href={`${base}/projects/${r.id}`}>{r.name}</Link><p className="font-mono text-[11px] text-faint">{r.key}</p></> },
+    { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-40", cell: (r) => <><Link className={rowLink} href={`${base}/projects/${r.id}`}>{r.name}</Link><p className="font-mono text-xs text-faint">{r.key}</p></> },
     { key: "status", header: "Status", from: "md", sort: (r) => r.status, cell: (r) => <Status options={PROJECT_STATUSES} value={r.status} /> },
-    { key: "progress", header: "Progress", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-36"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-[11px] whitespace-nowrap text-faint">{r.done} done · {r.total - r.done} remaining</p></div> },
+    { key: "progress", header: "Progress", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-36"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-xs whitespace-nowrap text-faint">{r.done} done · {r.total - r.done} remaining</p></div> },
     ...(client ? [] : [{ key: "overdue", header: "Overdue", from: "lg" as const, sort: (r: ProjectRow) => r.overdue ?? 0, cell: (r: ProjectRow) => (r.overdue ? <Badge tone="danger">{r.overdue}</Badge> : <span className="text-faint">0</span>) }]),
     { key: "bugs", header: "Open bugs", from: "xl", sort: (r) => r.openBugs, cell: (r) => <span className="tabular-nums">{r.openBugs}</span> },
     { key: "team", header: "Team", from: "2xl", cell: (r) => <div title={r.managers.length ? `Managed by ${r.managers.join(", ")}` : undefined}><AvatarGroup names={r.team} /></div> },

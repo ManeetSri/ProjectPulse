@@ -41,7 +41,7 @@ function RequirementDialog({ projectId, requirement, onClose }: { projectId: str
 }
 
 const text = (title: string, body: string) => body && (
-  <section><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-[13px] break-words whitespace-pre-wrap">{body}</p></section>
+  <section><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-sm break-words whitespace-pre-wrap">{body}</p></section>
 );
 
 function Detail({ requirement: r, onClose }: { requirement: Requirement; onClose: () => void }) {
@@ -64,7 +64,7 @@ function Detail({ requirement: r, onClose }: { requirement: Requirement; onClose
           {r.approved_at && <span className="text-xs text-muted">Approved {fmtDate(r.approved_at, ws.profile.timezone)}{nameOf(r.approved_by) && ` by ${nameOf(r.approved_by)}`}</span>}
         </div>
         {text("Description", r.description)}{text("User story", r.user_story)}{text("Acceptance criteria", r.acceptance_criteria)}
-        {!r.description && !r.user_story && !r.acceptance_criteria && <p className="text-[13px] text-muted">No detail has been written yet.</p>}
+        {!r.description && !r.user_story && !r.acceptance_criteria && <p className="text-sm text-muted">No detail has been written yet.</p>}
         {(manage || approve) && (
           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
             {manage && !locked && <Button small onClick={() => setEditing(true)}><Pencil size={13} />Edit</Button>}
@@ -119,8 +119,8 @@ export function Requirements({ projectId, rows }: { projectId: string; rows: Req
             {shown.map((r) => (
               <li key={r.id}>
                 <button type="button" onClick={() => setOpen(r.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left hover:bg-hover">
-                  <span className="w-16 shrink-0 font-mono text-[11px] text-faint">REQ-{r.number}</span>
-                  <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-[13px] font-medium">{r.title}</span><span className="block truncate text-[11px] text-faint">{optionOf(REQUIREMENT_KINDS, r.kind).label}{r.client_visible && !isClient(ws) && " · shared with client"}</span></span>
+                  <span className="w-16 shrink-0 font-mono text-xs text-faint">REQ-{r.number}</span>
+                  <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-sm font-medium">{r.title}</span><span className="block truncate text-xs text-faint">{optionOf(REQUIREMENT_KINDS, r.kind).label}{r.client_visible && !isClient(ws) && " · shared with client"}</span></span>
                   <Level options={TASK_PRIORITIES} value={r.priority} />
                   <Status options={REQUIREMENT_STATUSES} value={r.status} />
                 </button>

@@ -49,9 +49,9 @@ export function NotificationList({ items: source }: { items: Notification[] }) {
                     <li key={n.id} className={clsx("flex items-start gap-3 px-3.5 py-2.5", !n.read_at && "bg-accent-soft/40", !n.read_at && priorityOf(n) === "critical" && "border-l-2 border-l-danger")}>
                       <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-line bg-surface text-muted"><Icon size={14} aria-label={CATEGORIES[categoryOf(n.type)].label} /></span>
                       <div className="min-w-0 flex-1">
-                        <Link href={n.link || `/w/${ws.workspace.id}/notifications`} onClick={() => { if (!n.read_at) void read(n.id); }} className={clsx("text-[13px] hover:text-accent-text", !n.read_at && "font-semibold")}>{plainWords(n.title)}</Link>
+                        <Link href={n.link || `/w/${ws.workspace.id}/notifications`} onClick={() => { if (!n.read_at) void read(n.id); }} className={clsx("text-sm hover:text-accent-text", !n.read_at && "font-semibold")}>{plainWords(n.title)}</Link>
                         {n.body && <p className="truncate text-xs text-muted">{n.body}</p>}
-                        <p className="flex flex-wrap items-center gap-1.5 text-[11px] text-faint"><TimeAgo value={n.created_at} /><span>· {CATEGORIES[categoryOf(n.type)].label}</span>{!n.read_at && <span>· Unread</span>}{PRIORITY_TAG[priorityOf(n)] && <Badge tone={PRIORITY_TAG[priorityOf(n)]!.tone}>{PRIORITY_TAG[priorityOf(n)]!.label}</Badge>}</p>
+                        <p className="flex flex-wrap items-center gap-1.5 text-xs text-faint"><TimeAgo value={n.created_at} /><span>· {CATEGORIES[categoryOf(n.type)].label}</span>{!n.read_at && <span>· Unread</span>}{PRIORITY_TAG[priorityOf(n)] && <Badge tone={PRIORITY_TAG[priorityOf(n)]!.tone}>{PRIORITY_TAG[priorityOf(n)]!.label}</Badge>}</p>
                       </div>
                       {!n.read_at && <IconButton label="Mark read" onClick={() => void read(n.id)}><Check size={15} /></IconButton>}
                       <IconButton label="Delete notification" danger onClick={() => void run((db) => mustAffect(db.from("notifications").delete().eq("id", n.id).select("id")), undefined, { optimistic: { table: "notifications", id: n.id, remove: true } })}><Trash2 size={14} /></IconButton>

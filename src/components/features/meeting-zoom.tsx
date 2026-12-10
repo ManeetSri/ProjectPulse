@@ -34,7 +34,7 @@ export function CancelMeetingDialog({ meeting, onClose }: { meeting: Meeting; on
     <Modal title={meeting.series_id ? "Cancel which meetings?" : `Cancel ${meeting.title}?`} onClose={onClose}>
       {meeting.series_id
         ? <ScopeChoice value={scope} onChange={setScope} verb="cancel" one={`Only the occurrence on ${day}. The rest of the series goes ahead.`} all="Every occurrence that has not ended. Past occurrences and their notes are kept." />
-        : <p className="text-[13px] text-muted">It is removed from Zoom, and everyone invited is told by email. Notes and files stay here.</p>}
+        : <p className="text-sm text-muted">It is removed from Zoom, and everyone invited is told by email. Notes and files stay here.</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>Keep it</Button>
         <Button variant="danger" disabled={busy} onClick={async () => {

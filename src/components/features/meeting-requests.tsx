@@ -23,7 +23,7 @@ const when = (date: string, time: string, zone: string) => `${fmtDate(date)}, ${
 export function MeetingRequestList({ rows }: { rows: MeetingRequest[] }) {
   const { ws, nameOf, projectOf } = useLookups();
   const href = (r: MeetingRequest) => `/w/${ws.workspace.id}/meeting-requests/${r.id}`;
-  const name = (r: MeetingRequest) => <div className="min-w-0"><Link className={rowLink} href={href(r)}>{r.title}</Link><p className="text-[11px] text-faint">{projectOf(r.project_id)?.name ?? "Project"} · {nameOf(r.requested_by) ?? "Former member"}</p></div>;
+  const name = (r: MeetingRequest) => <div className="min-w-0"><Link className={rowLink} href={href(r)}>{r.title}</Link><p className="text-xs text-faint">{projectOf(r.project_id)?.name ?? "Project"} · {nameOf(r.requested_by) ?? "Former member"}</p></div>;
   const columns: Column<MeetingRequest>[] = [
     { key: "title", header: "Request", sort: (r) => r.title.toLowerCase(), className: "w-full min-w-44", cell: name },
     { key: "when", header: "Preferred time", from: "md", sort: (r) => r.preferred_date, cell: (r) => <span className="whitespace-nowrap">{when(r.preferred_date, r.preferred_time, r.timezone)}</span> },
@@ -32,7 +32,7 @@ export function MeetingRequestList({ rows }: { rows: MeetingRequest[] }) {
   ];
   return (
     <DataTable label="Meeting requests" rows={rows} columns={columns} rowKey={(r) => r.id} href={href}
-      card={(r) => <div className="space-y-1.5">{name(r)}<div className="flex flex-wrap items-center gap-2 text-[11px] text-faint"><Status options={MEETING_REQUEST_STATUSES} value={r.status} />{when(r.preferred_date, r.preferred_time, r.timezone)}</div></div>}
+      card={(r) => <div className="space-y-1.5">{name(r)}<div className="flex flex-wrap items-center gap-2 text-xs text-faint"><Status options={MEETING_REQUEST_STATUSES} value={r.status} />{when(r.preferred_date, r.preferred_time, r.timezone)}</div></div>}
       empty={<Empty icon={Inbox} title="No meeting requests" action={<RequestMeetingButton />} />} />
   );
 }
@@ -70,8 +70,8 @@ export function MeetingRequestDetail({ request: r }: { request: MeetingRequest }
         {r.status === "alternative_proposed" && r.proposed_date && <Notice tone="warning">Proposed instead: <strong>{when(r.proposed_date, r.proposed_time!, r.timezone)}</strong>{r.response && `. ${r.response}`}</Notice>}
         {r.status === "rejected" && <Notice tone="danger">Declined{r.response && `: ${r.response}`}</Notice>}
         {r.status === "scheduled" && <Notice tone="success">Scheduled.{r.meeting_id && <> <Link className={textLink} href={`${base}/meetings/${r.meeting_id}`}>Open the meeting</Link>.</>}</Notice>}
-        <Card title="Agenda"><p className="text-[13px] break-words whitespace-pre-wrap">{r.agenda || "No agenda given."}</p></Card>
-        {r.description && <Card title="Description"><p className="text-[13px] break-words whitespace-pre-wrap">{r.description}</p></Card>}
+        <Card title="Agenda"><p className="text-sm break-words whitespace-pre-wrap">{r.agenda || "No agenda given."}</p></Card>
+        {r.description && <Card title="Description"><p className="text-sm break-words whitespace-pre-wrap">{r.description}</p></Card>}
       </div>
       <div className="min-w-0 space-y-4">
         <Card title="Details"><dl>

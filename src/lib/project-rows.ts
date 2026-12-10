@@ -6,10 +6,10 @@ export type ProjectRow = {
   id: string; name: string; key: string; description: string; client: string; status: string; visibility: string;
   managers: string[]; managerIds: string[]; team: string[]; done: number; total: number;
   /** null when the viewer cannot see internal work. */
-  overdue: number | null; openBugs: number; start: string | null; due: string | null; updated: string;
+  overdue: number | null; openBugs: number; /** Open bugs that block work. */ critical: number; start: string | null; due: string | null; updated: string;
 };
 
-export function projectRows(projects: Project[], members: Member[], progress: ProgressRow[], bugs: Pick<Bug, "project_id" | "status">[], tasks: Pick<Task, "project_id" | "status" | "due_date">[] | null, today: string): ProjectRow[] {
+export function projectRows(projects: Project[], members: Member[], progress: ProgressRow[], bugs: (Pick<Bug, "project_id" | "status"> & { severity?: string })[], tasks: Pick<Task, "project_id" | "status" | "due_date">[] | null, today: string): ProjectRow[] {
   return projects.map((p) => {
     const row = progress.find((r) => r.project_id === p.id);
     const team = members.filter((m) => p.member_ids.includes(m.user_id));
@@ -25,6 +25,7 @@ export function projectRows(projects: Project[], members: Member[], progress: Pr
       team: team.map((m) => m.name), managers: managers.map((m) => m.name), managerIds: managers.map((m) => m.user_id),
       overdue: tasks && tasks.filter((t) => t.project_id === p.id && t.status !== "done" && t.due_date && t.due_date < today).length,
       openBugs: bugs.filter((b) => b.project_id === p.id && !BUG_DONE.includes(b.status)).length,
+      critical: bugs.filter((b) => b.project_id === p.id && !BUG_DONE.includes(b.status) && b.severity === "critical").length,
     };
   });
 }

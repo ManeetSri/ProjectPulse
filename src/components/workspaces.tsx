@@ -137,7 +137,7 @@ export function WorkspaceDirectory({ rows, mayCreate, email }: { rows: Workspace
         empty={<Empty icon={Building2} title={rows.length ? "No workspace matches" : "No workspaces yet"} hint={rows.length ? undefined : mayCreate ? "Create one for your team, or open an invitation link someone sent you." : `You join a workspace by invitation. Open the link in your invitation email while signed in as ${email}. No email? Ask the person who runs your team's ProjectPulse to invite that address.`} action={rows.length || !mayCreate ? undefined : <NewWorkspaceButton />} />}
         card={(r) => (
           <div className="flex items-start gap-2.5"><WorkspaceLogo workspace={r} size={30} />
-            <div className="min-w-0 flex-1"><Link href={href(r)} className={rowLink}>{r.name}</Link><div className="mt-1 flex flex-wrap gap-1.5"><Status options={ROLES} value={r.role} />{badges(r)}</div><p className="mt-1 text-[11px] text-faint">{optionOf(ROLES, r.role).label}{r.projects !== null && ` · ${r.projects} projects`}</p></div>
+            <div className="min-w-0 flex-1"><Link href={href(r)} className={rowLink}>{r.name}</Link><div className="mt-1 flex flex-wrap gap-1.5"><Status options={ROLES} value={r.role} />{badges(r)}</div><p className="mt-1 text-xs text-faint">{optionOf(ROLES, r.role).label}{r.projects !== null && ` · ${r.projects} projects`}</p></div>
             {menu(r)}
           </div>
         )} />
@@ -153,7 +153,7 @@ export function TrashedWorkspaces({ rows }: { rows: { id: string; name: string; 
     <Card title="Deleted workspaces" flush>
       <ul className="divide-y divide-line">
         {rows.map((w) => (
-          <li key={w.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-[13px]">
+          <li key={w.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
             <span className="min-w-40 flex-1 font-medium">{w.name}</span>
             <span className="text-xs text-muted">deleted {fmtDate(w.deleted_at)} · permanent deletion possible {w.purge_after <= now ? "now" : `from ${fmtDate(w.purge_after)}`}</span>
             <Button small disabled={busy} onClick={() => void run((db) => must(db.rpc("restore_workspace", { p_workspace: w.id })), "Workspace restored (still archived)")}>Restore</Button>

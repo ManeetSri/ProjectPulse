@@ -9,7 +9,7 @@ import { calendarInvite, fold } from "../src/lib/email/ics";
 import { renderEmail, safeUrl, withLogo } from "../src/lib/email/layout";
 import { composeInvite, type InviteRecords, type InviteRow } from "../src/lib/email/meeting-invites";
 import { runQueue } from "../src/lib/email/queue";
-import { addressProblem, closeConnection, explain, sendWithSmtp, verifySmtp } from "../src/lib/email/smtp";
+import { addressProblem, closeConnection, explain, sendWithSmtp, verifySmtp, withConnection } from "../src/lib/email/smtp";
 import * as templates from "../src/lib/email/templates";
 import { createLimiter } from "../src/lib/rate-limit";
 import { configurationProblems } from "../src/lib/startup-check";
@@ -73,11 +73,13 @@ describe("sending over SMTP", () => {
     assert.deepEqual(await verifySmtp(config), { ok: true });
     assert.equal(smtp.messages.length, 0);
   });
-  test("sends text and HTML from the configured sender only, over one reused connection", async () => {
+  test("sends text and HTML from the configured sender only, over one connection for a batch", async () => {
     const { smtp, config } = await server();
-    const first = await sendWithSmtp(config, "dana@gmail.com", { ...mail, subject: "Réunion\r\nBcc: x@y.z" }, { key: "invitation/1", toName: "Dana\r\nBcc: x@y.z" });
-    assert.ok(first.ok);
-    await sendWithSmtp(config, "sam@gmail.com", mail, { key: "invitation/2" });
+    await withConnection(async () => {
+      const first = await sendWithSmtp(config, "dana@gmail.com", { ...mail, subject: "Réunion\r\nBcc: x@y.z" }, { key: "invitation/1", toName: "Dana\r\nBcc: x@y.z" });
+      assert.ok(first.ok);
+      await sendWithSmtp(config, "sam@gmail.com", mail, { key: "invitation/2" });
+    });
     assert.deepEqual(smtp.messages.map((m) => [m.from, m.to]), [["sender@gmail.com", ["dana@gmail.com"]], ["sender@gmail.com", ["sam@gmail.com"]]]);
     assert.equal(smtp.connections(), 1);
     const [top, ...rest] = parts(smtp.messages[0].raw);
@@ -87,6 +89,12 @@ describe("sending over SMTP", () => {
     assert.ok(!/^Bcc:/im.test(top.head), "a name or subject must not start a new header");
     assert.ok(rest.some((p) => /text\/plain/.test(p.head) && p.body.includes("Body")));
     assert.ok(rest.some((p) => /text\/html/.test(p.head) && p.body.includes("ProjectPulse")));
+  });
+  test("keeps no connection open once the work is done, so a sleeping function never wakes to a dead one", async () => {
+    const { smtp, config } = await server();
+    assert.ok((await sendWithSmtp(config, "dana@gmail.com", mail, { key: "one" })).ok);
+    assert.ok((await sendWithSmtp(config, "dana@gmail.com", mail, { key: "two" })).ok);
+    assert.equal(smtp.connections(), 2);
   });
   test("a calendar invitation travels as a calendar part and an invite.ics file", async () => {
     const { smtp, config } = await server();

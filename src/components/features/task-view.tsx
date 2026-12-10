@@ -45,7 +45,7 @@ function Subtasks({ task, subtasks: source }: { task: Task; subtasks: Task[] }) 
   const creatable = canCreateTask(ws, task.project_id) && task.type !== undefined;
   return (
     <Card title={`Subtasks${subtasks.length ? ` (${done}/${subtasks.length} done)` : ""}`} flush actions={creatable && <Button small onClick={() => setAdding(true)}><Plus size={13} />Add subtask</Button>}>
-      {subtasks.length === 0 ? <p className="px-4 py-3 text-[13px] text-faint">No subtasks.</p> : (
+      {subtasks.length === 0 ? <p className="px-4 py-3 text-sm text-faint">No subtasks.</p> : (
         <>
           <div className="border-b border-line px-4 py-2"><Progress value={percent(done, subtasks.length)} label="Subtask progress" /></div>
           <ul className="divide-y divide-line">
@@ -53,7 +53,7 @@ function Subtasks({ task, subtasks: source }: { task: Task; subtasks: Task[] }) 
               <li key={s.id} className="flex flex-wrap items-center gap-2.5 px-4 py-2">
                 <input type="checkbox" className="check" aria-label={`Mark ${s.key} ${s.status === "done" ? "not done" : "done"}`} checked={s.status === "done"} disabled={busy || !canEdit(editableTaskFields(ws, s), "status")}
                   onChange={(e) => { const changes = { status: e.target.checked ? "done" : "todo" }; void run((db) => mustAffect(db.from("tasks").update(changes).eq("id", s.id).select("id")), "Subtask updated", taskChange(s.id, changes)); }} />
-                <Link href={`/w/${ws.workspace.id}/tasks/${s.id}`} scroll={false} className={`min-w-0 flex-1 basis-40 truncate text-[13px] hover:text-accent-text ${s.status === "done" ? "text-muted line-through" : ""}`}><span className="mr-2 font-mono text-[11px] text-faint">{s.key}</span>{s.title}</Link>
+                <Link href={`/w/${ws.workspace.id}/tasks/${s.id}`} scroll={false} className={`min-w-0 flex-1 basis-40 truncate text-sm hover:text-accent-text ${s.status === "done" ? "text-muted line-through" : ""}`}><span className="mr-2 font-mono text-xs text-faint">{s.key}</span>{s.title}</Link>
                 <Status options={f.taskStatuses} value={s.status} />
                 <span className="text-xs"><Person name={nameOf(s.assignee_id)} /></span>
                 <TaskMenu task={s} />
@@ -95,7 +95,7 @@ export function TaskView({ task: source, sprints, comments, attachments, history
             <span className="font-mono">{task.key}</span><Status options={f.taskStatuses} value={task.status} /><Level options={f.taskPriorities} value={task.priority} />
             {isOverdue(task, todayIn(ws.profile.timezone)) && <Badge tone="danger">Overdue</Badge>}{task.client_visible && <Badge tone="success">Visible to client</Badge>}
           </p>
-          {inDrawer ? <h3 className="mt-1.5 text-lg leading-6 font-semibold break-words">{task.title}</h3> : <h1 className="mt-1.5 text-[21px] leading-7 font-semibold tracking-tight break-words">{task.title}</h1>}
+          {inDrawer ? <h3 className="mt-1.5 text-lg leading-6 font-semibold break-words">{task.title}</h3> : <h1 className="mt-1.5 text-title font-semibold tracking-tight break-words">{task.title}</h1>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <AssistButton feature="task_help" label="Explain with AI" small={false} projectId={task.project_id} ids={{ taskId: task.id }} />
@@ -109,12 +109,12 @@ export function TaskView({ task: source, sprints, comments, attachments, history
       </div>
       <div className="grid grid-cols-1 gap-4 @2xl:grid-cols-[minmax(0,1fr)_18rem] @4xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-          <Card title="Description">{task.description ? <p className="text-[13px] leading-6 break-words whitespace-pre-wrap">{task.description}</p> : <p className="text-[13px] text-faint">No description.</p>}</Card>
+          <Card title="Description">{task.description ? <p className="text-sm leading-6 break-words whitespace-pre-wrap">{task.description}</p> : <p className="text-sm text-faint">No description.</p>}</Card>
           {ws.upToDate && !task.parent_id && <Subtasks task={task} subtasks={subtasks} />}
           {bugs.length > 0 && (
             <Card title={`Related bugs (${bugs.length})`} flush>
               <ul className="divide-y divide-line">
-                {bugs.map((b) => <li key={b.id} className="flex items-center justify-between gap-2 px-4 py-2.5"><Link className={`${rowLink} truncate text-[13px]`} href={`${base}/bugs/${b.id}`}><span className="mr-2 font-mono text-xs text-faint">{b.key}</span>{b.title}</Link><Status options={f.bugStatuses} value={b.status} /></li>)}
+                {bugs.map((b) => <li key={b.id} className="flex items-center justify-between gap-2 px-4 py-2.5"><Link className={`${rowLink} truncate text-sm`} href={`${base}/bugs/${b.id}`}><span className="mr-2 font-mono text-xs text-faint">{b.key}</span>{b.title}</Link><Status options={f.bugStatuses} value={b.status} /></li>)}
               </ul>
             </Card>
           )}
@@ -122,7 +122,7 @@ export function TaskView({ task: source, sprints, comments, attachments, history
           {task.client_visible && <ClientReviews taskId={task.id} />}
           <HistoryPanel target={{ kind: "task", entityId: task.id, projectId: task.project_id, shared: task.client_visible }} comments={comments} mentionable={team} activity={activity} history={history} labels={f.taskStatuses} />
         </div>
-        <aside className="min-w-0">
+        <aside aria-label="Properties" className="min-w-0">
           <Card title="Properties">
             <dl>
               <Row label="Status">

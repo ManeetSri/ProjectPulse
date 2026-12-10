@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PROJECT_STATUSES, ROLES, TASK_STATUSES } from "@/lib/constants";
 import { fmtDate, percent, todayIn } from "@/lib/format";
+import { projectHealth } from "@/lib/home";
 import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
 import type { Project, Sprint, Task } from "@/lib/types";
@@ -87,14 +88,19 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
   const href = (r: ProjectRow) => `${base}/projects/${r.id}`;
   const late = (r: ProjectRow) => !!r.due && r.due < today && !["completed", "archived"].includes(r.status);
   const due = (r: ProjectRow) => (r.due ? <span className={clsx("whitespace-nowrap", late(r) && "font-medium text-danger")}>{fmtDate(r.due)}{late(r) && <span className="sr-only"> overdue</span>}</span> : <span className="text-faint">—</span>);
+  // Why a project needs a look. Clients see its state and progress, not the team's own judgement.
+  const concern = (r: ProjectRow) => {
+    const health = projectHealth({ status: r.status, due: r.due, total: r.total, done: r.done, overdue: r.overdue ?? 0, critical: r.critical }, today);
+    return !client && (health.tone === "warning" || health.tone === "danger") && <p className={clsx("mt-1 max-w-44 text-xs", health.tone === "danger" ? "text-danger" : "text-warning")}>{health.label}</p>;
+  };
   const empty = <Empty icon={FolderKanban} title={emptyView ? "No projects here" : "No projects match"} hint={emptyView ? (client ? "Projects shared with you will appear here." : "Create a project, or ask a workspace admin to add you to one.") : "Try clearing the search or filters."} action={emptyView ? <NewProjectButton /> : undefined} />;
 
   const columns: Column<ProjectRow>[] = [
     { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-48", cell: (r) => (
-      <div className="max-w-md"><p><Link className={rowLink} href={href(r)}>{r.name}</Link><span className="ml-2 font-mono text-[11px] text-faint">{r.key}</span></p><p className="line-clamp-1 text-xs text-faint">{r.description || r.client || "No description"}</p></div>
+      <div className="max-w-md"><p><Link className={rowLink} href={href(r)}>{r.name}</Link><span className="ml-2 font-mono text-xs text-faint">{r.key}</span></p><p className="line-clamp-1 text-xs text-faint">{r.description || r.client || "No description"}</p></div>
     ) },
-    { key: "status", header: "Status", sort: (r) => r.status, cell: (r) => <Status options={PROJECT_STATUSES} value={r.status} /> },
-    { key: "progress", header: "Progress", from: "md", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-32"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-[11px] text-faint">{r.done} of {r.total} tasks</p></div> },
+    { key: "status", header: "Status", sort: (r) => r.status, cell: (r) => <><Status options={PROJECT_STATUSES} value={r.status} />{concern(r)}</> },
+    { key: "progress", header: "Progress", from: "md", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-32"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-xs text-faint">{r.done} of {r.total} tasks</p></div> },
     { key: "managers", header: "Manager", from: "xl", sort: (r) => r.managers[0] ?? "~", cell: (r) => <span className="block max-w-40 whitespace-nowrap"><Person name={r.managers[0]} empty="—" /></span> },
     { key: "team", header: "Members", from: "lg", sort: (r) => r.team.length, cell: (r) => <AvatarGroup names={r.team} /> },
     { key: "start", header: "Start", from: "2xl", sort: (r) => r.start ?? "9999", cell: (r) => <span className="whitespace-nowrap">{fmtDate(r.start)}</span> },
@@ -115,8 +121,8 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
         <DataTable label="Projects" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} empty={empty}
           card={(r) => (
             <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1"><Link className={rowLink} href={href(r)}>{r.name}</Link><p className="text-[11px] text-faint">{r.key}{r.client && ` · ${r.client}`}</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs"><Status options={PROJECT_STATUSES} value={r.status} />{r.due && due(r)}</div>
+              <div className="min-w-0 flex-1"><Link className={rowLink} href={href(r)}>{r.name}</Link><p className="text-xs text-faint">{r.key}{r.client && ` · ${r.client}`}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs"><Status options={PROJECT_STATUSES} value={r.status} />{r.due && due(r)}</div>{concern(r)}
                 <Progress className="mt-2" value={percent(r.done, r.total)} label={`${r.name} completion`} /></div>
               <ProjectMenu projectId={r.id} />
             </div>
@@ -126,15 +132,15 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
           {shown.map((r) => (
             <li key={r.id} className="card relative flex flex-col transition-colors focus-within:border-accent hover:border-line-strong">
               <div className="flex items-start gap-2 p-4 pb-2">
-                <div className="min-w-0 flex-1"><Link href={href(r)} className="block truncate text-sm font-semibold after:absolute after:inset-0">{r.name}</Link><p className="truncate text-[11px] text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p></div>
+                <div className="min-w-0 flex-1"><Link href={href(r)} className="block truncate text-sm font-semibold after:absolute after:inset-0">{r.name}</Link><p className="truncate text-xs text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p></div>
                 <span className="relative z-10"><ProjectMenu projectId={r.id} /></span>
               </div>
               <p className="line-clamp-2 min-h-8 flex-1 px-4 text-xs text-muted">{r.description || "No description."}</p>
               <div className="space-y-2 p-4 pt-3">
                 <Progress value={percent(r.done, r.total)} label={`${r.name} completion`} />
-                <div className="flex flex-wrap gap-x-3 text-[11px] text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</div>
+                <div className="flex flex-wrap gap-x-3 text-xs text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</div>
               </div>
-              <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-[11px] text-faint">
+              <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-xs text-faint">
                 <span className="flex items-center gap-2"><Status options={PROJECT_STATUSES} value={r.status} /></span>
                 <span className="flex items-center gap-2"><span>{fmtDate(r.start)} → {due(r)}</span><span className="relative z-10"><AvatarGroup names={r.team} max={3} size={20} /></span></span>
               </div>
@@ -182,7 +188,7 @@ export function ProjectMembers({ project }: { project: Project }) {
   const shown = inProject.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(term.trim().toLowerCase()));
 
   const columns: Column<(typeof inProject)[number]>[] = [
-    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-40", cell: (m) => <div className="max-w-xs"><Person name={m.name} /><p className="truncate text-[11px] text-faint">{m.email}</p></div> },
+    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-40", cell: (m) => <div className="max-w-xs"><Person name={m.name} /><p className="truncate text-xs text-faint">{m.email}</p></div> },
     { key: "workspace", header: "Workspace role", from: "md", sort: (m) => m.role, cell: (m) => <Status options={ROLES} value={m.role} /> },
     { key: "project", header: "Project role", cell: (m) => <ProjectRoleControl project={project} member={m} /> },
     { key: "joined", header: "Joined workspace", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
@@ -216,7 +222,7 @@ export function ProjectConfig({ project }: { project: Project }) {
   return (
     <div className="max-w-3xl space-y-4">
       <Card title="Details" description="Name, client, dates, status and team." actions={<EditProjectButton project={project} />}>
-        <p className="text-[13px] text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
+        <p className="text-sm text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
       </Card>
       <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
         <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Not planned yet and Done are always available.</p>
@@ -237,7 +243,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         </div>
       </Card>
       <Card title="Sprint policy">
-        <label className="flex items-start gap-2 text-[13px]">
+        <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="check mt-0.5" checked={project.allow_parallel_sprints} disabled={busy || locked}
             onChange={(e) => void run((db) => mustAffect(db.from("projects").update({ allow_parallel_sprints: e.target.checked }).eq("id", project.id).select("id")), "Sprint policy saved")} />
           <span>Allow more than one active sprint at the same time<span className="block text-xs text-muted">Off by default to prevent overlapping sprints.</span></span>
@@ -247,7 +253,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         <Card title="Danger zone" className="!border-danger-line" flush>
           {!locked && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <div><p className="text-[13px] font-medium">{project.status === "archived" ? "Restore" : "Archive"} {project.name}</p><p className="text-xs text-muted">Archived projects stay readable and can be restored.</p></div>
+              <div><p className="text-sm font-medium">{project.status === "archived" ? "Restore" : "Archive"} {project.name}</p><p className="text-xs text-muted">Archived projects stay readable and can be restored.</p></div>
               <Button disabled={busy} onClick={async () => {
                 const archived = project.status === "archived";
                 if (!archived && !(await confirm({ title: `Archive ${project.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
@@ -257,7 +263,7 @@ export function ProjectConfig({ project }: { project: Project }) {
           )}
           {canp(ws, project.id, "project.delete") && (
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div><p className="text-[13px] font-medium">Delete {project.name}</p><p className="text-xs text-muted">Moves the project and everything in it to trash.</p></div>
+              <div><p className="text-sm font-medium">Delete {project.name}</p><p className="text-xs text-muted">Moves the project and everything in it to trash.</p></div>
               <Button variant="danger" disabled={busy} onClick={async () => {
                 if (await trash("project", project.id, project.name, "The project and everything in it disappears from views and reports until restored.")) router.push(`/w/${ws.workspace.id}/projects`);
               }}><Trash2 size={14} />Delete project</Button>

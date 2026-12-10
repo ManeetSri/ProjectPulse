@@ -20,8 +20,8 @@ export function RequestLines({ rows, empty }: { rows: ClientRequest[]; empty: st
     <ul className="divide-y divide-line">
       {rows.map((r) => (
         <li key={r.id} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-hover">
-          <div className="min-w-0"><Link href={`/w/${ws.workspace.id}/requests/${r.id}`} className="block truncate text-[13px] font-medium hover:text-accent-text">{r.title}</Link>
-            <p className="truncate text-[11px] text-faint">{optionOf(REQUEST_TYPES, r.type).label}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`} · {fmtDate(r.created_at, ws.profile.timezone)}</p></div>
+          <div className="min-w-0"><Link href={`/w/${ws.workspace.id}/requests/${r.id}`} className="block truncate text-sm font-medium hover:text-accent-text pointer-coarse:relative pointer-coarse:-my-3 pointer-coarse:py-3">{r.title}</Link>
+            <p className="truncate text-xs text-faint">{optionOf(REQUEST_TYPES, r.type).label}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`} · {fmtDate(r.created_at, ws.profile.timezone)}</p></div>
           <Status options={REQUEST_STATUSES} value={r.status} />
         </li>
       ))}
@@ -39,7 +39,7 @@ export function ClientTaskList({ rows }: { rows: { id: string; key: string; titl
         <tbody>
           {rows.map((t) => (
             <tr key={t.id}>
-              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-[11px] text-faint">{t.key}</span></td>
+              <td className="w-full min-w-40"><Link className={rowLink} href={`/w/${ws.workspace.id}/shared/${t.id}`}>{t.title}</Link><span className="block font-mono text-xs text-faint">{t.key}</span></td>
               <td><Status options={f.taskStatuses} value={t.status} /></td><td className="hidden md:table-cell"><Level options={TASK_PRIORITIES} value={t.priority} /></td>
               <td className="hidden whitespace-nowrap lg:table-cell">{t.sprint_name ?? "—"}</td><td className="whitespace-nowrap">{fmtDate(t.due_date)}</td>
             </tr>
@@ -57,7 +57,7 @@ export function ClientMilestones({ rows, empty = "No milestones have been shared
     <Card title="Milestones" flush>
       <ul className="divide-y divide-line">{rows.map((m) => (
         <li key={m.id} className="px-4 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[13px] font-medium">{m.name}</span><span className="flex items-center gap-2"><Status options={MILESTONE_STATUSES} value={m.status} /><span className="text-xs text-muted">{m.due_date ? fmtDate(m.due_date) : "No date"}</span></span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{m.name}</span><span className="flex items-center gap-2"><Status options={MILESTONE_STATUSES} value={m.status} /><span className="text-xs text-muted">{m.due_date ? fmtDate(m.due_date) : "No date"}</span></span></div>
           {(m.project || m.description) && <p className="text-xs text-muted">{[m.project, m.description].filter(Boolean).join(" · ")}</p>}
           <Progress className="mt-1.5" value={percent(Number(m.done), Number(m.total))} label={`${m.name} progress`} />
         </li>

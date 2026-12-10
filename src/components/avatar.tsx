@@ -21,7 +21,7 @@ export function Avatar({ name, size = 24, className, src }: { name: string; size
   }
   const hash = [...name].reduce((n, c) => n + c.charCodeAt(0), 0);
   return (
-    <span className={clsx(base, "items-center justify-center font-semibold", COLOURS[hash % COLOURS.length])} style={{ width: size, height: size, fontSize: Math.max(9, size * 0.38) }} title={name} aria-hidden>
+    <span className={clsx(base, "items-center justify-center font-semibold", COLOURS[hash % COLOURS.length])} style={{ width: size, height: size, fontSize: Math.max(11, Math.round(size * 0.4)) }} title={name} aria-hidden>
       {initials(name)}
     </span>
   );

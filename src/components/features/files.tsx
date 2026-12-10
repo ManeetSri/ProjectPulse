@@ -60,10 +60,10 @@ function Preview({ file, onClose }: { file: Attachment; onClose: () => void }) {
         // eslint-disable-next-line @next/next/no-img-element
         ? <img src={src} alt={file.file_name} className="mx-auto max-h-[65vh] max-w-full" />
         : !content ? <ProjectPulseLoader variant="compact" message="Loading preview…" className="py-8" />
-        : content.error ? <p className="text-[13px] text-danger">{content.error}</p>
+        : content.error ? <p className="text-sm text-danger">{content.error}</p>
         : content.url ? <iframe src={content.url} title={file.file_name} className="h-[65vh] w-full rounded border border-line bg-white" />
         : <pre className="max-h-[65vh] overflow-auto rounded-lg bg-surface-2 p-3 text-xs break-words whitespace-pre-wrap">{content.text || "This file is empty."}</pre>}
-      <div className="mt-3 text-right"><a className="text-[13px] font-medium text-accent-text hover:underline" href={`/api/attachments/${file.id}`}>Download</a></div>
+      <div className="mt-3 text-right"><a className="text-sm font-medium text-accent-text hover:underline" href={`/api/attachments/${file.id}`}>Download</a></div>
     </Modal>
   );
 }
@@ -96,15 +96,15 @@ function Access({ file, place, onClose }: { file: Attachment; place: FilePlace; 
       <select aria-label="Visibility" className="control" value={visibility} onChange={(e) => setVisibility(e.target.value)}>
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-      <p className="mt-2 text-[13px] text-muted">
+      <p className="mt-2 text-sm text-muted">
         {visibility === "client" ? "Clients who can open this record will be able to download the file." : visibility === "private" ? "Only the uploader and the people ticked below." : visibility === "workspace" ? "Everyone on the internal team of this workspace." : "Internal people who can access this project."}
       </p>
-      {visibility === "private" && failed && <p className="mt-3 text-[13px] text-danger" role="alert">The current list could not be loaded, so it cannot be changed. Close this and try again.</p>}
-      {visibility === "private" && !failed && !people && <p className="mt-3 text-[13px] text-muted" role="status">Loading who has access…</p>}
+      {visibility === "private" && failed && <p className="mt-3 text-sm text-danger" role="alert">The current list could not be loaded, so it cannot be changed. Close this and try again.</p>}
+      {visibility === "private" && !failed && !people && <p className="mt-3 text-sm text-muted" role="status">Loading who has access…</p>}
       {visibility === "private" && people && (
         <div className="mt-3 max-h-48 overflow-y-auto rounded-lg border border-line p-1">
           {candidates.map((m) => (
-            <label key={m.user_id} className="flex items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-surface-2">
+            <label key={m.user_id} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-surface-2">
               <input type="checkbox" className="check" checked={people.includes(m.user_id)} onChange={(e) => setPeople(e.target.checked ? [...people, m.user_id] : people.filter((x) => x !== m.user_id))} />{m.name}
             </label>
           ))}
@@ -176,8 +176,8 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
       {uploadable && (
         <button type="button" disabled={!!progress} onClick={() => input.current?.click()} className="mb-3 flex w-full flex-col items-center gap-1 rounded-md border border-dashed border-line-strong px-3 py-3.5 text-center hover:bg-hover disabled:opacity-60">
           <Upload size={16} className="text-faint" aria-hidden />
-          <span className="text-[13px]">{over ? "Drop to upload" : "Drop files here, or choose from your device"}</span>
-          <span className="text-[11px] text-faint">Up to 10 MB each: images, video, PDF, Office, text and zip</span>
+          <span className="text-sm">{over ? "Drop to upload" : "Drop files here, or choose from your device"}</span>
+          <span className="text-xs text-faint">Up to 10 MB each: images, video, PDF, Office, text and zip</span>
         </button>
       )}
       {failed.length > 0 && (
@@ -195,7 +195,7 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
           <div className="h-1.5 overflow-hidden rounded-full bg-surface-2"><div className="h-full bg-accent" style={{ width: `${progress.percent}%` }} /></div>
         </div>
       )}
-      {files.length === 0 ? <p className="text-[13px] text-faint">{uploadable ? "No files yet." : "No files you can see here."}</p> : (
+      {files.length === 0 ? <p className="text-sm text-faint">{uploadable ? "No files yet." : "No files you can see here."}</p> : (
         <ul className="divide-y divide-line">
           {files.map((file) => {
             const Icon = iconFor(file.mime_type);
@@ -205,7 +205,7 @@ export function Files({ place, files, title = "Attachments" }: { place: FilePlac
               <li key={file.id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
                 <Icon size={16} className="shrink-0 text-muted" aria-hidden />
                 <div className="min-w-0 flex-1 basis-40">
-                  <a href={`/api/attachments/${file.id}`} className="block truncate text-[13px] font-medium hover:underline">{file.file_name}</a>
+                  <a href={`/api/attachments/${file.id}`} className="block truncate text-sm font-medium hover:underline">{file.file_name}</a>
                   <p className="truncate text-xs text-muted">{fmtBytes(file.size_bytes)} · {file.mime_type.split("/").pop()?.slice(0, 20)} · {nameOf(file.uploaded_by) ?? "System"} · <TimeAgo value={file.created_at} /></p>
                 </div>
                 {!client && <Badge tone={tone.tone}>{tone.label}</Badge>}

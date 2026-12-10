@@ -24,7 +24,7 @@ function entry(key: string, rows: Named[], one: (label: string) => string, many:
   return [{ key, text: single ? one(rows[0].label) : many(rows.length), href: single ? rows[0].href : listHref, action, urgent }];
 }
 
-type TaskRow = { id: string; key: string; title: string; status: string; assignee_id: string | null; due_date: string | null };
+type TaskRow = { id: string; key: string; title: string; status: string; assignee_id: string | null; due_date: string | null; updated_at?: string };
 type BugRow = { id: string; key: string; title: string; status: string; assignee_id: string | null; reporter_id: string | null; awaiting_reporter?: boolean };
 type Review = { task_id: string; verdict: string; created_at: string };
 
@@ -88,12 +88,16 @@ export function teamAttention({ base, userId, today, focus, tasks, bugs, meeting
   }
 
   const week = addDays(today, 7);
+  const stale = addDays(today, -7);
   return [
     ...myLate,
     ...entry("fix", openBugs.filter((b) => b.assignee_id === userId && ["assigned", "in_progress", "reopened"].includes(b.status)).map(bug),
       (label) => `Bug for you to fix: ${label}`, (n) => `${n} bugs are yours to fix`, "Open", `${base}/bugs?scope=mine`),
     ...entry("soon", mine.filter((t) => t.due_date && t.due_date >= today && t.due_date <= week).map(task),
       (label) => `${label} is due this week`, (n) => `${n} of your tasks are due this week`, "Open", `${base}/tasks?scope=soon`),
+    // Work marked as under way that nothing has happened to for a week.
+    ...entry("stale", mine.filter((t) => t.status === "in_progress" && !!t.updated_at && t.updated_at.slice(0, 10) < stale).map(task),
+      (label) => `${label} has had no update for a week`, (n) => `${n} of your tasks in progress have had no update for a week`, "Update", `${base}/tasks?scope=mine`),
     ...meetings, ...promises,
   ];
 }

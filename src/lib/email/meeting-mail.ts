@@ -11,6 +11,7 @@ import { calendarInvite, meetingUid, type Calendar } from "./ics";
 import type { RenderedEmail } from "./layout";
 import { refuseAddress } from "./queue";
 import type { SendResult } from "./smtp";
+import { withConnection } from "./smtp";
 import { meetingInvitation, type MeetingMessage } from "./templates";
 
 type Date_ = { uid: string; start: string; end: string };
@@ -93,7 +94,10 @@ export type DeliverMail = (kind: string, key: string, to: string, mail: Rendered
 export type MailSummary = { sent: number; skipped: number; retried: number; failed: number };
 
 /** `db` must be the secret-key client. Rows are claimed in one statement, so no two runs send the same one. */
-export async function runMeetingMail(db: SupabaseClient, deliver: DeliverMail, sender: string, budgetMs = 18_000): Promise<MailSummary> {
+export const runMeetingMail = (db: SupabaseClient, deliver: DeliverMail, sender: string, budgetMs = 18_000): Promise<MailSummary> =>
+  withConnection(() => meetingMail(db, deliver, sender, budgetMs));
+
+async function meetingMail(db: SupabaseClient, deliver: DeliverMail, sender: string, budgetMs = 18_000): Promise<MailSummary> {
   const summary: MailSummary = { sent: 0, skipped: 0, retried: 0, failed: 0 };
   const started = Date.now();
   const claimed = await db.rpc("claim_meeting_mail", { p_limit: 20 });

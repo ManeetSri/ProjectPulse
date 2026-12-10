@@ -20,7 +20,7 @@ export default async function Projects({ params, searchParams }: { params: Promi
   const db = await createClient();
   const [ctx, [progressRes, bugs, tasks]] = await withWorkspace(workspaceId, () => Promise.all([
     db.rpc("project_progress", { p_workspace: workspaceId }),
-    fetchAll<Bug>(() => db.from("bugs").select("id, project_id, status").eq("workspace_id", workspaceId)),
+    fetchAll<Bug>(() => db.from("bugs").select("id, project_id, status, severity").eq("workspace_id", workspaceId)),
     // Row level security returns a client no tasks at all.
     fetchAll<Task>(() => db.from("tasks").select("id, project_id, status, due_date").eq("workspace_id", workspaceId).neq("status", "done")),
   ]));
@@ -37,8 +37,8 @@ export default async function Projects({ params, searchParams }: { params: Promi
         <Card className="mt-6" title={`Other projects (${ctx.otherProjects.length})`} description="You are not on these. You can see what they are, not their work." flush>
           <ul className="divide-y divide-line">
             {ctx.otherProjects.map((p) => (
-              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]">
-                <span className="min-w-0"><Link href={`/w/${workspaceId}/projects/${p.id}`} className={rowLink}>{p.name}</Link><span className="ml-2 font-mono text-[11px] text-faint">{p.key}</span></span>
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+                <span className="min-w-0"><Link href={`/w/${workspaceId}/projects/${p.id}`} className={rowLink}>{p.name}</Link><span className="ml-2 font-mono text-xs text-faint">{p.key}</span></span>
                 <Status options={PROJECT_STATUSES} value={p.status} />
               </li>
             ))}

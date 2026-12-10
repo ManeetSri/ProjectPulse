@@ -10,13 +10,14 @@ export default async function VerifyEmail({ searchParams }: { searchParams: Prom
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-5">
       <p><BrandLogo height={28} /></p>
-      <Card title="Confirm your email address">
+      <Card>
+        <h1 className="mb-3 text-base font-semibold">Confirm your email address</h1>
         {result === "done" ? <Notice tone="success">Your address is confirmed. Notification email can now reach you.</Notice>
           : result === "invalid" || !valid ? <Notice tone="danger">This link is not valid any more. Request a new one under Settings, My notifications.</Notice>
           : (
             <form method="post" action="/api/email/verify/confirm" className="space-y-3">
               <input type="hidden" name="token" value={token} />
-              <p className="text-[13px] text-muted">Confirm that you can read mail sent to this address.</p>
+              <p className="text-sm text-muted">Confirm that you can read mail sent to this address.</p>
               <Button type="submit" variant="primary">Confirm address</Button>
             </form>
           )}

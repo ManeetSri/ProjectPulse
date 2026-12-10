@@ -86,7 +86,7 @@ export function Popover({ label, trigger, triggerClass, children, align = "end",
       </button>
       {open && (
         <div ref={panel} id={id} popover="manual" role={role === "menu" ? "menu" : undefined} aria-label={label} onKeyDown={arrows} onClick={(e) => e.stopPropagation()}
-          className="anim-pop fixed inset-auto z-50 m-0 overflow-y-auto rounded-lg border border-line-strong bg-elevated p-0 text-left text-[13px] font-normal text-ink shadow-pop">
+          className="anim-pop fixed inset-auto z-50 m-0 overflow-y-auto rounded-lg border border-line-strong bg-elevated p-0 text-left text-sm font-normal text-ink shadow-pop">
           <div>{children(() => setOpen(false))}</div>
         </div>
       )}
@@ -99,25 +99,26 @@ export type MenuItem =
   | { type: "separator" }
   | { type: "label"; label: string };
 
-export const menuItemClass = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] outline-none hover:bg-hover focus-visible:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
+export const menuItemClass = "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm outline-none pointer-coarse:min-h-11 hover:bg-hover focus-visible:bg-hover aria-disabled:cursor-not-allowed aria-disabled:opacity-50";
 
-export function MenuList({ items, close }: { items: MenuItem[]; close: () => void }) {
+/** `label` names the list as a menu of its own, for panels that also hold other things. */
+export function MenuList({ items, close, label }: { items: MenuItem[]; close: () => void; label?: string }) {
   return (
-    <div className="py-1">
+    <div className="py-1" role={label ? "menu" : undefined} aria-label={label}>
       {items.map((item, i) => {
         if (item.type === "separator") return <div key={i} role="separator" className="my-1 border-t border-line" />;
-        if (item.type === "label") return <p key={i} className="px-3 py-1 text-[11px] font-medium text-faint uppercase">{item.label}</p>;
+        if (item.type === "label") return <p key={i} className="px-3 py-1 text-xs font-medium text-faint uppercase">{item.label}</p>;
         const body = (
           <>
             {item.icon && <item.icon size={15} className="shrink-0" aria-hidden />}
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="text-[11px] text-faint">{item.hint}</span>}
+            {item.hint && <span className="text-xs text-faint">{item.hint}</span>}
             {item.selected && <Check size={14} className="shrink-0 text-accent-text" aria-hidden />}
           </>
         );
         const common = { className: clsx(menuItemClass, item.danger && "text-danger"), role: item.selected === undefined ? "menuitem" : "menuitemradio", "aria-checked": item.selected, "aria-disabled": item.disabled || undefined, tabIndex: -1 };
         return item.href && !item.disabled
-          ? <Link key={i} {...common} href={item.href} onClick={close}>{body}</Link>
+          ? <Link key={i} {...common} href={item.href} onClick={() => { close(); item.onSelect?.(); }}>{body}</Link>
           : <button key={i} type="button" {...common} onClick={() => { if (item.disabled) return; close(); item.onSelect?.(); }}>{body}</button>;
       })}
     </div>

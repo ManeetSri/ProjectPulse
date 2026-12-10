@@ -48,7 +48,7 @@ export function DashboardGrid({ widgets, layout }: { widgets: Widget[]; layout: 
               const visible = !draft.hidden.includes(id);
               return (
                 <li key={id} className="flex items-center gap-2 px-3 py-1.5">
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-[13px]"><input type="checkbox" className="check" checked={visible} onChange={() => setDraft({ ...draft, hidden: visible ? [...draft.hidden, id] : draft.hidden.filter((h) => h !== id) })} /><span className="truncate">{w.title}</span></label>
+                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm"><input type="checkbox" className="check" checked={visible} onChange={() => setDraft({ ...draft, hidden: visible ? [...draft.hidden, id] : draft.hidden.filter((h) => h !== id) })} /><span className="truncate">{w.title}</span></label>
                   <IconButton label={`Move ${w.title} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></IconButton>
                   <IconButton label={`Move ${w.title} down`} disabled={i === draft.order.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></IconButton>
                 </li>

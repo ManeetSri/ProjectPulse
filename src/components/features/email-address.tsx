@@ -39,7 +39,7 @@ export function EmailAddressCard({ status }: { status: EmailAddressStatus }) {
   const fixable = status.blocked === "unverified" || status.blocked === "undeliverable";
   return (
     <Card title="Email address">
-      <p className="mb-2 text-[13px] font-medium break-all">{status.email || "None"}</p>
+      <p className="mb-2 text-sm font-medium break-all">{status.email || "None"}</p>
       {!status.blocked ? <p className="flex items-center gap-1.5 text-xs text-muted"><MailCheck size={14} className="text-success" aria-hidden />Notification email can be sent here.</p> : (
         <>
           <Notice tone="warning">{EXPLAIN[status.blocked] ?? "Notification email is not sent to this address."}</Notice>

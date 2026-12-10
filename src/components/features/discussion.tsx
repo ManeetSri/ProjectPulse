@@ -63,8 +63,8 @@ export function Comments({ target, comments: source, mentionable }: { target: Ta
                 <Avatar name={name} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-medium">{name}</span>
-                    <span className="text-[11px] text-faint">{c.id.startsWith("pending-") ? "Sending…" : <TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} />}</span>
+                    <span className="text-sm font-medium">{name}</span>
+                    <span className="text-xs text-faint">{c.id.startsWith("pending-") ? "Sending…" : <TimeAgo value={c.created_at} title={fmtDateTime(c.created_at, ws.profile.timezone)} />}</span>
                     {c.kind === "resolution" && <Badge tone="success">Resolution note</Badge>}
                     {c.client_visible && <Badge tone="info">Shared with client</Badge>}
                     {hasVisibility && <Badge tone={c.is_internal ? "warning" : "info"}>{c.is_internal ? "Internal" : "Visible to client"}</Badge>}
@@ -72,7 +72,7 @@ export function Comments({ target, comments: source, mentionable }: { target: Ta
                       <IconButton label="Delete comment" danger className="ml-auto !size-6" onClick={() => void trash(`${target.kind}_comment`, c.id, "this comment")}><Trash2 size={13} /></IconButton>
                     )}
                   </div>
-                  <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap">{c.body}</p>
+                  <p className="mt-0.5 text-sm break-words whitespace-pre-wrap">{c.body}</p>
                 </div>
               </li>
             );
@@ -126,12 +126,12 @@ export function ActivityList({ items, empty = "No activity yet", showEntity = tr
           <li key={a.id} className="relative flex gap-2.5 pb-3.5 last:pb-0">
             {i < items.length - 1 && <span aria-hidden className="absolute top-6 bottom-0.5 left-[11px] w-px bg-line" />}
             <Avatar name={name} size={22} />
-            <div className="min-w-0 flex-1 text-[13px]">
+            <div className="min-w-0 flex-1 text-sm">
               <p className="break-words"><span className="font-medium">{name}</span> <span className="text-muted">{a.summary}</span></p>
-              <p className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-faint">
+              <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-faint">
                 <TimeAgo value={a.created_at} title={fmtDateTime(a.created_at, ws.profile.timezone)} />
                 {project && <span>· {project}</span>}
-                {href && <Link href={href} scroll={false} className="font-medium text-accent-text hover:underline">Open {a.entity_type}</Link>}
+                {href && <Link href={href} scroll={false} className="font-medium text-accent-text hover:underline pointer-coarse:inline-block pointer-coarse:relative pointer-coarse:-my-3 pointer-coarse:py-3">Open {a.entity_type}</Link>}
               </p>
             </div>
           </li>
@@ -148,10 +148,10 @@ export function StatusTimeline({ events, labels }: { events: StatusEvent[]; labe
   return (
     <ol className="mx-5 my-3.5 space-y-3 border-l border-line pl-4">
       {events.map((e) => (
-        <li key={e.id} className="relative text-[13px]">
+        <li key={e.id} className="relative text-sm">
           <span aria-hidden className="absolute top-1.5 -left-[20.5px] size-2 rounded-full border-2 border-surface bg-faint" />
           <p className="font-medium">{e.from_status ? `${label(e.from_status)} → ${label(e.to_status)}` : `Created as ${label(e.to_status)}`}</p>
-          <p className="text-[11px] text-faint">{nameOf(e.changed_by) ?? "System"} · {fmtDateTime(e.created_at, ws.profile.timezone)}</p>
+          <p className="text-xs text-faint">{nameOf(e.changed_by) ?? "System"} · {fmtDateTime(e.created_at, ws.profile.timezone)}</p>
         </li>
       ))}
     </ol>

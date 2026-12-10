@@ -1,9 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
 import type { ReactNode } from "react";
 import { FeedbackProvider } from "@/components/feedback";
 import { LiveProvider } from "@/components/live";
 import { SystemThemeWatcher } from "@/components/theme-sync";
 import "./globals.css";
+
+// Downloaded when the app is built and served with it, so no visitor's browser asks Google for anything.
+// Only the Latin file is fetched ahead; the browser asks for others when a page needs their letters.
+const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: { default: "ProjectPulse", template: "%s · ProjectPulse" },
@@ -27,7 +32,7 @@ const theme = `try{var t=localStorage.getItem("pp-theme")||"light";if(t==="dark"
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: theme }} /></head>
       <body><SystemThemeWatcher /><FeedbackProvider><LiveProvider>{children}</LiveProvider></FeedbackProvider></body>
     </html>

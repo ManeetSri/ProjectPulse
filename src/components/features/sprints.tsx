@@ -77,11 +77,11 @@ function AddProjectsDialog({ sprint, onClose }: { sprint: Shown; onClose: () => 
   const [picked, setPicked] = useState<string[]>([]);
   return (
     <Modal title={`Add projects to ${sprint.name}`} onClose={onClose}>
-      <p className="mb-3 text-[13px] text-muted">The sprint then covers them too, with the same name and dates. A project cannot be taken out again.</p>
+      <p className="mb-3 text-sm text-muted">The sprint then covers them too, with the same name and dates. A project cannot be taken out again.</p>
       <ul className="max-h-52 divide-y divide-line overflow-y-auto rounded-md border border-line" aria-label="Projects to add">
         {addable.map((p) => (
           <li key={p.id}>
-            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover">
+            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-hover">
               <input type="checkbox" className="check" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
               <span className="min-w-0 truncate">{p.name}</span>
             </label>
@@ -134,7 +134,7 @@ function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: strin
       {open === "add" && <AddProjectsDialog sprint={sprint} onClose={close} />}
       {open === "complete" && (
         <Modal title={`Complete ${sprint.name}`} onClose={close}>
-          <p className="text-[13px] text-muted">A snapshot of committed and completed work is saved{shared ? " for each project" : ""}. Unfinished tasks move to:</p>
+          <p className="text-sm text-muted">A snapshot of committed and completed work is saved{shared ? " for each project" : ""}. Unfinished tasks move to:</p>
           <select aria-label="Carry unfinished tasks to" className="control mt-3" value={carry} onChange={(e) => setCarry(e.target.value)}>
             <option value="">Not planned yet</option>
             {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -223,8 +223,8 @@ export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: S
   return (
     <DataTable label="Sprints" rows={rows} columns={columns} rowKey={(s) => s.id} href={href} empty={empty ?? <Empty icon={Timer} title="No sprints yet" hint="Create a sprint, then add tasks to it." />}
       card={(s) => { const c = counts(s, tasks); return (
-        <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{name(s)}<p className="text-[11px] text-faint">{showProject && `${projects(s)} · `}{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
-          <div className="mt-1.5 flex items-center gap-2"><Status options={SPRINT_STATUSES} value={s.status} /><span className="text-[11px] text-muted">{c.done}/{c.total}</span></div><Progress className="mt-1.5" value={percent(c.done, c.total)} label={`${s.name} completion`} /></div><SprintMenu sprint={s} siblings={sprints} /></div>
+        <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{name(s)}<p className="text-xs text-faint">{showProject && `${projects(s)} · `}{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
+          <div className="mt-1.5 flex items-center gap-2"><Status options={SPRINT_STATUSES} value={s.status} /><span className="text-xs text-muted">{c.done}/{c.total}</span></div><Progress className="mt-1.5" value={percent(c.done, c.total)} label={`${s.name} completion`} /></div><SprintMenu sprint={s} siblings={sprints} /></div>
       ); }} />
   );
 }
@@ -325,8 +325,8 @@ export function SprintPlanner({ project, sprints, tasks }: { project: Project; s
 
   const line = (t: Task, inSprint: boolean) => (
     <li key={t.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-      <Link href={`/w/${ws.workspace.id}/tasks/${t.id}`} scroll={false} className="min-w-40 flex-1 text-[13px] hover:text-accent-text"><span className="mr-2 font-mono text-[11px] text-faint">{t.key}</span>{t.title}</Link>
-      <span className="text-[11px] text-faint">{t.estimate_hours === null ? "no estimate" : `${t.estimate_hours} h`}{t.story_points != null && ` · ${t.story_points} pt`}</span>
+      <Link href={`/w/${ws.workspace.id}/tasks/${t.id}`} scroll={false} className="min-w-40 flex-1 text-sm hover:text-accent-text"><span className="mr-2 font-mono text-xs text-faint">{t.key}</span>{t.title}</Link>
+      <span className="text-xs text-faint">{t.estimate_hours === null ? "no estimate" : `${t.estimate_hours} h`}{t.story_points != null && ` · ${t.story_points} pt`}</span>
       {manages ? (
         <>
           <select aria-label={`Assignee of ${t.key}`} className="control !w-36" disabled={busy} value={t.assignee_id ?? ""} onChange={(e) => void patch(t, { assignee_id: e.target.value || null }, "Assignee updated")}>

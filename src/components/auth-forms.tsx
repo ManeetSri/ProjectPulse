@@ -10,7 +10,7 @@ import { safeNext } from "@/lib/theme";
 import { Form } from "./form";
 import { Button, Notice } from "./ui";
 
-const link = "font-medium text-accent-text hover:underline";
+const link = "font-medium text-accent-text hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center";
 const callback = (next: string) => `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
 const withNext = (path: string, next: string) => (next === "/" ? path : `${path}?next=${encodeURIComponent(next)}`);
 
@@ -68,8 +68,8 @@ export function LoginForm() {
           }
           startOver(next);
         }}
-        footer={<Link href="/forgot-password" className={`${link} text-[13px]`}>Forgot password?</Link>} />
-      <p className="mt-5 text-center text-[13px] text-muted">New here? <Link className={link} href={withNext("/signup", next)}>Create an account</Link></p>
+        footer={<Link href="/forgot-password" className={`${link} text-sm`}>Forgot password?</Link>} />
+      <p className="mt-5 text-center text-sm text-muted">New here? <Link className={link} href={withNext("/signup", next)}>Create an account</Link></p>
     </>
   );
 }
@@ -84,7 +84,7 @@ export function SignupForm() {
       <Outcome>
         <h1 className="mb-3 text-lg font-semibold">Check your email</h1>
         <Notice tone="success">We sent a link to <strong className="break-all">{sent}</strong>. Open it in this browser to finish.</Notice>
-        <p className="mt-3 text-[13px] text-muted">Nothing after a few minutes? Look in Spam, check the address, or send it again. Already have an account? <Link className={link} href={withNext("/login", next)}>Sign in</Link> instead.</p>
+        <p className="mt-3 text-sm text-muted">Nothing after a few minutes? Look in Spam, check the address, or send it again. Already have an account? <Link className={link} href={withNext("/login", next)}>Sign in</Link> instead.</p>
         <div className="mt-3 flex flex-wrap items-start gap-2">
           <Resend email={sent} next={next} />
           <Button small variant="ghost" onClick={() => setSent("")}>Use a different email</Button>
@@ -108,7 +108,7 @@ export function SignupForm() {
           if (data.session) startOver(next); else setSent(v.email);
         }} />
       <p className="mt-3 text-center text-xs text-muted">By creating an account you agree to the <Link className={link} href="/terms" target="_blank">Terms of Use</Link> and have read the <Link className={link} href="/privacy" target="_blank">Privacy Policy</Link>.</p>
-      <p className="mt-3 text-center text-[13px] text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
+      <p className="mt-3 text-center text-sm text-muted">Already registered? <Link className={link} href={withNext("/login", next)}>Sign in</Link></p>
     </>
   );
 }
@@ -128,7 +128,7 @@ export function ForgotForm() {
             if (e) setError(authMessage(e)); else setSent(true);
           }} />
       )}
-      <p className="mt-5 text-center text-[13px]"><Link className={link} href="/login">Back to sign in</Link></p>
+      <p className="mt-5 text-center text-sm"><Link className={link} href="/login">Back to sign in</Link></p>
     </>
   );
 }

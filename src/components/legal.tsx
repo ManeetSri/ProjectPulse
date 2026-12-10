@@ -36,14 +36,14 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: Re
         <article className="card p-5 sm:p-8">
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-1 text-xs text-muted">Last updated {LEGAL.updated}</p>
-          <div className="mt-4 text-[13px] leading-6">{intro}</div>
+          <div className="mt-4 text-sm leading-6">{intro}</div>
           <nav aria-label="Contents" className="mt-5 rounded-md border border-line bg-surface-2 p-3">
-            <ol className="list-decimal space-y-0.5 pl-5 text-[13px]">{sections.map((s) => <li key={s.id}><a className="hover:text-accent-text hover:underline" href={`#${s.id}`}>{s.title}</a></li>)}</ol>
+            <ol className="list-decimal pl-5 text-sm">{sections.map((s) => <li key={s.id}><a className="inline-block py-0.5 hover:text-accent-text hover:underline pointer-coarse:py-2.5" href={`#${s.id}`}>{s.title}</a></li>)}</ol>
           </nav>
           {sections.map((s, i) => (
             <section key={s.id} id={s.id} className="mt-7 scroll-mt-4">
               <h2 className="text-base font-semibold">{i + 1}. {s.title}</h2>
-              <div className="mt-2 space-y-2 text-[13px] leading-6 break-words [&_a]:font-medium [&_a]:text-accent-text [&_li]:mt-1 [&_ul]:list-disc [&_ul]:pl-5">{s.body}</div>
+              <div className="mt-2 space-y-2 text-sm leading-6 break-words [&_a]:font-medium [&_a]:text-accent-text [&_li]:mt-1 [&_ul]:list-disc [&_ul]:pl-5">{s.body}</div>
             </section>
           ))}
         </article>

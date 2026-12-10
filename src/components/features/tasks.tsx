@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { CalendarDays, CheckSquare, CornerDownRight, ListTodo, MoreHorizontal, Pencil, Plus, SquareArrowOutUpRight, SquareKanban, Table2, Trash2, UserCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, useRef } from "react";
 import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES, type Option } from "@/lib/constants";
 import { addDays, fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
@@ -18,6 +18,7 @@ import { SavedViews } from "../saved-views";
 import { TaskDialog } from "../dialogs/task-dialog";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Segmented, Toolbar, type FilterDef } from "../toolbar";
+import { BoardJump } from "../board-jump";
 import { Avatar, Badge, Empty, iconButtonClass, Level, Person, rowLink, Status, Tabs, TypeTag } from "../ui";
 import { mustAffect, useRun, type RunOptions } from "../use-run";
 import { useTrash } from "../use-trash";
@@ -99,7 +100,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
     ...(ws.upToDate && !compact ? [{ key: "points", header: "Points", from: "2xl" as const, sort: (t: Task) => t.story_points ?? -1, cell: (t: Task) => <span className="tabular-nums">{t.story_points ?? "—"}</span> }] : []),
     { key: "due", header: "Due", from: "md", sort: (t) => t.due_date ?? "9999", cell: (t) => <DueDate task={t} today={today} /> },
     ...(compact ? [] : [{ key: "created", header: "Created", from: "2xl" as const, sort: (t: Task) => t.created_at, cell: (t: Task) => <span className="whitespace-nowrap text-muted">{fmtDate(t.created_at, ws.profile.timezone)}</span> }]),
-    ...(compact ? [] : [{ key: "updated", header: "Updated", from: "xl" as const, sort: (t: Task) => t.updated_at, cell: (t: Task) => <span className="whitespace-nowrap text-muted"><TimeAgo value={t.updated_at} /></span> }]),
+    ...(compact ? [] : [{ key: "updated", header: "Updated", from: "2xl" as const, sort: (t: Task) => t.updated_at, cell: (t: Task) => <span className="whitespace-nowrap text-muted"><TimeAgo value={t.updated_at} /></span> }]),
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right whitespace-nowrap", cell: (t) => <span className="inline-flex items-center gap-1">{rowAction?.(t)}<TaskMenu task={t} /></span> },
   ];
   return (
@@ -109,7 +110,7 @@ export function TaskTable({ tasks, showProject = true, compact, sprints, empty, 
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <Link href={href(t)} scroll={false} className={clsx(rowLink, "block break-words")}>{t.title}</Link>
-            <p className="text-[11px] text-faint">{t.key}{showProject && ` · ${projectOf(t.project_id)?.name ?? ""}`}</p>
+            <p className="text-xs text-faint">{t.key}{showProject && ` · ${projectOf(t.project_id)?.name ?? ""}`}</p>
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs"><Status options={flow(t.project_id).taskStatuses} value={t.status} /><Level options={flow(t.project_id).taskPriorities} value={t.priority} />{t.due_date && <DueDate task={t} today={today} />}</div>
           </div>
           {rowAction?.(t)}<TaskMenu task={t} />
@@ -173,12 +174,12 @@ function CardBody({ task, today, movable }: { task: Task; today: string; movable
   return (
     <>
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-[11px] text-faint">{task.key}<span className="font-sans"> · {projectOf(task.project_id)?.name}</span></span>
+        <span className="truncate font-mono text-xs text-faint">{task.key}<span className="font-sans"> · {projectOf(task.project_id)?.name}</span></span>
         {movable !== undefined && <span className="-my-1 -mr-1 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100" onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><TaskMenu task={task} /></span>}
       </div>
-      <Link href={`/w/${ws.workspace.id}/tasks/${task.id}`} scroll={false} className="mt-1 block text-[13px] leading-snug font-medium break-words hover:text-accent-text" draggable={false}>{task.title}</Link>
+      <Link href={`/w/${ws.workspace.id}/tasks/${task.id}`} scroll={false} className="mt-1 block text-sm leading-snug font-medium break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3" draggable={false}>{task.title}</Link>
       {task.labels.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{task.labels.slice(0, 4).map((l) => <Badge key={l}>{l}</Badge>)}</div>}
-      <div className="mt-2 flex items-center gap-2 text-[11px]">
+      <div className="mt-2 flex items-center gap-2 text-xs">
         {task.type && task.type !== "task" && <TypeTag compact options={TASK_TYPES} value={task.type} />}
         {task.parent_id && <CornerDownRight size={12} className="text-faint" aria-label="Subtask" role="img" />}
         <Level options={flow(task.project_id).taskPriorities} value={task.priority} />
@@ -204,12 +205,12 @@ function DraggableCard({ task, today, movable }: { task: Task; today: string; mo
 function BoardColumn({ status, count, add, children }: { status: Option; count: number; add?: () => void; children: ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id: status.value });
   return (
-    <section ref={setNodeRef} aria-label={`${status.label}, ${count}`}
+    <section ref={setNodeRef} data-column={status.value} aria-label={`${status.label}, ${count}`}
       className={clsx("flex w-[17rem] shrink-0 snap-start flex-col rounded-lg border bg-surface-2 md:w-auto md:max-w-80 md:min-w-56 md:flex-1", isOver ? "border-accent bg-accent-soft" : "border-line")}>
       <h3 className="flex h-9 items-center gap-2 px-2.5 text-xs font-medium"><Badge tone={status.tone} dot>{status.label}</Badge><span className="text-faint tabular-nums">{count}</span>
         {add && <button type="button" aria-label={`Add task to ${status.label}`} title={`Add task to ${status.label}`} className={clsx(iconButtonClass, "ml-auto !size-6")} onClick={add}><Plus size={14} /></button>}
       </h3>
-      <ul className="flex min-h-28 flex-1 flex-col gap-1.5 px-1.5 pb-1.5">{children}{count === 0 && <li className="rounded-md border border-dashed border-line px-2 py-4 text-center text-[11px] text-faint">Nothing here</li>}</ul>
+      <ul className="flex min-h-28 flex-1 flex-col gap-1.5 px-1.5 pb-1.5">{children}{count === 0 && <li className="rounded-md border border-dashed border-line px-2 py-4 text-center text-xs text-faint">Nothing here</li>}</ul>
     </section>
   );
 }
@@ -231,6 +232,7 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId, start
   const columns = f.taskStatuses.filter((s) =>
     (includeBacklog || s.value !== "backlog") && (f.boardStatuses.some((b) => b.value === s.value) || items.some((t) => t.status === s.value)));
   const creatable = canCreateTask(ws, projectId || undefined);
+  const row = useRef<HTMLDivElement>(null);
 
   const movable = (t: Task) => canEdit(editableTaskFields(ws, t), "status");
   const move = async (task: Task, status: string) => {
@@ -247,7 +249,9 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId, start
   return (
     <DndContext id="task-board" sensors={sensors} collisionDetection={closestCorners} onDragCancel={() => setDragging(null)} onDragEnd={drop}
       onDragStart={({ active }) => setDragging(items.find((t) => t.id === active.id) ?? null)}>
-      <div className={clsx("flex items-stretch gap-2.5 overflow-x-auto pb-2", !dragging && "max-md:snap-x max-md:snap-mandatory")}>
+      <h2 className="sr-only">Task board</h2>
+      <BoardJump board={row} columns={columns.map((s) => ({ value: s.value, label: s.label, count: items.filter((t) => t.status === s.value).length }))} />
+      <div ref={row} className={clsx("relative flex items-stretch gap-2.5 overflow-x-auto scroll-smooth pb-2", !dragging && "max-md:snap-x max-md:snap-mandatory")}>
         {columns.map((status) => {
           const list = items.filter((t) => t.status === status.value).sort((a, b) => a.position - b.position);
           return (
@@ -257,7 +261,7 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId, start
           );
         })}
       </div>
-      <p className="text-[11px] text-faint">Drag a card, or use its menu, to change status. Only moves your role allows are saved.</p>
+      <p className="text-xs text-faint">Drag a card, or use its menu, to change status. Only moves your role allows are saved.</p>
       <DragOverlay>{dragging && <div className={clsx(cardClass, "drag-lift border-accent shadow-pop")}><CardBody task={dragging} today={today} /></div>}</DragOverlay>
       {adding && <TaskDialog defaults={{ project_id: projectId || startIn, sprint_id: sprintId, status: adding }} onClose={() => setAdding(null)} />}
     </DndContext>

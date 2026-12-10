@@ -7,6 +7,8 @@ import type { Viewer } from "./permissions";
 import { createClient, getUser } from "./supabase/server";
 import type { Member, Profile, Project, Role, Workspace } from "./types";
 
+export { fetchAll } from "./pages";
+
 /** Throws on query errors so pages show the error boundary instead of silently empty data. */
 export function unwrap<T>(result: { data: unknown; error: { message: string } | null }): T {
   if (result.error) throw new Error(result.error.message);
@@ -21,23 +23,6 @@ export async function withWorkspace<T>(workspaceId: string, load: () => Promise<
   if (!isUuid(workspaceId)) await getWorkspace(workspaceId);
   return Promise.all([getWorkspace(workspaceId), load()]);
 }
-
-/**
- * Reads every matching row. The API caps each response (1,000 rows by default), so anything
- * that totals or lists records pages through until nothing is left.
- */
-export async function fetchAll<T>(query: () => { order: (column: string) => { range: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }> } }) {
-  const rows: T[] = [];
-  for (;;) {
-    const page = unwrap<T[]>(await query().order("id").range(rows.length, rows.length + PAGE - 1));
-    rows.push(...page);
-    // A short page is the last one, so most lists need a single request.
-    if (page.length < PAGE) return rows;
-  }
-}
-
-/** Kept below the API's own cap (1,000 rows by default) so a short page always means the end. */
-const PAGE = 500;
 
 export const requireProfile = cache(async () => {
   const user = await getUser();

@@ -88,15 +88,15 @@ function AddPeopleDialog({ project, onClose }: { project: Project; onClose: () =
                 <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 hover:bg-hover">
                   <input type="checkbox" className="check" checked={picked.includes(m.user_id)} onChange={(e) => setPicked(e.target.checked ? [...picked, m.user_id] : picked.filter((x) => x !== m.user_id))} />
                   <Avatar name={m.name} size={24} />
-                  <span className="min-w-0 flex-1"><span className="block truncate text-[13px] font-medium">{m.name}</span><span className="block truncate text-[11px] text-faint">{m.email}</span></span>
-                  <span className="text-[11px] whitespace-nowrap text-muted">{optionOf(ROLES, m.role).label}</span>
+                  <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{m.name}</span><span className="block truncate text-xs text-faint">{m.email}</span></span>
+                  <span className="text-xs whitespace-nowrap text-muted">{optionOf(ROLES, m.role).label}</span>
                 </label>
               </li>
             ))}
             {shown.length === 0 && <li className="px-3 py-3 text-xs text-muted">Nobody matches.</li>}
           </ul>
           {roles.length > 0 && chosen.length > 0 && (
-            <label className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">Role on this project
+            <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">Role on this project
               <select aria-label="Project role for the people being added" className="control !w-44" value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="">Their workspace role</option>{roles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
@@ -134,7 +134,7 @@ export function MemberProjects({ member }: { member: Member }) {
       ) : (
         <ul className="divide-y divide-line">
           {assigned.map((p) => (
-            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-[13px]">
+            <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
               <Link href={`${base}/projects/${p.id}`} className={`${rowLink} min-w-0 flex-1 truncate`}>{p.name}</Link>
               <ProjectRoleControl project={p} member={member} />
               {canManageTeam(ws, p.id) && mayStaff(ws, member, p.project_roles[member.user_id]) &&
@@ -193,7 +193,7 @@ function ClientAccessForm({ client, onClose }: { client: Member; onClose: () => 
           {CLIENT_LEVELS.map((level) => (
             <label key={level.value} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line-strong px-3 py-2 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
               <input type="radio" name="level" className="check mt-0.5" checked={all === (level.value === "all")} onChange={() => setAll(level.value === "all")} />
-              <span className="min-w-0"><span className="block text-[13px] font-medium">{level.label}</span><span className="block text-xs text-muted">{level.hint}</span></span>
+              <span className="min-w-0"><span className="block text-sm font-medium">{level.label}</span><span className="block text-xs text-muted">{level.hint}</span></span>
             </label>
           ))}
         </fieldset>
@@ -206,7 +206,7 @@ function ClientAccessForm({ client, onClose }: { client: Member; onClose: () => 
           <ul className="max-h-52 divide-y divide-line overflow-y-auto rounded-md border border-line">
             {ws.projects.map((p) => (
               <li key={p.id}>
-                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover">
+                <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-hover">
                   <input type="checkbox" className="check" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
                   <span className="min-w-0 truncate">{p.name}</span>
                 </label>
@@ -264,9 +264,9 @@ function ClientAccessCard({ member }: { member: Member }) {
   const seen = ws.projects.filter((p) => p.member_ids.includes(member.user_id));
   return (
     <Card title="What they can see" flush actions={canChooseClientAccess(ws) && <Button small onClick={() => setOpen(true)}>Change</Button>}>
-      {member.all_projects ? <p className="px-4 py-3 text-[13px]">The whole workspace: every project, including new ones.</p>
+      {member.all_projects ? <p className="px-4 py-3 text-sm">The whole workspace: every project, including new ones.</p>
         : seen.length === 0 ? <div className="p-3"><Notice tone="warning">{member.name} has no project yet, so they see nothing.</Notice></div>
-        : <ul className="divide-y divide-line">{seen.map((p) => <li key={p.id} className="px-4 py-2 text-[13px]"><Link href={`/w/${ws.workspace.id}/projects/${p.id}`} className={rowLink}>{p.name}</Link></li>)}</ul>}
+        : <ul className="divide-y divide-line">{seen.map((p) => <li key={p.id} className="px-4 py-2 text-sm"><Link href={`/w/${ws.workspace.id}/projects/${p.id}`} className={rowLink}>{p.name}</Link></li>)}</ul>}
       {open && <ClientAccessDialog member={member} onClose={() => setOpen(false)} />}
     </Card>
   );
