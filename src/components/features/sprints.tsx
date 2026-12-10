@@ -206,8 +206,11 @@ function SprintMenu({ sprint, siblings }: { sprint: Shown; siblings: Sprint[] })
   return <><Menu label={`Actions for ${sprint.name}`} items={items} triggerClass={iconButtonClass} trigger={<MoreHorizontal size={16} aria-hidden />} />{a.dialogs}</>;
 }
 
+/** All a count needs, so lists of sprints are not sent whole tasks. */
+export type CountedTask = Pick<Task, "sprint_id" | "status">;
+
 /** Committed and completed counts: the saved snapshot once a sprint is closed, live otherwise. */
-const counts = (s: Shown, tasks: Task[]) => {
+const counts = (s: Shown, tasks: CountedTask[]) => {
   const ids = new Set(s.parts.map((p) => p.id));
   const own = tasks.filter((t) => ids.has(t.sprint_id ?? ""));
   const total = s.report?.committed_tasks ?? own.length;
@@ -215,7 +218,7 @@ const counts = (s: Shown, tasks: Task[]) => {
   return { total, done, remaining: total - done };
 };
 
-export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: Task[]; showProject?: boolean; empty?: React.ReactNode }) {
+export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean; empty?: React.ReactNode }) {
   const { ws, projectOf } = useLookups();
   const href = (s: Sprint) => `/w/${ws.workspace.id}/sprints/${s.id}`;
   const order = { active: 0, planned: 1, completed: 2 };
@@ -246,7 +249,7 @@ export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: S
 }
 
 /** Sprints move from planned to running to completed. */
-function SprintBoard({ sprints: source, tasks, showProject }: { sprints: Sprint[]; tasks: Task[]; showProject?: boolean }) {
+function SprintBoard({ sprints: source, tasks, showProject }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean }) {
   const { ws, projectOf } = useLookups();
   const sprints = useLive("sprints", source);
   const { set } = useSprintStatus();
@@ -284,7 +287,7 @@ function SprintBoard({ sprints: source, tasks, showProject }: { sprints: Sprint[
   );
 }
 
-function SprintViews({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: Task[]; showProject?: boolean; empty?: React.ReactNode }) {
+function SprintViews({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean; empty?: React.ReactNode }) {
   const [saved, choose] = useStored("pp-sprint-list-view");
   const view = saved === "table" ? "table" : "board";
   return (
@@ -303,7 +306,7 @@ export function NewSprintButton({ projectId }: { projectId?: string }) {
   return <DialogButton variant="primary" label={<><Plus size={14} />New sprint</>} dialog={(close) => <SprintDialog projectId={projectId} onClose={close} />} />;
 }
 
-export function SprintList({ project, sprints, tasks }: { project: Project; sprints: Sprint[]; tasks: Task[] }) {
+export function SprintList({ project, sprints, tasks }: { project: Project; sprints: Sprint[]; tasks: CountedTask[] }) {
   return (
     <div className="space-y-3">
       <Toolbar end={<NewSprintButton projectId={project.id} />}><h2 className="text-sm font-semibold">Sprints ({sprints.length})</h2></Toolbar>
@@ -313,7 +316,7 @@ export function SprintList({ project, sprints, tasks }: { project: Project; spri
 }
 
 /** Every sprint across projects, with search and filters. */
-export function SprintDirectory({ sprints, tasks, initialProject }: { sprints: Sprint[]; tasks: Task[]; initialProject?: string }) {
+export function SprintDirectory({ sprints, tasks, initialProject }: { sprints: Sprint[]; tasks: CountedTask[]; initialProject?: string }) {
   const { ws } = useLookups();
   const [term, setTerm] = useState("");
   const [project, setProject] = useState(initialProject ?? "");

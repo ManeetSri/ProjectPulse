@@ -133,23 +133,3 @@ export function Menu({ label, items, trigger, triggerClass, align, width }: { la
     </Popover>
   );
 }
-
-/** A label shown beside an icon-only link when hovered or focused. */
-export function Tip({ label, children, disabled }: { label: string; children: ReactNode; disabled?: boolean }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const bubble = useRef<HTMLSpanElement>(null);
-  const show = () => {
-    const at = ref.current?.getBoundingClientRect(), el = bubble.current;
-    if (!at || !el || disabled) return;
-    el.showPopover?.();
-    el.style.top = `${at.top + at.height / 2 - el.offsetHeight / 2}px`;
-    el.style.left = `${at.right + 8}px`;
-  };
-  const hide = () => { if (bubble.current?.matches(":popover-open")) bubble.current.hidePopover(); };
-  return (
-    <span ref={ref} className="block" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} onClick={hide}>
-      {children}
-      {!disabled && <span ref={bubble} popover="manual" role="tooltip" className="pointer-events-none fixed inset-auto m-0 rounded-md border border-line-strong bg-elevated px-2 py-1 text-xs whitespace-nowrap text-ink shadow-pop">{label}</span>}
-    </span>
-  );
-}

@@ -68,13 +68,13 @@ export function CreateMenu() {
   // A button that vanishes leaves people looking for it; this one says why there is nothing to add.
   if (!items.length) {
     return (
-      <Popover label="Create" width={240} triggerClass={`${buttonClass("secondary", true)} !px-2 sm:!px-2.5 pointer-coarse:min-w-11`} trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}>
+      <Popover label="New" width={240} triggerClass={`${buttonClass("secondary", true)} !px-2 sm:!px-2.5 pointer-coarse:min-w-11`} trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}>
         {() => <p className="p-3 text-sm text-muted">{ws.workspace.archived_at ? "This workspace is archived, so nothing can be added." : "There is nothing you can add yet. Ask your workspace admin to put you on a project."}</p>}
       </Popover>
     );
   }
   return (
-    <Menu label="Create" width={210} triggerClass={`${buttonClass("primary", true)} !px-2 sm:!px-2.5 pointer-coarse:min-w-11`}
+    <Menu label="New" width={210} triggerClass={`${buttonClass("primary", true)} !px-2 sm:!px-2.5 pointer-coarse:min-w-11`}
       trigger={<><Plus size={15} aria-hidden /><span className="hidden sm:inline">New</span></>}
       items={items.flatMap((i) => [...(i.kind === "workspace" && items.length > 1 ? [{ type: "separator" as const }] : []), { label: i.label, icon: i.icon, onSelect: () => create(i.kind) }])} />
   );

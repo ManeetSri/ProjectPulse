@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bugResolution, openInvitations, projectHealth, recentlyFinished, testSummary } from "../src/lib/home";
 import { teamAttention, type TeamInput } from "../src/lib/attention";
+import { homeTasks } from "../src/lib/task-scope";
+import type { Task } from "../src/lib/types";
 
 const today = "2031-03-10";
 const project = (over: Partial<Parameters<typeof projectHealth>[0]>) => ({ status: "active", due: null, total: 4, done: 1, overdue: 0, critical: 0, ...over });
@@ -50,4 +52,15 @@ test("work under way with no update for a week is raised with its owner", () => 
   const input: TeamInput = { base: "/w/ws", userId: "me", today, focus: "developer", tasks: [task("1", "2031-03-01T10:00:00Z"), task("2", "2031-03-08T10:00:00Z")], bugs: [], meetingsToday: [], followUps: [] };
   const [first, ...others] = teamAttention(input);
   assert.deepEqual([first.key, first.href, others.length], ["stale", "/w/ws/tasks/1", 0]);
+});
+
+test("Home's task tabs count every task and send only the first few of each", () => {
+  const task = (id: number, over: Partial<Task> = {}) => ({ id: String(id), status: "todo", assignee_id: "me", reporter_id: "other", due_date: `2031-03-${String(30 - id).padStart(2, "0")}`, completed_at: null, ...over }) as Task;
+  const rows = [...Array.from({ length: 9 }, (_, i) => task(i + 1)), task(20, { due_date: null }),
+    task(21, { status: "done", completed_at: "2031-03-09T10:00:00Z" }), task(22, { status: "done", completed_at: "2031-01-01T10:00:00Z" }), task(23, { assignee_id: "other", reporter_id: "me", due_date: "2031-03-01" })];
+  const tabs = homeTasks(rows, { userId: "me", today, since: "2031-02-08", until: today, zone: "UTC" });
+  assert.deepEqual([tabs.mine.total, tabs.created.total, tabs.done.total, tabs.overdue.total], [10, 1, 1, 1]);
+  // Soonest first, and the task without a date waits at the end.
+  assert.deepEqual(tabs.mine.first.map((t) => t.id), ["9", "8", "7", "6", "5", "4"]);
+  assert.deepEqual(tabs.done.first.map((t) => t.id), ["21"]);
 });

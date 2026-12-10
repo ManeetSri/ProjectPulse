@@ -8,7 +8,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { assigneeTargets, taskTargets } from "@/lib/boards";
 import { TASK_PRIORITIES, TASK_SCOPES, TASK_TYPES } from "@/lib/constants";
-import { addDays, fmtDate, todayIn } from "@/lib/format";
+import { inScope, isOverdue } from "@/lib/task-scope";
+import { fmtDate, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, canp, editableTaskFields, isWritable } from "@/lib/permissions";
 import { groupSprints, sprintKey } from "@/lib/sprint-groups";
 import type { Task } from "@/lib/types";
@@ -25,7 +26,6 @@ import { mustAffect, useRun, type RunOptions } from "../use-run";
 import { useTrash } from "../use-trash";
 import { choices, teamOf, useLookups } from "../workspace-context";
 
-export const isOverdue = (t: Pick<Task, "due_date" | "status">, today: string) => t.status !== "done" && !!t.due_date && t.due_date < today;
 const priorityRank = (value: string) => TASK_PRIORITIES.findIndex((p) => p.value === value);
 
 export type SprintName = { id: string; name: string; project_id: string; status: string; group_id?: string | null };
@@ -233,7 +233,7 @@ export function Board({ tasks, projectId, includeBacklog = true, sprintId, start
 }
 
 /** A few tasks as cards, for places where a whole board would be too much. */
-export function TaskCards({ tasks, limit = 6, empty, keepOrder, more }: { tasks: Task[]; limit?: number; empty: string; keepOrder?: boolean; /** Where the rest can be seen. */ more?: string }) {
+export function TaskCards({ tasks, limit = 6, empty, keepOrder, more, total = tasks.length }: { tasks: Task[]; limit?: number; empty: string; keepOrder?: boolean; /** Where the rest can be seen. */ more?: string; /** How many there are, when only the first were sent. */ total?: number }) {
   const { ws } = useLookups();
   const today = todayIn(ws.profile.timezone);
   const live = useLive("tasks", tasks);
@@ -250,7 +250,7 @@ export function TaskCards({ tasks, limit = 6, empty, keepOrder, more }: { tasks:
         </li>
       ))}
     </ul>
-    {items.length > limit && <p className="mt-2 text-xs text-muted">{items.length - limit} more not shown.{more && <> <Link href={more} className={textLink}>See them all</Link></>}</p>}
+    {total > Math.min(limit, items.length) && <p className="mt-2 text-xs text-muted">{total - Math.min(limit, items.length)} more not shown.{more && <> <Link href={more} className={textLink}>See them all</Link></>}</p>}
     </>
   );
 }
@@ -317,17 +317,6 @@ export function FilteredBoard({ tasks, sprints, projectId }: { tasks: Task[]; sp
         : <Board tasks={filtered} projectId={projectId} />}
     </>
   );
-}
-
-export function inScope(t: Task, scope: string, userId: string, today: string, running?: Set<string>) {
-  if (scope === "mine") return t.assignee_id === userId && t.status !== "done";
-  if (scope === "created") return t.reporter_id === userId;
-  if (scope === "soon") return t.status !== "done" && !!t.due_date && t.due_date >= today && t.due_date <= addDays(today, 7);
-  if (scope === "overdue") return isOverdue(t, today);
-  if (scope === "done") return t.status === "done";
-  if (scope === "backlog") return !t.sprint_id && t.status !== "done";
-  if (scope === "sprint") return !!t.sprint_id && !!running?.has(t.sprint_id);
-  return true;
 }
 
 const SCOPE_EMPTY: Record<string, string> = {

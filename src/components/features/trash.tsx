@@ -112,7 +112,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
             <Button disabled={busy} onClick={() => void run(async (db) => {
               await must(db.rpc("queue_orphans", { p_workspace: ws.workspace.id }));
               const result = await cleanupStorage(ws.workspace.id);
-              if (!result.configured && result.pending) toast("Add SUPABASE_SECRET_KEY on the server to remove queued files", "error");
+              if (!result.configured && result.pending) toast("Files waiting to be removed need a server setting. Tell your administrator.", "error");
               else toast(result.removed ? `Removed ${result.removed} unused file(s)` : "No unused files found");
             })}>Clean up unused files</Button>
           </div>

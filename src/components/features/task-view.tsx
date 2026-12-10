@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { TASK_TYPES } from "@/lib/constants";
+import { isOverdue } from "@/lib/task-scope";
 import { fmtDate, fmtDateTime, percent, todayIn } from "@/lib/format";
 import { canCreateTask, canEdit, editableTaskFields } from "@/lib/permissions";
 import type { Activity, Attachment, Comment, StatusEvent, Task } from "@/lib/types";
@@ -19,7 +20,7 @@ import { Files } from "./files";
 import { AssistButton } from "../ai/assist";
 import { HistoryPanel } from "./history-panel";
 import { ClientReviews } from "./shared-work";
-import { isOverdue, taskChange, TaskMenu, type SprintName } from "./tasks";
+import { taskChange, TaskMenu, type SprintName } from "./tasks";
 
 export type TaskData = {
   task: Task; sprints: SprintName[]; comments: Comment[]; attachments: Attachment[]; history: StatusEvent[];

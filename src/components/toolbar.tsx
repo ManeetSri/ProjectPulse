@@ -34,7 +34,7 @@ export type FilterDef =
 export function Filters({ defs, values, onChange }: { defs: FilterDef[]; values: Record<string, string>; onChange: (key: string, value: string) => void }) {
   const active = defs.filter((d) => values[d.key]).length;
   return (
-    <Popover label={active ? `Filters, ${active} active` : "Filters"} width={300} align="start" triggerClass={clsx(buttonClass(), active && "!border-accent")}
+    <Popover label={active ? `Filter, ${active} active` : "Filter"} width={300} align="start" triggerClass={clsx(buttonClass(), active && "!border-accent")}
       trigger={<><ListFilter size={14} aria-hidden />Filter{active > 0 && <span className="rounded bg-accent px-1.5 text-xs leading-4 text-accent-fg">{active}</span>}</>}>
       {() => (
         <div className="space-y-2.5 p-3">

@@ -89,7 +89,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   let body;
   if (["tasks", "backlog", "sprints"].includes(tab)) {
     const [tasks, sprintsRes] = await Promise.all([
-      fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId).order("position")),
+      // The sprint list only counts tasks; the boards draw them.
+      fetchAll<Task>(() => db.from("tasks").select(tab === "sprints" ? "id, sprint_id, status" : "*").eq("project_id", projectId).order("position")),
       db.from("sprints").select("*").eq("project_id", projectId).order("start_date", { ascending: false }),
     ]);
     const sprints = unwrap<Sprint[]>(sprintsRes);
@@ -184,7 +185,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       db.rpc("project_progress", { p_workspace: workspaceId }),
       fetchAll<Bug>(() => db.from("bugs").select("*").eq("project_id", projectId).order("created_at", { ascending: false })),
       db.from("meetings").select("*").eq("project_id", projectId).eq("status", "scheduled").gte("ends_at", new Date().toISOString()).order("starts_at").limit(5),
-      client ? Promise.resolve([] as Task[]) : fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId)),
+      client ? Promise.resolve([] as Task[]) : fetchAll<Task>(() => db.from("tasks").select("id, sprint_id, status, due_date").eq("project_id", projectId)),
       client ? db.rpc("client_tasks", { p_project: projectId }) : null,
       client ? null : db.from("sprints").select("*").eq("project_id", projectId).eq("status", "active"),
       client ? null : db.from("activity_logs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }).limit(8),

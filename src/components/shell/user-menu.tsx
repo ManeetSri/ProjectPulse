@@ -19,7 +19,7 @@ export function UserMenu({ trigger, triggerClass, align = "end", onNavigate }: {
   const leave = async () => { await signOut(); startOver("/login"); };
   return (
     <>
-      <Popover label="Account menu" align={align} width={264} trigger={trigger} triggerClass={triggerClass}>
+      <Popover label={`${ws.profile.full_name || "Your account"} ${ws.profile.email}. Account menu`} align={align} width={264} trigger={trigger} triggerClass={triggerClass}>
         {(close) => (
           <>
             <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">

@@ -22,7 +22,8 @@ export function WorkspaceSwitcher({ compact, onNavigate }: { compact: boolean; o
   const list = ws.memberships.filter((m) => m.workspace.name.toLowerCase().includes(term.trim().toLowerCase()));
   const go = (href: string, close: () => void) => { close(); onNavigate?.(); router.push(href); };
   return (
-    <Popover label={`Workspace: ${current.name}. Switch workspace`} align="start" width={272} onOpen={() => setTerm("")}
+    // The name starts with the words on the button, so asking for it by voice works.
+    <Popover label={`${current.name} ${optionOf(ROLES, ws.role).label}. Switch workspace`} align="start" width={272} onOpen={() => setTerm("")}
       triggerClass={clsx("flex w-full items-center gap-2 rounded-md border border-line bg-surface p-1.5 text-left hover:border-line-strong", compact && "justify-center")}
       trigger={<>
         <WorkspaceLogo workspace={current} size={24} />

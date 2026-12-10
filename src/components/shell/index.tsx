@@ -90,8 +90,8 @@ export function Shell({ unread, children }: { unread: number; children: ReactNod
           <div className="flex min-w-0 flex-1 flex-col">
             <header className="sticky top-0 z-20 flex h-13 shrink-0 items-center gap-1.5 border-b border-line bg-bg px-2.5 sm:gap-2 sm:px-4">
               <div className="min-w-0 flex-1"><Breadcrumbs /></div>
-              <button type="button" onClick={() => setSearching(true)} aria-label="Search" className="btn flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 pointer-coarse:min-w-11 pointer-coarse:justify-center text-sm text-muted hover:bg-hover lg:w-64 lg:border lg:border-line-strong lg:bg-input">
-                <Search size={15} aria-hidden /><span className="hidden text-faint lg:inline">Search…</span><kbd className="ml-auto hidden rounded border border-line px-1 text-xs text-faint lg:inline">{mac ? "⌘K" : "Ctrl K"}</kbd>
+              <button type="button" onClick={() => setSearching(true)} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" className="btn flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 pointer-coarse:min-w-11 pointer-coarse:justify-center text-sm text-muted hover:bg-hover lg:w-64 lg:border lg:border-line-strong lg:bg-input">
+                <Search size={15} aria-hidden /><span className="hidden text-faint lg:inline">Search…</span><kbd aria-hidden className="ml-auto hidden rounded border border-line px-1 text-xs text-faint lg:inline">{mac ? "⌘K" : "Ctrl K"}</kbd>
               </button>
               {offersAI(ws) && <Link href={`/w/${ws.workspace.id}/assistant`} aria-label="AI assistant" title="AI assistant" className={clsx(iconButtonClass, "!size-8")}><Sparkles size={16} aria-hidden /></Link>}
               <CreateMenu />

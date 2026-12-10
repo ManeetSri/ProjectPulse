@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
 import { passwordFill } from "@/lib/auth-messages";
-import { Modal, useFeedback, useModalGuard } from "./feedback";
+import { useFeedback, useModalGuard } from "./feedback";
 import { Button, Notice } from "./ui";
 
 type Choice = { value: string; label: string; /** Shown under a radio choice. */ hint?: string };
@@ -207,26 +207,4 @@ export function useFormSeed<T extends FieldValues>(initial: T) {
   const onValues = useCallback((v: FieldValues) => setValues((before) => (JSON.stringify(before) === JSON.stringify(v) ? before : { ...before, ...v })), []);
   const patch = (change: Partial<T>) => setSeed((s) => ({ n: s.n + 1, defaults: { ...s.defaults, ...values, ...change } }));
   return { key: seed.n, defaults: seed.defaults, values, onValues, patch };
-}
-
-/** A button that opens a form in a dialog and closes it when the submit succeeds. */
-export function FormButton({ label, title, variant, small, wide, children, onOpenChange, ...form }: Omit<Props, "onCancel"> & {
-  label: ReactNode; title: string; variant?: "primary" | "secondary" | "ghost" | "danger"; small?: boolean; wide?: boolean;
-  children?: ReactNode; onOpenChange?: (open: boolean) => void;
-}) {
-  const [open, setOpenState] = useState(false);
-  const setOpen = (v: boolean) => { setOpenState(v); onOpenChange?.(v); };
-  return (
-    <>
-      <Button variant={variant} small={small} onClick={() => setOpen(true)}>{label}</Button>
-      {open && (
-        <Modal title={title} wide={wide} onClose={() => setOpen(false)}>
-          {children}
-          <Form {...form} onCancel={() => setOpen(false)} onSubmit={async (v, reset) => {
-            if ((await form.onSubmit(v, reset)) !== false) setOpen(false);
-          }} />
-        </Modal>
-      )}
-    </>
-  );
 }

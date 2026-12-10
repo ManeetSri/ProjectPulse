@@ -24,7 +24,6 @@ export const PROJECT_ROLES = list([["project_manager", "Project Manager", "info"
 /** Older assignments may still carry these; they can be read and cleared, not chosen. */
 export const projectRoleLabel = (value: string | null | undefined) =>
   !value ? "Workspace role" : PROJECT_ROLES.find((r) => r.value === value)?.label ?? (value === "viewer" ? "Read only" : value);
-export const PROJECT_VISIBILITY = list([["restricted", "Restricted", "neutral"], ["workspace", "Workspace-wide", "info"]]);
 export const FILE_VISIBILITY = list([
   ["workspace", "Workspace internal", "neutral"], ["project", "Project members", "neutral"], ["client", "Client visible", "info"], ["private", "Private", "warning"],
 ]);

@@ -15,16 +15,17 @@ export const metadata = { title: "Sprints" };
 export default async function Sprints({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ project?: string; view?: string }> }) {
   const { workspaceId } = await params;
   const db = await createClient();
+  const { project: wanted, view = "all" } = await searchParams;
+  const planning = view === "plan";
   const [ctx, [sprintsRes, tasks]] = await withWorkspace(workspaceId, () => Promise.all([
     db.from("sprints").select("*").eq("workspace_id", workspaceId).order("start_date", { ascending: false }),
-    fetchAll<Task>(() => db.from("tasks").select("*").eq("workspace_id", workspaceId).order("position")),
+    // Planning draws the tasks; the list of sprints only counts them.
+    fetchAll<Task>(() => db.from("tasks").select(planning ? "*" : "id, sprint_id, status").eq("workspace_id", workspaceId).order("position")),
   ]));
   if (!canVisit(ctx, "sprints")) return <AccessDenied workspaceId={workspaceId} what="sprints" />;
-  const { project: wanted, view = "all" } = await searchParams;
   const open = ctx.projects.filter((p) => p.status !== "archived");
   const header = <PageHeader title={<>Sprints<Explain term="sprint" /></>} description="Plan a stretch of work, add tasks to it and finish it." actions={<NewSprintButton />} />;
   if (!open.length) return <>{header}<Card><Empty title="No projects yet" hint="Sprints belong to a project." action={<Link className={textLink} href={`/w/${workspaceId}/projects`}>Go to Projects</Link>} /></Card></>;
-  const planning = view === "plan";
   const project = open.find((p) => p.id === wanted) ?? open[0];
   const sprints = unwrap<Sprint[]>(sprintsRes);
   const own = sprints.filter((s) => s.project_id === project.id);

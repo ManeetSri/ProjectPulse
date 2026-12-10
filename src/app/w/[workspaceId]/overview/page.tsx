@@ -23,6 +23,7 @@ import { can, canReviewMeetingRequest, canVisit, isClient } from "@/lib/permissi
 import { projectRows } from "@/lib/project-rows";
 import { groupSprints } from "@/lib/sprint-groups";
 import { createClient } from "@/lib/supabase/server";
+import { homeTasks, soonest } from "@/lib/task-scope";
 import type { ActionItem, Activity, Bug, ClientMilestone, ClientRequest, ClientTask, Meeting, MeetingRequest, ProgressRow, Sprint, StatusEvent, Task, TestCase } from "@/lib/types";
 
 export const metadata = { title: "Home" };
@@ -290,6 +291,9 @@ export default async function Overview({ params, searchParams }: { params: Promi
   ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 7);
   const deadlines = deadlinesOf(manager ? pending : mine, sprints, running);
 
+  const taskTabs = homeTasks(tasks, { userId: ctx.userId, today, since, until, zone });
+  const recent = tasks.filter((t) => t.assignee_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+
   const distribution = (
     <Card title="Tasks by status" actions={<More href={`${base}/tasks?layout=board`}>Board</More>}>
       <BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${base}/tasks` }))} />
@@ -349,7 +353,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     ...(asked.length ? [w("requests", "Client requests", 3, <Card title={`Client requests waiting (${asked.length})`} flush actions={<More href={`${base}/requests`} />}><RequestLines rows={asked.slice(0, 5)} empty="Nothing is waiting" /></Card>)] : []),
     w("projects", "Projects", 2, <ProjectOverview rows={rows} />),
     w("distribution", "Tasks by status", 1, distribution),
-    w("tasks", "Tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} />),
+    w("tasks", "Tasks", 2, <TaskOverview tasks={taskTabs} />),
     w("sprint", "Current sprint", 1, sprintCard),
     w("bugs", "Critical and recent bugs", 2, <Card title="Critical and recently updated bugs" flush actions={<More href={`${base}/bugs`} />}>{bugList([...openBugs].sort((a, b) => Number(b.severity === "critical") - Number(a.severity === "critical")), "No open bugs")}</Card>),
     w("severity", "Open bugs by severity", 1, severity),
@@ -366,18 +370,18 @@ export default async function Overview({ params, searchParams }: { params: Promi
     w("sprint", "Current sprint", 1, sprintCard),
     w("reopened", "Reopened bugs", 2, <Card title={`Reopened (${reopened.length})`} flush>{bugList(reopened, "No reopened bugs")}</Card>),
     w("meetings", "Upcoming meetings", 1, meetingCard),
-    w("testing", "Tasks in QA testing", 2, <section><h2 className="mb-2 text-sm font-semibold">Tasks in QA testing</h2><TaskCards tasks={testing} more={`${base}/tasks?layout=board`} empty="No tasks in QA testing" /></section>),
+    w("testing", "Tasks in QA testing", 2, <section><h2 className="mb-2 text-sm font-semibold">Tasks in QA testing</h2><TaskCards tasks={soonest(testing, 6)} total={testing.length} more={`${base}/tasks?layout=board`} empty="No tasks in QA testing" /></section>),
     w("deadlines", "Upcoming deadlines", 1, deadlineCard),
-    w("tasks", "My tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} title="My tasks" />),
+    w("tasks", "My tasks", 2, <TaskOverview tasks={taskTabs} title="My tasks" />),
     w("activity", "Activity", 1, activityCard),
     w("recent", "Recently updated bugs", 3, <Card title="Recently updated bugs" flush actions={<More href={`${base}/bugs`} />}>{bugList(bugs, "No bugs yet")}</Card>),
   ] : [
     metricStrip,
-    w("tasks", "My tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} title="My tasks" />),
+    w("tasks", "My tasks", 2, <TaskOverview tasks={taskTabs} title="My tasks" />),
     w("sprint", "Current sprint", 1, sprintCard),
     w("bugs", "Bugs assigned to me", 2, <Card title={`Bugs assigned to me (${myBugs.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(myBugs, "No open bugs assigned to you")}</Card>),
     w("deadlines", "Upcoming deadlines", 1, deadlineCard),
-    w("recent", "My recently updated tasks", 2, <section><h2 className="mb-2 text-sm font-semibold">Recently updated tasks of mine</h2><TaskCards tasks={tasks.filter((t) => t.assignee_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at))} limit={4} keepOrder more={`${base}/tasks?scope=mine`} empty="Nothing yet" /></section>),
+    w("recent", "My recently updated tasks", 2, <section><h2 className="mb-2 text-sm font-semibold">Recently updated tasks of mine</h2><TaskCards tasks={recent.slice(0, 4)} total={recent.length} limit={4} keepOrder more={`${base}/tasks?scope=mine`} empty="Nothing yet" /></section>),
     w("meetings", "Upcoming meetings", 1, meetingCard),
     w("projects", "Projects", 2, <ProjectOverview rows={rows} />),
     w("distribution", "Tasks by status", 1, distribution),
