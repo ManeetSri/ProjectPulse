@@ -1,1 +1,1 @@
-export { TableSkeleton as default } from "@/components/skeletons";
+export { BoardSkeleton as default } from "@/components/skeletons";

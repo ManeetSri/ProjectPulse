@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { SharedTaskView } from "@/components/features/shared-work";
 import { Crumbs } from "@/components/shell/crumbs";
-import { PageHeader } from "@/components/ui";
+import { PageHeader, Status } from "@/components/ui";
+import { workflow } from "@/lib/constants";
 import { withWorkspace } from "@/lib/data";
 import { isUuid } from "@/lib/ids";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +25,7 @@ export default async function SharedWork({ params }: { params: Promise<{ workspa
   return (
     <>
       <Crumbs items={[{ label: "Projects", href: "/projects" }, { label: project?.name ?? "Project", href: `/projects/${task.project_id}?tab=work` }, { label: task.key }]} />
-      <PageHeader title={task.title} description={<span className="font-mono text-xs">{task.key}</span>} />
+      <PageHeader title={task.title} description={<span className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs">{task.key}</span><Status options={workflow(ctx.workspace.settings.workflow, project?.settings).taskStatuses} value={task.status} /></span>} />
       <SharedTaskView task={task} files={(files.data ?? []) as Attachment[]} />
     </>
   );

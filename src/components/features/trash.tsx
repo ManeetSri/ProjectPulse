@@ -70,7 +70,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
     { key: "project", header: "Project", from: "xl", sort: (r) => r.project_name ?? "~", cell: (r) => <span className="whitespace-nowrap text-muted">{r.project_name ?? "—"}</span> },
     { key: "by", header: "Deleted by", from: "lg", sort: (r) => nameOf(r.deleted_by) ?? "~", cell: (r) => <span className="whitespace-nowrap"><Person name={nameOf(r.deleted_by)} empty="System" /></span> },
     { key: "when", header: "Deleted", from: "lg", sort: (r) => r.deleted_at, cell: (r) => <span className="whitespace-nowrap">{fmtDateTime(r.deleted_at, ws.profile.timezone)}</span> },
-    { key: "recovery", header: "Recovery", from: "2xl", sort: (r) => r.purge_after, cell: (r) => <div>{r.blocker ? <Badge tone="warning">{r.blocker}</Badge> : <Badge tone="success">Restorable</Badge>}<p className="mt-0.5 text-[11px] whitespace-nowrap text-faint">purgeable from {fmtDate(r.purge_after, ws.profile.timezone)}</p></div> },
+    { key: "recovery", header: "Recovery", from: "2xl", sort: (r) => r.purge_after, cell: (r) => <div>{r.blocker ? <Badge tone="warning">{r.blocker}</Badge> : <Badge tone="success">Restorable</Badge>}<p className="mt-0.5 text-xs whitespace-nowrap text-faint">purgeable from {fmtDate(r.purge_after, ws.profile.timezone)}</p></div> },
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right whitespace-nowrap", cell: actions },
   ];
   const deleters = [...new Set(rows.map((r) => r.deleted_by).filter((x): x is string => !!x))];
@@ -86,10 +86,10 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
         {failures.length > 0 && <div className="mb-3"><Notice tone="warning">Could not restore: {failures.join("; ")}</Notice></div>}
         <DataTable label="Deleted items" rows={shown} columns={columns} rowKey={(r) => r.id} initialSort={{ key: "when", desc: true }}
           empty={<Empty icon={Trash2} title={rows.length ? "Nothing matches" : "Trash is empty"} hint={rows.length ? "Try clearing the filters." : "Deleted records you may restore will appear here."} />}
-          card={(r) => <div className="flex items-start gap-2.5">{select(r)}<div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-[11px] text-faint">{nameOf(r.deleted_by) ?? "System"} · {fmtDateTime(r.deleted_at, ws.profile.timezone)}</p><div className="mt-1.5 flex flex-wrap items-center gap-2"><Status options={TRASH_TYPES} value={r.type} />{r.blocker && <Badge tone="warning">{r.blocker}</Badge>}</div><div className="mt-2">{actions(r)}</div></div></div>} />
+          card={(r) => <div className="flex items-start gap-2.5">{select(r)}<div className="min-w-0 flex-1"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-faint">{nameOf(r.deleted_by) ?? "System"} · {fmtDateTime(r.deleted_at, ws.profile.timezone)}</p><div className="mt-1.5 flex flex-wrap items-center gap-2"><Status options={TRASH_TYPES} value={r.type} />{r.blocker && <Badge tone="warning">{r.blocker}</Badge>}</div><div className="mt-2">{actions(r)}</div></div></div>} />
       </div>
       <Card title="Retention policy" className="max-w-3xl">
-        <p className="mb-3 text-[13px] text-muted">Deleted records can be restored at any time until permanently deleted. Permanent deletion becomes possible after the recovery window.</p>
+        <p className="mb-3 text-sm text-muted">Deleted records can be restored at any time until permanently deleted. Permanent deletion becomes possible after the recovery window.</p>
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col text-xs font-medium text-muted">Recovery window (days)
             <input type="number" min={1} max={3650} className="control mt-1 !w-32" value={days} disabled={!can(ws, "retention.manage") || !writable} onChange={(e) => setDays(e.target.value)} />
@@ -98,7 +98,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
             <Button variant="primary" disabled={busy || !(Number(days) >= 1 && Number(days) <= 3650)} onClick={() => void run((db) => must(db.rpc("set_retention", { p_workspace: ws.workspace.id, p_recovery_days: Number(days), p_auto_purge: retention.auto_purge })), "Retention saved")}>Save</Button>
           )}
         </div>
-        <label className="mt-4 flex items-start gap-2 text-[13px]">
+        <label className="mt-4 flex items-start gap-2 text-sm">
           <input type="checkbox" className="check mt-0.5" checked={retention.auto_purge} disabled={busy || !can(ws, "retention.manage") || !writable}
             onChange={async (e) => {
               const on = e.target.checked;
@@ -112,7 +112,7 @@ export function TrashView({ rows, retention }: { rows: TrashRow[]; retention: Re
             <Button disabled={busy} onClick={() => void run(async (db) => {
               await must(db.rpc("queue_orphans", { p_workspace: ws.workspace.id }));
               const result = await cleanupStorage(ws.workspace.id);
-              if (!result.configured && result.pending) toast("Add SUPABASE_SECRET_KEY on the server to remove queued files", "error");
+              if (!result.configured && result.pending) toast("Files waiting to be removed need a server setting. Tell your administrator.", "error");
               else toast(result.removed ? `Removed ${result.removed} unused file(s)` : "No unused files found");
             })}>Clean up unused files</Button>
           </div>

@@ -68,7 +68,7 @@ export function DataTable<T>({ rows, columns, rowKey, label, href, initialSort, 
                 return (
                   <th key={c.key} className={clsx(c.from && FROM[c.from], c.className)} aria-sort={active ? (sort?.desc ? "descending" : "ascending") : undefined}>
                     {c.sort ? (
-                      <button type="button" className={clsx("group inline-flex items-center gap-1 hover:text-ink", active && "text-ink")} onClick={() => { setPage(0); setSort({ key: c.key, desc: active ? !sort?.desc : false }); }}>
+                      <button type="button" className={clsx("group inline-flex items-center gap-1 hover:text-ink pointer-coarse:min-h-11", active && "text-ink")} onClick={() => { setPage(0); setSort({ key: c.key, desc: active ? !sort?.desc : false }); }}>
                         {c.header}{active ? (sort?.desc ? <ArrowDown size={12} aria-hidden /> : <ArrowUp size={12} aria-hidden />) : <ChevronsUpDown size={12} aria-hidden className="opacity-40 group-hover:opacity-100" />}
                       </button>
                     ) : c.header}

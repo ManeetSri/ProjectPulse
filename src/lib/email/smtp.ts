@@ -65,6 +65,21 @@ export function closeConnection() {
   pool = null;
 }
 
+let holders = 0;
+/**
+ * Keeps one connection for the messages sent inside `work`, and closes it when the last of them is
+ * done. A server function may be frozen the moment it answers, and a connection left open would be
+ * dead when it wakes: the next message would then be reported as possibly sent and never retried.
+ */
+export async function withConnection<T>(work: () => Promise<T>): Promise<T> {
+  holders++;
+  try {
+    return await work();
+  } finally {
+    if (--holders === 0) closeConnection();
+  }
+}
+
 type SmtpError = Error & { code?: string; originalCode?: string; syscall?: string; timeoutType?: string; command?: string; responseCode?: number; response?: string };
 type Failure = { code: string; error: string; retryable: boolean; soon: boolean; unconfirmed?: boolean; status?: number };
 
@@ -117,7 +132,10 @@ export function buildMessage(config: EmailConfig, to: string, mail: RenderedEmai
   };
 }
 
-export async function sendWithSmtp(config: EmailConfig, to: string, mail: RenderedEmail, send: SendOptions): Promise<SendResult> {
+export const sendWithSmtp = (config: EmailConfig, to: string, mail: RenderedEmail, send: SendOptions): Promise<SendResult> =>
+  withConnection(() => attempt(config, to, mail, send));
+
+async function attempt(config: EmailConfig, to: string, mail: RenderedEmail, send: SendOptions): Promise<SendResult> {
   const { sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), maxAttempts = 3 } = send;
   if (!config.ready) return { ok: false, code: "not_configured", error: "Email delivery is not configured", retryable: false, attempts: 0 };
   const invalid = addressProblem(to);
@@ -125,16 +143,16 @@ export async function sendWithSmtp(config: EmailConfig, to: string, mail: Render
   const message = buildMessage(config, to, mail, send);
 
   let last: SendResult = { ok: false, code: "network", error: "The mail server could not be reached", retryable: true, attempts: 0 };
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let tried = 1; tried <= maxAttempts; tried++) {
     const shared = connection(config);
     shared.busy++;
     try {
       const info = await shared.transport.sendMail(message);
       const status = Number(/^\d{3}/.exec(String(info.response ?? ""))?.[0]) || undefined;
-      return { ok: true, id: String(info.messageId ?? message.messageId).replace(/^<|>$/g, ""), status, attempts: attempt };
+      return { ok: true, id: String(info.messageId ?? message.messageId).replace(/^<|>$/g, ""), status, attempts: tried };
     } catch (e) {
       const why = explain(e);
-      last = { ok: false, code: why.code, error: why.error, retryable: why.retryable, unconfirmed: why.unconfirmed, status: why.status, attempts: attempt };
+      last = { ok: false, code: why.code, error: why.error, retryable: why.retryable, unconfirmed: why.unconfirmed, status: why.status, attempts: tried };
       // A connection that failed is not reused.
       if (pool === shared) closeConnection();
       if (!why.soon) return last;
@@ -142,7 +160,7 @@ export async function sendWithSmtp(config: EmailConfig, to: string, mail: Render
       shared.busy--;
       shared.used = Date.now();
     }
-    if (attempt < maxAttempts) await sleep(1000 * 2 ** (attempt - 1));
+    if (tried < maxAttempts) await sleep(1000 * 2 ** (tried - 1));
   }
   return last;
 }

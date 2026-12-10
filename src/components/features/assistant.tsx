@@ -47,7 +47,7 @@ export function Assistant({ projectId }: { projectId?: string }) {
           {offered.map(([k, hint]) => (
             <li key={k}>
               <button type="button" aria-pressed={k === current} onClick={() => setPicked(k)} className={clsx("btn block w-full rounded-md px-2.5 py-2 text-left", k === current ? "bg-selected" : "hover:bg-hover")}>
-                <span className="block text-[13px] font-medium">{featureOf(k).title}</span>
+                <span className="block text-sm font-medium">{featureOf(k).title}</span>
                 <span className="block text-xs text-muted">{hint}</span>
               </button>
             </li>

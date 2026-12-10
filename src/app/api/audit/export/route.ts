@@ -23,7 +23,10 @@ export async function GET(request: NextRequest) {
   const read = (from: number) => applyAuditFilters(db.from("audit_logs").select("*", from ? undefined : { count: "exact" }), params.workspace, filters, profile?.timezone ?? "UTC")
     .order("created_at", { ascending: false }).order("id").range(from, from + PAGE - 1);
   const first = await read(0);
-  if (first.error) return NextResponse.json({ error: first.error.message }, { status: 500 });
+  if (first.error) {
+    console.error(JSON.stringify({ event: "audit_export.failed", code: first.error.code }));
+    return NextResponse.json({ error: "The security history could not be read. Try again." }, { status: 500 });
+  }
   const json = params.format === "json";
   const body = rowStream(first.data, async (from) => {
     const page = await read(from);

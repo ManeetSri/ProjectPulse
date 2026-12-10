@@ -33,7 +33,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
           ) : (
             <>
               <h1 className="text-lg font-semibold">Join {info.workspace_name}</h1>
-              <p className="mt-2 text-[13px] text-muted">You were invited as <strong>{optionOf(ROLES, info.role).label}</strong> using <strong>{info.email}</strong>.</p>
+              <p className="mt-2 text-sm text-muted">You were invited as <strong>{optionOf(ROLES, info.role).label}</strong> using <strong>{info.email}</strong>.</p>
               <div className="mt-5">
                 {!user ? (
                   <div className="flex flex-wrap gap-2">

@@ -7,7 +7,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { Controller, useForm, useWatch, type FieldValues } from "react-hook-form";
 import type { z } from "zod";
 import { passwordFill } from "@/lib/auth-messages";
-import { Modal, useFeedback, useModalGuard } from "./feedback";
+import { useFeedback, useModalGuard } from "./feedback";
 import { Button, Notice } from "./ui";
 
 type Choice = { value: string; label: string; /** Shown under a radio choice. */ hint?: string };
@@ -87,7 +87,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
               {f.section && <h3 className={clsx("border-b border-line pb-1.5 text-xs font-semibold sm:col-span-2", index > 0 && "mt-2")}>{f.section}</h3>}
               <div className={f.half ? "min-w-0" : "min-w-0 sm:col-span-2"}>
                 {f.type === "checkbox" ? (
-                  <label className="flex items-start gap-2 text-[13px]">
+                  <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" id={id} disabled={f.disabled} className="check mt-0.5" {...register(f.name)} />
                     <span>{f.label}</span>
                   </label>
@@ -102,7 +102,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
                         {options.map((o) => (
                           <label key={o.value} className="flex cursor-pointer items-start gap-2.5 rounded-md border border-line-strong px-3 py-2 hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft/40">
                             <input type="radio" value={o.value} disabled={f.disabled} className="check mt-0.5" {...register(f.name)} />
-                            <span className="min-w-0"><span className="block text-[13px] font-medium">{o.label}</span>{o.hint && <span className="block text-xs text-muted">{o.hint}</span>}</span>
+                            <span className="min-w-0"><span className="block text-sm font-medium">{o.label}</span>{o.hint && <span className="block text-xs text-muted">{o.hint}</span>}</span>
                           </label>
                         ))}
                       </div>
@@ -137,7 +137,7 @@ export function Form({ fields, schema, defaults, submitLabel = "Save", onSubmit,
       <div className="grid grid-cols-1 gap-x-3 gap-y-3.5 sm:grid-cols-2">{basic.map(field)}</div>
       {extra.length > 0 && (
         <>
-          <button type="button" aria-expanded={showMore} onClick={() => setMore(!showMore)} className="mt-3.5 flex items-center gap-1 text-[13px] font-medium text-accent-text hover:underline">
+          <button type="button" aria-expanded={showMore} onClick={() => setMore(!showMore)} className="mt-3.5 flex items-center gap-1 text-sm font-medium text-accent-text hover:underline">
             <ChevronDown size={14} className={clsx("transition-transform", !showMore && "-rotate-90")} aria-hidden />{showMore ? "Fewer options" : "More options"}
           </button>
           {/* Hidden, not removed, so what is already there is saved either way. */}
@@ -180,19 +180,19 @@ function Checklist({ id, options, selected, onChange, disabled }: { id: string; 
   const shown = options.filter((o) => o.label.toLowerCase().includes(term.trim().toLowerCase()));
   return (
     <div id={id} role="group" aria-labelledby={`${id}-label`} className="rounded-md border border-line-strong bg-input">
-      {options.length > 6 && <input aria-label="Search options" className="w-full border-b border-line bg-transparent px-2.5 py-1.5 text-[13px] outline-none" placeholder={`Search ${options.length} options`} value={term} onChange={(e) => setTerm(e.target.value)} />}
+      {options.length > 6 && <input aria-label="Search options" className="w-full border-b border-line bg-transparent px-2.5 py-1.5 text-sm outline-none" placeholder={`Search ${options.length} options`} value={term} onChange={(e) => setTerm(e.target.value)} />}
       <div className="max-h-40 overflow-y-auto p-1">
         {options.length === 0 && <p className="px-2 py-1 text-xs text-muted">Nothing to choose from yet.</p>}
         {options.length > 0 && shown.length === 0 && <p className="px-2 py-1 text-xs text-muted">No match.</p>}
         {shown.map((o) => (
-          <label key={o.value} className="flex items-center gap-2 rounded px-2 py-1 text-[13px] hover:bg-hover">
+          <label key={o.value} className="flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-hover">
             <input type="checkbox" className="check" disabled={disabled} checked={selected.includes(o.value)}
               onChange={(e) => onChange(e.target.checked ? [...selected, o.value] : selected.filter((x) => x !== o.value))} />
             {o.label}
           </label>
         ))}
       </div>
-      {selected.length > 0 && <p className="border-t border-line px-2.5 py-1 text-[11px] text-muted">{selected.length} selected</p>}
+      {selected.length > 0 && <p className="border-t border-line px-2.5 py-1 text-xs text-muted">{selected.length} selected</p>}
     </div>
   );
 }
@@ -207,26 +207,4 @@ export function useFormSeed<T extends FieldValues>(initial: T) {
   const onValues = useCallback((v: FieldValues) => setValues((before) => (JSON.stringify(before) === JSON.stringify(v) ? before : { ...before, ...v })), []);
   const patch = (change: Partial<T>) => setSeed((s) => ({ n: s.n + 1, defaults: { ...s.defaults, ...values, ...change } }));
   return { key: seed.n, defaults: seed.defaults, values, onValues, patch };
-}
-
-/** A button that opens a form in a dialog and closes it when the submit succeeds. */
-export function FormButton({ label, title, variant, small, wide, children, onOpenChange, ...form }: Omit<Props, "onCancel"> & {
-  label: ReactNode; title: string; variant?: "primary" | "secondary" | "ghost" | "danger"; small?: boolean; wide?: boolean;
-  children?: ReactNode; onOpenChange?: (open: boolean) => void;
-}) {
-  const [open, setOpenState] = useState(false);
-  const setOpen = (v: boolean) => { setOpenState(v); onOpenChange?.(v); };
-  return (
-    <>
-      <Button variant={variant} small={small} onClick={() => setOpen(true)}>{label}</Button>
-      {open && (
-        <Modal title={title} wide={wide} onClose={() => setOpen(false)}>
-          {children}
-          <Form {...form} onCancel={() => setOpen(false)} onSubmit={async (v, reset) => {
-            if ((await form.onSubmit(v, reset)) !== false) setOpen(false);
-          }} />
-        </Modal>
-      )}
-    </>
-  );
 }

@@ -12,7 +12,6 @@ import { can, canp, canRescheduleMeeting, canScheduleMeeting, isClient, isTeam, 
 import { actionSchema, noteSchema, nullable } from "@/lib/schemas";
 import { weekOf } from "@/lib/metrics";
 import type { ActionItem, Attachment, Meeting, MeetingNote, Participant } from "@/lib/types";
-import { DataTable, type Column } from "../data-table";
 import { MeetingDialog, NewMeetingButton } from "../dialogs/meeting-dialog";
 import { CancelMeetingDialog, CopyLinkButton, ZoomSyncNotice, useCopyLink, type SyncDetail } from "./meeting-zoom";
 import { Modal, useFeedback } from "../feedback";
@@ -102,6 +101,7 @@ export function MeetingTable({ meetings: source, attendance: invited, newestFirs
     { key: "from", label: "From", type: "date" },
     { key: "to", label: "Until", type: "date" },
   ];
+  const [shown, setShown] = useState(40);
   const q = term.trim().toLowerCase();
   const rows = meetings.filter((m) => (!q || m.title.toLowerCase().includes(q)) && (!values.project || m.project_id === values.project) && (!values.type || m.meeting_type === values.type) &&
     (!values.status || m.status === values.status) && (!values.participant || people.get(m.id)?.includes(values.participant)) &&
@@ -111,29 +111,41 @@ export function MeetingTable({ meetings: source, attendance: invited, newestFirs
   const join = (m: Meeting) => (joinUrl(m) ? <a href={joinUrl(m)} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", true)}>Join<ExternalLink size={11} aria-hidden /></a> : null);
   const state = (m: Meeting) => { const s = meetingState(m); return <Badge dot tone={s.tone}>{s.label}</Badge>; };
   const repeats = (m: Meeting) => (m.series_id ? <span title={describeRule(m.series_rule)}><Repeat size={12} className="inline" aria-hidden /> {m.series_rule ? describeRule(m.series_rule) : "Repeats"}</span> : null);
-  const columns: Column<Meeting>[] = [
-    { key: "title", header: "Meeting", sort: (m) => m.title.toLowerCase(), className: "w-full min-w-44", cell: (m) => <div className="max-w-sm"><Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link><p className="truncate text-[11px] text-faint">{optionOf(MEETING_TYPES, m.meeting_type).label}{m.series_id && <> · {repeats(m)}</>}</p></div> },
-    { key: "project", header: "Project", from: "xl", sort: projectName, cell: (m) => <span className="whitespace-nowrap text-muted">{projectName(m)}</span> },
-    { key: "date", header: "Date", sort: (m) => m.starts_at, cell: (m) => <span className="whitespace-nowrap">{fmtDate(dateKey(m.starts_at, zone))}</span> },
-    { key: "time", header: "Time", from: "md", cell: (m) => <span className="whitespace-nowrap tabular-nums">{fmtTime(m.starts_at, zone)}–{fmtTime(m.ends_at, zone)}<span className="block text-[11px] text-faint">{durationLabel(minutesOf(m))} · {zone}</span></span> },
-    { key: "organizer", header: "Organizer", from: "2xl", sort: (m) => nameOf(m.organizer_id) ?? "~", cell: (m) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(m.organizer_id)} empty="—" /></span> },
-    { key: "people", header: "Attendees", from: "lg", sort: (m) => attendees(m).length, cell: (m) => <span className="flex items-center gap-1.5"><AvatarGroup names={attendees(m)} /><span className="text-[11px] text-faint">{attendees(m).length}</span></span> },
-    { key: "status", header: "Status", from: "md", sort: (m) => meetingState(m).label, cell: state },
-    { key: "link", header: "Link", from: "lg", cell: (m) => join(m) ?? <span className="text-faint">—</span> },
-    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => <MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /> },
-  ];
+  // A schedule reads in time order, a day at a time.
+  const ordered = [...rows].sort((a, b) => (newestFirst ? b.starts_at.localeCompare(a.starts_at) : a.starts_at.localeCompare(b.starts_at)));
+  const days: [string, Meeting[]][] = [];
+  for (const m of ordered.slice(0, shown)) {
+    const day = dateKey(m.starts_at, zone);
+    if (days.at(-1)?.[0] === day) days.at(-1)![1].push(m);
+    else days.push([day, [m]]);
+  }
+  const today = todayIn(zone);
   return (
     <>
       <Toolbar><SearchInput value={term} onChange={setTerm} placeholder="Search meetings" /><Filters defs={defs} values={values} onChange={change} /></Toolbar>
       <ActiveFilters defs={defs} values={values} onChange={change} />
-      <DataTable label="Meetings" rows={rows} columns={columns} rowKey={(m) => m.id} href={(m) => `${base}/meetings/${m.id}`} initialSort={{ key: "date", desc: newestFirst }}
-        empty={meetings.length === 0 ? <Empty icon={Video} title="No meetings here" action={<NewMeetingButton />} /> : <Empty icon={SearchX} title="No meetings match" />}
-        card={(m) => (
-          <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link><p className="text-[11px] text-faint">{fmtDateTime(m.starts_at, zone)} ({zone}) · {durationLabel(minutesOf(m))}</p>
-            <p className="text-[11px] text-faint">{projectName(m)} · {nameOf(m.organizer_id) ?? "No organiser"} · {attendees(m).length} attending{m.series_id && <> · {repeats(m)}</>}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">{state(m)}<AvatarGroup names={attendees(m)} />{join(m)}</div></div>
-            <MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /></div>
-        )} />
+      {rows.length === 0 ? <div className="card">{meetings.length === 0 ? <Empty icon={Video} title="No meetings here" action={<NewMeetingButton />} /> : <Empty icon={SearchX} title="No meetings match" />}</div> : (
+        <div className="space-y-4">
+          {days.map(([day, list]) => (
+            <section key={day} aria-labelledby={`day-${day}`}>
+              <h2 id={`day-${day}`} className="mb-1.5 text-xs font-semibold text-muted">{day === today && "Today · "}{longDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h2>
+              <ol className="card divide-y divide-line">
+                {list.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
+                    <p className="w-24 shrink-0 text-sm whitespace-nowrap tabular-nums">{fmtTime(m.starts_at, zone)}–{fmtTime(m.ends_at, zone)}<span className="block text-xs text-faint">{durationLabel(minutesOf(m))}</span></p>
+                    <div className="min-w-0 flex-1 basis-48">
+                      <Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link>
+                      <p className="text-xs text-faint">{optionOf(MEETING_TYPES, m.meeting_type).label} · {projectName(m)} · {nameOf(m.organizer_id) ?? "No organiser"} · {attendees(m).length} attending{m.series_id && <> · {repeats(m)}</>}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">{state(m)}<AvatarGroup names={attendees(m)} />{join(m)}<MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /></div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+          {rows.length > shown && <div className="text-center"><Button onClick={() => setShown((n) => n + 40)}>Show {Math.min(40, rows.length - shown)} more</Button></div>}
+        </div>
+      )}
     </>
   );
 }
@@ -181,7 +193,7 @@ export function Calendar({ meetings: source, attendance: invited, view, date }: 
 
   const event = (m: Meeting, detailed?: boolean) => (
     <Link key={m.id} href={`${base}/meetings/${m.id}`} title={`${m.title} · ${fmtTime(m.starts_at, zone)} · ${projectOf(m.project_id)?.name ?? "Workspace"}`}
-      className={clsx("block min-w-0 rounded border-l-2 border-accent bg-accent-soft px-1.5 py-1 text-[11px] leading-tight hover:brightness-95", m.status === "cancelled" && "line-through opacity-55", m.status === "completed" && "!border-faint !bg-surface-2")}>
+      className={clsx("block min-w-0 rounded border-l-2 border-accent bg-accent-soft px-1.5 py-1 text-xs leading-tight hover:brightness-95", m.status === "cancelled" && "line-through opacity-55", m.status === "completed" && "!border-faint !bg-surface-2")}>
       <span className="block truncate"><span className="tabular-nums text-muted">{fmtTime(m.starts_at, zone)}</span> <span className="font-medium">{m.title}</span></span>
       {detailed && <span className="mt-0.5 block truncate text-muted">{projectOf(m.project_id)?.name ?? "Workspace"} · {optionOf(MEETING_TYPES, m.meeting_type).label}</span>}
       {detailed && <span className="mt-1 block"><AvatarGroup names={attendance.filter((a) => a.meeting_id === m.id).map((a) => nameOf(a.user_id)!)} max={4} size={18} empty="" /></span>}
@@ -189,7 +201,7 @@ export function Calendar({ meetings: source, attendance: invited, view, date }: 
   );
   const dayNumber = (d: string) => (
     <Link href={href("day", d)} aria-label={longDate(d, { day: "numeric", month: "long" })} aria-current={d === today ? "date" : undefined}
-      className={clsx("inline-flex size-5 items-center justify-center rounded-full text-[11px] hover:bg-hover", d === today ? "bg-accent font-semibold text-accent-fg hover:bg-accent-hover" : "text-muted")}>{Number(d.slice(8))}</Link>
+      className={clsx("inline-flex size-5 items-center justify-center rounded-full text-xs hover:bg-hover", d === today ? "bg-accent font-semibold text-accent-fg hover:bg-accent-hover" : "text-muted")}>{Number(d.slice(8))}</Link>
   );
   const addButton = (d: string, className?: string) => creatable && <IconButton label={`Schedule a meeting on ${longDate(d, { day: "numeric", month: "long" })}`} className={clsx("!size-5", className)} onClick={() => setAdding(d)}><Plus size={12} /></IconButton>;
   const dayList = (days: string[], emptyTitle: string) => days.every((d) => !byDay.has(d)) ? <Empty icon={CalendarDays} title={emptyTitle} /> : (
@@ -291,11 +303,11 @@ export function ActionItems({ items, canAdd, canEditAll, meetingId, meetingProje
             const late = i.status === "open" && i.due_date && i.due_date < today;
             return (
               <li key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
-                <input type="checkbox" aria-label={`Mark "${i.title}" ${i.status === "done" ? "open" : "done"}`} className="check" checked={i.status === "done"} disabled={busy || !isWritable(ws) || !(amend || mine || (showMeeting && can(ws, "project.access_all") && can(ws, "meeting.manage")))}
-                  onChange={(e) => { const status = e.target.checked ? "done" : "open"; void run((db) => mustAffect(db.from("action_items").update({ status }).eq("id", i.id).select("id")), status === "done" ? "Marked done" : "Reopened", { optimistic: { table: "action_items", id: i.id, patch: { status } }, sound: status === "done" ? "complete" : undefined }); }} />
+                <label className="grid shrink-0 place-items-center pointer-coarse:-my-2 pointer-coarse:min-w-11"><input type="checkbox" aria-label={`Mark "${i.title}" ${i.status === "done" ? "open" : "done"}`} className="check" checked={i.status === "done"} disabled={busy || !isWritable(ws) || !(amend || mine || (showMeeting && can(ws, "project.access_all") && can(ws, "meeting.manage")))}
+                  onChange={(e) => { const status = e.target.checked ? "done" : "open"; void run((db) => mustAffect(db.from("action_items").update({ status }).eq("id", i.id).select("id")), status === "done" ? "Marked done" : "Reopened", { optimistic: { table: "action_items", id: i.id, patch: { status } }, sound: status === "done" ? "complete" : undefined }); }} /></label>
                 <div className="min-w-44 flex-1">
-                  <p className={clsx("text-[13px]", i.status === "done" && "text-muted line-through")}>{i.title}</p>
-                  {showMeeting && <Link href={`/w/${ws.workspace.id}/meetings/${i.meeting_id}`} className="text-[11px] text-faint hover:underline">{titles?.[i.meeting_id] ?? "Open meeting"}</Link>}
+                  <p className={clsx("text-sm", i.status === "done" && "text-muted line-through")}>{i.title}</p>
+                  {showMeeting && <Link href={`/w/${ws.workspace.id}/meetings/${i.meeting_id}`} className="text-xs text-faint hover:underline">{titles?.[i.meeting_id] ?? "Open meeting"}</Link>}
                 </div>
                 <Person name={nameOf(i.assignee_id)} />
                 {i.due_date && (late ? <Badge tone="danger">Overdue · {fmtDate(i.due_date)}</Badge> : <span className="text-xs text-muted">{fmtDate(i.due_date)}</span>)}
@@ -346,7 +358,7 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
   const title = kind === "minutes" ? "Minutes of meeting" : "Decisions";
   return (
     <Card title={title} flush actions={canWrite && <Button small onClick={() => setEditing("new")}><Plus size={13} />Add</Button>}>
-      {list.length === 0 ? <p className="px-4 py-3 text-[13px] text-faint">{kind === "minutes" ? "No notes recorded." : "No decisions recorded."}</p> : (
+      {list.length === 0 ? <p className="px-4 py-3 text-sm text-faint">{kind === "minutes" ? "No notes recorded." : "No decisions recorded."}</p> : (
         <ul className="divide-y divide-line">
           {list.map((n) => (
             <li key={n.id} className="px-4 py-3">
@@ -360,7 +372,7 @@ function Notes({ meetingId, notes, kind, canWrite, canEditAll }: { meetingId: st
                   </span>
                 )}
               </div>
-              <p className="text-[13px] leading-6 break-words whitespace-pre-wrap">{n.body}</p>
+              <p className="text-sm leading-6 break-words whitespace-pre-wrap">{n.body}</p>
             </li>
           ))}
         </ul>
@@ -397,7 +409,7 @@ function EmailState({ email }: { email: MeetingEmail }) {
     : email.status === "failed" ? ["danger" as const, "Email failed"]
     : email.status === "skipped" ? ["neutral" as const, "Not emailed"]
     : ["info" as const, "Email waiting"];
-  return <p className={clsx("text-[11px]", tone === "danger" ? "text-danger" : "text-faint")} title={email.error ?? undefined}>{label}{email.error && email.status !== "sent" ? `: ${email.error}` : ""}</p>;
+  return <p className={clsx("text-xs", tone === "danger" ? "text-danger" : "text-faint")} title={email.error ?? undefined}>{label}{email.error && email.status !== "sent" ? `: ${email.error}` : ""}</p>;
 }
 
 export function MeetingView({ meeting: source, participants: invited, notes, actions, files, invitations = [], sync = null, guests = [] }: { meeting: Meeting; participants: Participant[]; notes: MeetingNote[]; actions: ActionItem[]; files: Attachment[]; invitations?: MeetingEmail[]; sync?: SyncDetail | null; guests?: string[] }) {
@@ -426,8 +438,8 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
       <div className="mb-4 flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1 basis-72">
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted"><Badge dot tone={state.tone}>{state.label}</Badge>{zoom && <Badge tone="info">Zoom</Badge>}<Status options={MEETING_TYPES} value={meeting.meeting_type} /><span>{projectOf(meeting.project_id)?.name ?? "Whole workspace"}</span></p>
-          <h1 className="mt-1.5 text-[21px] leading-7 font-semibold tracking-tight break-words">{meeting.title}</h1>
-          <p className="mt-1 text-[13px] text-muted">{fmtDate(dateKey(meeting.starts_at, zone))} · {fmtTime(meeting.starts_at, zone)} – {fmtTime(meeting.ends_at, zone)} ({zone})</p>
+          <h1 className="mt-1.5 text-title font-semibold tracking-tight break-words">{meeting.title}</h1>
+          <p className="mt-1 text-sm text-muted">{fmtDate(dateKey(meeting.starts_at, zone))} · {fmtTime(meeting.starts_at, zone)} – {fmtTime(meeting.ends_at, zone)} ({zone})</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {url && <a className={buttonClass("primary")} href={url} target="_blank" rel="noopener noreferrer"><Video size={14} />Join meeting</a>}
@@ -449,7 +461,7 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
       {zoom && meeting.sync_status !== "synced" && <div className="mb-4"><ZoomSyncNotice meeting={meeting} detail={sync} manages={reschedules} /></div>}
       {mine && meeting.status === "scheduled" && isWritable(ws) && (
         <div className="card mb-4 flex flex-wrap items-center gap-2 px-4 py-2.5">
-          <p className="mr-auto text-[13px]">Your response: <strong className="capitalize">{mine.response}</strong></p>
+          <p className="mr-auto text-sm">Your response: <strong className="capitalize">{mine.response}</strong></p>
           {(["accepted", "declined"] as const).filter((r) => r !== mine.response).map((r) => (
             <Button key={r} small variant={r === "accepted" ? "primary" : "secondary"} disabled={busy} onClick={() => void run((db) => mustAffect(db.from("meeting_participants").update({ response: r }).eq("meeting_id", meeting.id).eq("user_id", ws.userId).select("user_id")), "Response saved", { optimistic: { table: "attendance", id: attendanceId(mine), patch: { response: r } } })}>{r === "accepted" ? "Accept" : "Decline"}</Button>
           ))}
@@ -458,15 +470,15 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_19rem] 2xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
           <Card title="Agenda">
-            {meeting.description && <p className="mb-3 border-b border-line pb-3 text-[13px] whitespace-pre-wrap text-muted">{meeting.description}</p>}
-            {meeting.agenda ? <p className="text-[13px] leading-6 break-words whitespace-pre-wrap">{meeting.agenda}</p> : <p className="text-[13px] text-faint">No agenda yet.</p>}
+            {meeting.description && <p className="mb-3 border-b border-line pb-3 text-sm whitespace-pre-wrap text-muted">{meeting.description}</p>}
+            {meeting.agenda ? <p className="text-sm leading-6 break-words whitespace-pre-wrap">{meeting.agenda}</p> : <p className="text-sm text-faint">No agenda yet.</p>}
           </Card>
           <Notes meetingId={meeting.id} notes={notes} kind="minutes" canWrite={canWrite} canEditAll={canEditMeeting} />
           <Notes meetingId={meeting.id} notes={notes} kind="decision" canWrite={canWrite} canEditAll={canEditMeeting} />
           <ActionItems items={actions} meetingId={meeting.id} meetingProject={meeting.project_id} canAdd={canWrite} canEditAll={canEditMeeting} />
           <Files title="Meeting files" place={{ type: "meeting", id: meeting.id, projectId: meeting.project_id, canContribute: canWrite, canEditMeeting }} files={files} />
         </div>
-        <aside className="min-w-0 space-y-4">
+        <aside aria-label="Meeting details" className="min-w-0 space-y-4">
           <Card title="Details"><dl>
             <Row label="Project">{projectOf(meeting.project_id)?.name ?? "Whole workspace"}</Row>
             <Row label="Organizer"><Person name={nameOf(meeting.organizer_id)} empty="—" /></Row>
@@ -474,7 +486,7 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
             <Row label="Your time">{fmtTime(meeting.starts_at, zone)} – {fmtTime(meeting.ends_at, zone)}</Row>
             {meeting.timezone !== zone && <Row label="Meeting zone">{fmtTime(meeting.starts_at, meeting.timezone)} – {fmtTime(meeting.ends_at, meeting.timezone)} ({meeting.timezone})</Row>}
             <Row label="Duration">{durationLabel(minutesOf(meeting))}</Row>
-            {zoom && <Row label="Repeats">{describeRule(meeting.series_rule)}{meeting.is_exception && meeting.series_id && <span className="block text-[11px] text-faint">This occurrence was changed on its own</span>}</Row>}
+            {zoom && <Row label="Repeats">{describeRule(meeting.series_rule)}{meeting.is_exception && meeting.series_id && <span className="block text-xs text-faint">This occurrence was changed on its own</span>}</Row>}
             <Row label="Link">{url ? <a className="break-all text-accent-text hover:underline" href={url} target="_blank" rel="noopener noreferrer">{url}</a> : <span className="text-faint">{zoom && meeting.status === "scheduled" ? "Not ready yet" : "—"}</span>}</Row>
           </dl></Card>
           <Card title={`Participants (${participants.length})`} flush
@@ -482,15 +494,15 @@ export function MeetingView({ meeting: source, participants: invited, notes, act
             <ul className="divide-y divide-line">{participants.map((p) => {
               const email = invitations.find((i) => i.user_id === p.user_id);
               return (
-                <li key={p.user_id} className="px-4 py-2 text-[13px]">
+                <li key={p.user_id} className="px-4 py-2 text-sm">
                   <div className="flex items-center justify-between gap-2"><Person name={nameOf(p.user_id)} /><Badge dot tone={p.response === "accepted" ? "success" : p.response === "declined" ? "danger" : "neutral"}>{p.response}</Badge></div>
                   {email && <EmailState email={email} />}
                 </li>
               );
             })}</ul>
           </Card>
-          {guests.length > 0 && <Card title={`Outside guests (${guests.length})`} flush><ul className="divide-y divide-line">{guests.map((g) => <li key={g} className="px-4 py-2 text-[13px] break-all">{g}</li>)}</ul></Card>}
-          {!!sync?.skipped.length && <Card title="Not invited by email" flush><ul className="divide-y divide-line">{sync.skipped.map((s) => <li key={s.name} className="px-4 py-2 text-[13px]"><span className="break-all">{s.name}</span><span className="block text-[11px] text-faint">{blockReason(s.reason)}</span></li>)}</ul></Card>}
+          {guests.length > 0 && <Card title={`Outside guests (${guests.length})`} flush><ul className="divide-y divide-line">{guests.map((g) => <li key={g} className="px-4 py-2 text-sm break-all">{g}</li>)}</ul></Card>}
+          {!!sync?.skipped.length && <Card title="Not invited by email" flush><ul className="divide-y divide-line">{sync.skipped.map((s) => <li key={s.name} className="px-4 py-2 text-sm"><span className="break-all">{s.name}</span><span className="block text-xs text-faint">{blockReason(s.reason)}</span></li>)}</ul></Card>}
           {!canScheduleMeeting(ws) && !canWrite && !isClient(ws) && <p className="text-xs text-muted">Only the organizer, project managers and admins can change this meeting.</p>}
         </aside>
       </div>

@@ -14,7 +14,7 @@ export default function Setup() {
       <p className="mt-3 text-sm text-muted">The app needs a Supabase project before it can run.</p>
       <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm">
         <li>Create a free project at supabase.com.</li>
-        <li>Run the SQL in <code>supabase/migrations</code> (see the README).</li>
+        <li>Create the database: run <code>npm run db:bundle</code> and paste <code>supabase/all.sql</code> into the SQL Editor (see SETUP.md).</li>
         <li>Copy <code>.env.example</code> to <code>.env.local</code> and fill in the project URL and keys.</li>
         <li>Restart the app.</li>
       </ol>

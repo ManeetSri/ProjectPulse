@@ -70,9 +70,9 @@ export default async function SprintPage({ params }: { params: Promise<{ workspa
       <Crumbs items={[{ label: "Sprints", href: "/sprints" }, ...(shared ? [] : [{ label: project.name, href: `/projects/${project.id}?tab=sprints` }]), { label: sprint.name }]} />
       <PageHeader title={sprint.name}
         description={<span className="inline-flex flex-wrap items-center gap-2"><Status options={SPRINT_STATUSES} value={shown.status} /><span>{projectNames}</span><span aria-hidden>·</span><span>{fmtDate(sprint.start_date)} – {fmtDate(sprint.end_date)}</span></span>}
-        actions={<>{shown.status !== "completed" && <NewTaskButton defaults={{ project_id: project.id, sprint_id: sprint.id }} label="Add task" />}<SprintActions sprint={shown} siblings={siblings} mayManage={share?.can_manage} afterDelete={`/w/${workspaceId}/sprints${shared ? "" : `?project=${project.id}`}`} /></>} />
+        actions={<>{shown.status !== "completed" && <NewTaskButton defaults={{ project_id: project.id, sprint_id: sprint.id }} label="Add task" secondary />}<SprintActions sprint={shown} siblings={siblings} mayManage={share?.can_manage} afterDelete={`/w/${workspaceId}/sprints${shared ? "" : `?project=${project.id}`}`} /></>} />
       {share?.hidden && <div className="mb-4"><Notice>This sprint also covers projects you cannot open. The figures and tasks here are from yours only.</Notice></div>}
-      {sprint.goal && <p className="card mb-4 px-4 py-2.5 text-[13px]"><span className="mr-2 text-xs font-semibold text-muted">Goal</span>{sprint.goal}</p>}
+      {sprint.goal && <p className="card mb-4 px-4 py-2.5 text-sm"><span className="mr-2 text-xs font-semibold text-muted">Goal</span>{sprint.goal}</p>}
       <Metrics className="mb-4" items={[
         { label: "Total tasks", value: total, hint: percent(done, total) === null ? "No tasks" : `${percent(done, total)}% complete`, icon: ListTodo },
         { label: "Completed", value: done, icon: CheckCircle2 },

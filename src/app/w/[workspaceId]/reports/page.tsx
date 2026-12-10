@@ -1,7 +1,8 @@
+import { FoldOnPhone } from "@/components/fold";
 import { AccessDenied } from "@/components/access-denied";
 import Link from "next/link";
 import { Chart } from "@/components/charts";
-import { BarList, Button, buttonClass, Card, Empty, Metrics, Notice, PageHeader, Person, Progress, Status, Tabs, textLink } from "@/components/ui";
+import { BarList, Button, buttonClass, Card, Empty, Metrics, Notice, PageHeader, Person, Progress, Status, Tabs, textLink, rowLink } from "@/components/ui";
 import { BUG_DONE, MEETING_TYPES, PROJECT_STATUSES, TASK_TYPES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace } from "@/lib/data";
 import { addDays, dateKey, fmtDate, percent, todayIn } from "@/lib/format";
@@ -79,8 +80,8 @@ export default async function Reports({ params, searchParams }: { params: Promis
       <summary className={`${buttonClass()} list-none [&::-webkit-details-marker]:hidden ${chosen.length ? "!border-accent" : ""}`}>{label}: {chosen.length ? `${chosen.length} selected` : "all"}</summary>
       <fieldset className="absolute z-20 mt-1 w-52 space-y-1 rounded-lg border border-line-strong bg-elevated p-2.5 shadow-pop">
         <legend className="sr-only">{label}</legend>
-        {options.map((o) => <label key={o.value} className="flex items-center gap-2 text-[13px]"><input type="checkbox" className="check" name={name} value={o.value} defaultChecked={chosen.includes(o.value)} />{o.label}</label>)}
-        <p className="border-t border-line pt-1.5 text-[11px] text-muted">Press Apply to update.</p>
+        {options.map((o) => <label key={o.value} className="flex items-center gap-2 text-sm"><input type="checkbox" className="check" name={name} value={o.value} defaultChecked={chosen.includes(o.value)} />{o.label}</label>)}
+        <p className="border-t border-line pt-1.5 text-xs text-muted">Press Apply to update.</p>
       </fieldset>
     </details>
   );
@@ -111,7 +112,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
             const own = tasks.filter((t) => t.project_id === p.id);
             const n = own.filter((t) => t.status === "done").length;
             const late = overdue.filter((t) => t.project_id === p.id).length;
-            return <tr key={p.id}><td className="w-full min-w-36 font-medium"><Link href={`/w/${workspaceId}/projects/${p.id}`} className="hover:text-accent-text">{p.name}</Link></td><td className="hidden md:table-cell"><Status options={PROJECT_STATUSES} value={p.status} /></td><td className="whitespace-nowrap tabular-nums">{n}/{own.length}</td><td className={late ? "font-medium text-danger tabular-nums" : "tabular-nums"}>{late}</td><td className="hidden tabular-nums md:table-cell">{openBugs.filter((b) => b.project_id === p.id).length}</td><td className="hidden whitespace-nowrap lg:table-cell">{fmtDate(p.deadline)}</td><td><Progress value={percent(n, own.length)} /></td></tr>;
+            return <tr key={p.id}><td className="w-full min-w-36 font-medium"><Link href={`/w/${workspaceId}/projects/${p.id}`} className={rowLink}>{p.name}</Link></td><td className="hidden md:table-cell"><Status options={PROJECT_STATUSES} value={p.status} /></td><td className="whitespace-nowrap tabular-nums">{n}/{own.length}</td><td className={late ? "font-medium text-danger tabular-nums" : "tabular-nums"}>{late}</td><td className="hidden tabular-nums md:table-cell">{openBugs.filter((b) => b.project_id === p.id).length}</td><td className="hidden whitespace-nowrap lg:table-cell">{fmtDate(p.deadline)}</td><td><Progress value={percent(n, own.length)} /></td></tr>;
           })}
         </tbody></table></div>
       )}
@@ -145,7 +146,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <Card title="Planned vs completed, with carryover" flush className="lg:col-span-2">
           {done.length === 0 ? <Empty compact title="No completed sprints in this period" /> : (
             <div className="overflow-x-auto"><table className="table"><thead><tr><th>Sprint</th><th>Planned</th><th>Completed</th><th>Carried over</th><th className="w-40">Completion</th></tr></thead><tbody>
-              {done.map((s) => <tr key={s.id}><td className="w-full min-w-36 font-medium"><Link href={`/w/${workspaceId}/sprints/${s.id}`} className="hover:text-accent-text">{s.name}</Link></td><td>{s.committed_tasks}</td><td>{s.completed_tasks}</td><td>{s.carried_tasks}</td><td><Progress value={percent(s.completed_tasks, s.committed_tasks)} /></td></tr>)}
+              {done.map((s) => <tr key={s.id}><td className="w-full min-w-36 font-medium"><Link href={`/w/${workspaceId}/sprints/${s.id}`} className={rowLink}>{s.name}</Link></td><td>{s.committed_tasks}</td><td>{s.completed_tasks}</td><td>{s.carried_tasks}</td><td><Progress value={percent(s.completed_tasks, s.committed_tasks)} /></td></tr>)}
             </tbody></table></div>
           )}
         </Card>
@@ -209,7 +210,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
           {items.length === 0 ? <Empty compact title="No follow-ups in this period" /> : (
             <div className="space-y-3">
               <Progress value={percent(items.filter((a) => a.status === "done").length, items.length)} label="Follow-ups completed" />
-              <p className="text-[13px] text-muted">{items.filter((a) => a.status === "done").length} of {items.length} done · {items.filter((a) => a.status === "open" && a.due_date && a.due_date < today).length} overdue</p>
+              <p className="text-sm text-muted">{items.filter((a) => a.status === "done").length} of {items.length} done · {items.filter((a) => a.status === "open" && a.due_date && a.due_date < today).length} overdue</p>
             </div>
           )}
         </Card>
@@ -236,6 +237,7 @@ export default async function Reports({ params, searchParams }: { params: Promis
       <PageHeader title="Reports" description="Calculated from the records you can access. Nothing is estimated or filled in."
         actions={can(ctx, "workspace.export") && <Link href={`/w/${workspaceId}/export`} className={buttonClass()}>Export data</Link>} />
       <Tabs label="Report sections" active={tab} items={TABS.map(([key, label]) => ({ key, label, href: `${base}?${new URLSearchParams([...keep, ["tab", key]])}` }))} />
+      <FoldOnPhone label={`Filters · ${fmtDate(from)} – ${fmtDate(to)}`}>
       <form className="card mb-4 flex flex-wrap items-end gap-3 p-3" method="get" key={keep.toString()}>
         <input type="hidden" name="tab" value={tab} />
         {select("project", "Project", project?.id, ctx.projects.map((p) => ({ value: p.id, label: p.name })), "All projects")}
@@ -247,8 +249,9 @@ export default async function Reports({ params, searchParams }: { params: Promis
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={to} className="control" /></label>
         <Button type="submit" variant="primary">Apply</Button>
         <Link href={`${base}?tab=${tab}`} className={buttonClass("ghost")}>Reset filters</Link>
-        <span className="ml-auto flex items-center gap-3 text-xs text-muted">{[7, 30, 90].map((d) => <Link key={d} className={textLink} href={preset(d)}>{d} days</Link>)}<span>{fmtDate(from)} – {fmtDate(to)}</span></span>
+        <span className="ml-auto flex items-center gap-3 text-xs whitespace-nowrap text-muted">{[7, 30, 90].map((d) => <Link key={d} className={textLink} href={preset(d)}>{d} days</Link>)}<span>{fmtDate(from)} – {fmtDate(to)}</span></span>
       </form>
+      </FoldOnPhone>
       {(taskStatus.length > 0 || bugStatus.length > 0) && (
         <div className="mb-3"><Notice>Showing only {[taskStatus.length && `tasks in ${taskStatus.map((v) => flow.taskStatuses.find((s) => s.value === v)!.label).join(", ")}`, bugStatus.length && `bugs in ${bugStatus.map((v) => flow.bugStatuses.find((s) => s.value === v)!.label).join(", ")}`].filter(Boolean).join(" and ")}. Sprint velocity uses saved snapshots, which status filters do not change.</Notice></div>
       )}

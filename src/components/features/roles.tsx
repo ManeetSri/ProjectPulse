@@ -82,7 +82,7 @@ export function Roles({ data }: { data: PermissionData }) {
                   <tr><td colSpan={roles.length + 1} className="!h-auto !bg-surface-2 !py-1.5 text-xs font-semibold capitalize">{c}</td></tr>
                   {shown.filter((p) => p.category === c).map((p) => (
                     <tr key={p.key}>
-                      <td className="min-w-56">{p.description}<span className="block font-mono text-[11px] text-faint">{p.key}</span></td>
+                      <td className="min-w-56">{p.description}<span className="block font-mono text-xs text-faint">{p.key}</span></td>
                       {roles.map(({ value: role }) => {
                         const o = override(role, p.key);
                         const on = holds(role, p);
@@ -91,13 +91,13 @@ export function Roles({ data }: { data: PermissionData }) {
                         return (
                           <td key={role} className="text-center">
                             {!possible ? <span className="text-faint" title="This role can never hold this permission">—<span className="sr-only">Not possible</span></span> : (
-                              <input type="checkbox" aria-label={`${optionOf(ROLES, role).label}: ${p.description}`} checked={on} disabled={!editable || busy}
+                              <label className="grid place-items-center pointer-coarse:min-w-11"><input type="checkbox" aria-label={`${optionOf(ROLES, role).label}: ${p.description}`} checked={on} disabled={!editable || busy}
                                 className={`check ${o ? "outline-2 outline-offset-2 outline-warning" : ""}`}
                                 onChange={async (e) => {
                                   const next = e.target.checked;
                                   if (!(await confirm({ title: `${next ? "Grant" : "Revoke"} for ${optionOf(ROLES, role).label}?`, body: `${p.description}. Applies to everyone with that role in this workspace.`, confirmLabel: next ? "Grant" : "Revoke" }))) return;
                                   await set(role, p.key, next === base(role, p.key) ? null : next, "Permission updated");
-                                }} />
+                                }} /></label>
                             )}
                           </td>
                         );
@@ -113,7 +113,7 @@ export function Roles({ data }: { data: PermissionData }) {
           <div className="card mt-3 divide-y divide-line">
             <p className="px-4 py-2 text-xs font-semibold">Customisations</p>
             {data.overrides.map((o) => (
-              <div key={`${o.role}-${o.permission}`} className="flex flex-wrap items-center gap-2 px-4 py-2 text-[13px]">
+              <div key={`${o.role}-${o.permission}`} className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm">
                 <Status options={ROLES} value={o.role} /><span className="min-w-0 flex-1">{o.allowed ? "Granted" : "Revoked"} <span className="font-mono text-xs">{o.permission}</span></span>
                 <Button small disabled={busy || ROLE_RANK[o.role] >= ROLE_RANK[ws.role]} onClick={() => void set(o.role, o.permission, null, "Default restored")}><RotateCcw size={12} />Use default</Button>
               </div>
@@ -123,7 +123,7 @@ export function Roles({ data }: { data: PermissionData }) {
       </section>
 
       <Card title="Project roles" flush>
-        <dl className="divide-y divide-line">{data.projectRoles.filter((r) => PROJECT_ROLES.some((o) => o.value === r.key)).map((r) => <div key={r.key} className="flex flex-wrap gap-x-4 px-4 py-2.5 text-[13px]"><dt className="w-36 font-medium">{r.label}</dt><dd className="min-w-0 flex-1 basis-60 text-muted">{r.description}</dd></div>)}</dl>
+        <dl className="divide-y divide-line">{data.projectRoles.filter((r) => PROJECT_ROLES.some((o) => o.value === r.key)).map((r) => <div key={r.key} className="flex flex-wrap gap-x-4 px-4 py-2.5 text-sm"><dt className="w-36 font-medium">{r.label}</dt><dd className="min-w-0 flex-1 basis-60 text-muted">{r.description}</dd></div>)}</dl>
         <p className="border-t border-line px-4 py-2 text-xs text-muted">A project role is set on a project&apos;s Team tab and decides what that person may do there. Without one, their workspace role applies. Only a workspace admin can make someone a project manager.</p>
       </Card>
     </div>

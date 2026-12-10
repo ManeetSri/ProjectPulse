@@ -89,7 +89,7 @@ export default async function Audit({ params, searchParams }: { params: Promise<
             {entries.map((e) => (
               <li key={e.id}>
                 <details className="group">
-                  <summary className="flex list-none flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-[13px] hover:bg-hover [&::-webkit-details-marker]:hidden">
+                  <summary className="flex list-none flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2 text-sm hover:bg-hover [&::-webkit-details-marker]:hidden">
                     <ChevronRight size={14} aria-hidden className="shrink-0 text-faint transition-transform group-open:rotate-90" />
                     <span className="w-40 shrink-0 text-xs tabular-nums text-muted">{when.format(new Date(e.created_at))}</span>
                     <span className="flex min-w-0 flex-1 basis-48 items-center gap-2"><Avatar name={actor(e)} size={20} /><span className="truncate"><span className="font-medium">{actor(e)}</span> <span className="text-muted">· {e.metadata.label ?? words(e.entity_type)}</span></span></span>

@@ -60,8 +60,8 @@ type ModalProps = {
   children: ReactNode;
   wide?: boolean;
   description?: ReactNode;
-  /** "drawer" slides in from the right, "nav" from the left, "command" sits near the top. */
-  variant?: "dialog" | "drawer" | "nav" | "command";
+  /** "drawer" slides in from the right, "sheet" from the bottom, "command" sits near the top. */
+  variant?: "dialog" | "drawer" | "sheet" | "command";
   actions?: ReactNode;
 };
 
@@ -79,7 +79,7 @@ export function Modal({ title, label, onClose, children, wide, description, vari
       dialog.showModal();
       // Forms start on their first field; panels start on themselves rather than on the first button.
       const field = dialog.querySelector<HTMLElement>("input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not(:disabled), textarea:not(:disabled), select:not(:disabled)");
-      if (variant === "drawer" || variant === "nav") dialog.focus();
+      if (variant === "drawer" || variant === "sheet") dialog.focus();
       else field?.focus();
     }
     return () => { if (before?.isConnected) before.focus(); };
@@ -95,16 +95,16 @@ export function Modal({ title, label, onClose, children, wide, description, vari
       onPointerDown={(e) => { pressed.current = e.target; }}
       // Only a click that starts and ends on the backdrop closes; dragging a selection out does not.
       onClick={(e) => { if (e.target === ref.current && pressed.current === ref.current) requestClose(); }}
-      className={clsx("overflow-hidden outline-none border-line-strong bg-surface p-0 text-ink shadow-pop backdrop:bg-black/55",
-        variant === "dialog" && clsx("anim-pop m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-lg border", wide ? "max-w-2xl" : "max-w-md"),
-        variant === "command" && "anim-pop mx-auto mt-[10dvh] mb-auto max-h-[76dvh] w-[calc(100vw-1.5rem)] max-w-xl rounded-lg border",
+      className={clsx("overflow-hidden outline-none border-line-strong bg-surface p-0 text-ink shadow-dialog backdrop:bg-black/50",
+        variant === "dialog" && clsx("anim-pop m-auto max-h-[92dvh] w-[calc(100vw-1.5rem)] rounded-xl border", wide ? "max-w-2xl" : "max-w-md"),
+        variant === "command" && "anim-pop mx-auto mt-[10dvh] mb-auto max-h-[76dvh] w-[calc(100vw-1.5rem)] max-w-xl rounded-xl border max-sm:m-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0",
         variant === "drawer" && "anim-drawer mr-0 ml-auto h-dvh max-h-dvh w-full max-w-4xl border-l",
-        variant === "nav" && "anim-nav mr-auto ml-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r")}>
-      <div className={clsx("flex flex-col", variant === "drawer" || variant === "nav" ? "h-dvh" : variant === "command" ? "max-h-[76dvh]" : "max-h-[92dvh]")}>
-        {variant !== "command" && variant !== "nav" && (
-          <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+        variant === "sheet" && "anim-sheet mx-0 mt-auto mb-0 max-h-[85dvh] w-full max-w-none rounded-t-xl border-t")}>
+      <div className={clsx("flex flex-col", variant === "drawer" ? "h-dvh" : variant === "command" ? "max-h-[76dvh] max-sm:h-dvh max-sm:max-h-dvh" : variant === "sheet" ? "max-h-[85dvh]" : "max-h-[92dvh]")}>
+        {variant !== "command" && (
+          <header className="flex items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-sm font-semibold">{title}</h2>
+              <h2 className="truncate text-base font-semibold">{title}</h2>
               {description && <p className="text-xs text-muted">{description}</p>}
             </div>
             {actions}
@@ -112,11 +112,11 @@ export function Modal({ title, label, onClose, children, wide, description, vari
           </header>
         )}
         <GuardCtx.Provider value={{ setDirty, requestClose }}>
-          <div className={clsx("min-h-0 flex-1 overflow-y-auto", (variant === "dialog" || variant === "drawer") && "p-4 sm:p-5")}>{children}</div>
+          <div className={clsx("min-h-0 flex-1 overflow-y-auto", variant !== "command" && "p-4 sm:p-5")}>{children}</div>
         </GuardCtx.Provider>
         {asking && (
           <div role="alertdialog" aria-label="Discard changes?" className="anim-pop flex flex-wrap items-center justify-end gap-2 border-t border-warning-line bg-warning-soft px-4 py-3">
-            <p className="mr-auto text-[13px] text-warning">You have unsaved changes.</p>
+            <p className="mr-auto text-sm text-warning">You have unsaved changes.</p>
             <Button small autoFocus onClick={() => setAsking(false)}>Keep editing</Button>
             <Button small variant="danger" onClick={() => { dirty.current = false; onClose(); }}>Discard</Button>
           </div>
@@ -164,7 +164,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       {children}
       {pending && (
         <Modal title={pending.title} onClose={() => answer(false)}>
-          {pending.body && <p className="text-[13px] text-muted">{pending.body}</p>}
+          {pending.body && <p className="text-sm text-muted">{pending.body}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <Button onClick={() => answer(false)}>Cancel</Button>
             <Button variant={pending.danger ? "danger" : "primary"} onClick={() => answer(true)}>{pending.confirmLabel ?? "Confirm"}</Button>
@@ -174,7 +174,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
       {asking && (
         <Modal title={asking.title} onClose={() => reply(null)}>
           <form onSubmit={(e) => { e.preventDefault(); if (!asking.mustEqual || typed === asking.mustEqual) reply(typed); }}>
-            {asking.body && <p className="mb-3 text-[13px] text-muted">{asking.body}</p>}
+            {asking.body && <p className="mb-3 text-sm text-muted">{asking.body}</p>}
             <label className="mb-1 block text-xs font-medium" htmlFor="prompt-input">{asking.inputLabel}</label>
             <input id="prompt-input" autoFocus className="control" maxLength={500} autoComplete="off" value={typed} onChange={(e) => setTyped(e.target.value)} />
             <div className="mt-5 flex justify-end gap-2">

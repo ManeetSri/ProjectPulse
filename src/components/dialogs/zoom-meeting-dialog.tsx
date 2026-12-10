@@ -69,7 +69,7 @@ export function ScopeChoice({ value, onChange, one, all, verb }: { value: Scope;
   const option = (key: Scope, title: string, text: string) => (
     <label className={`flex cursor-pointer gap-2.5 rounded-lg border p-3 ${value === key ? "border-accent bg-accent-soft/40" : "border-line-strong hover:bg-hover"}`}>
       <input type="radio" name="scope" className="check mt-0.5" checked={value === key} onChange={() => onChange(key)} />
-      <span><span className="block text-[13px] font-medium">{title}</span><span className="block text-xs text-muted">{text}</span></span>
+      <span><span className="block text-sm font-medium">{title}</span><span className="block text-xs text-muted">{text}</span></span>
     </label>
   );
   return <fieldset className="space-y-2"><legend className="sr-only">What to {verb}</legend>{option("this", "This occurrence", one)}{option("series", "The whole series", all)}</fieldset>;
@@ -197,7 +197,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
 
   const identity = (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-2 px-3 py-2">
-      <Video size={16} className="text-accent-text" aria-hidden /><span className="text-[13px] font-medium">Zoom</span>
+      <Video size={16} className="text-accent-text" aria-hidden /><span className="text-sm font-medium">Zoom</span>
       {zoom && <Badge dot tone={connected ? "success" : "danger"}>{connected ? "Connected" : zoom.state === "reconnect_required" ? "Needs reconnecting" : "Not connected"}</Badge>}
       <span className="text-xs text-muted">The meeting is hosted by ProjectPulse&apos;s Zoom account; ProjectPulse emails the invitations.</span>
     </div>
@@ -244,7 +244,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
                   </div>
                 )}
                 {v.freq === "monthly" && (
-                  <div className="space-y-2 text-[13px]">
+                  <div className="space-y-2 text-sm">
                     <label className="flex flex-wrap items-center gap-2"><input type="radio" className="check" checked={v.monthly === "date"} onChange={() => set("monthly", "date")} />On day
                       <input aria-label="Day of the month" type="number" min={1} max={31} className="control !w-20" value={v.monthday} onChange={(e) => set("monthday", Number(e.target.value))} />of the month</label>
                     <label className="flex flex-wrap items-center gap-2"><input type="radio" className="check" checked={v.monthly === "weekday"} onChange={() => set("monthly", "weekday")} />On the
@@ -254,7 +254,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
                   </div>
                 )}
                 {v.freq !== "none" && (
-                  <div className="flex flex-wrap items-center gap-3 text-[13px]">
+                  <div className="flex flex-wrap items-center gap-3 text-sm">
                     <label className="flex items-center gap-2"><input type="radio" className="check" checked={v.ends === "count"} onChange={() => set("ends", "count")} />After
                       <input aria-label="Number of occurrences" type="number" min={2} max={100} className="control !w-20" value={v.count} onChange={(e) => set("count", Number(e.target.value))} />occurrences</label>
                     <label className="flex items-center gap-2"><input type="radio" className="check" checked={v.ends === "until"} onChange={() => set("ends", "until")} />On
@@ -266,7 +266,7 @@ function Editor({ meeting, request, scope, initial, onClose }: { meeting?: Meeti
             <div>
               <p id="attendees-label" className="mb-1 text-xs font-medium">Attendees from {project ? project.name : "the workspace"} ({chosen.length} chosen, you are included)</p>
               <ul aria-labelledby="attendees-label" className="max-h-40 divide-y divide-line overflow-y-auto rounded-md border border-line">
-                {eligible.map((m) => <li key={m.user_id}><label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[13px] hover:bg-hover"><input type="checkbox" className="check" checked={chosen.includes(m.user_id)} onChange={(e) => set("people", e.target.checked ? [...chosen, m.user_id] : chosen.filter((x) => x !== m.user_id))} /><span className="min-w-0 flex-1 truncate">{m.name}</span><span className="truncate text-[11px] text-faint">{m.email}</span></label></li>)}
+                {eligible.map((m) => <li key={m.user_id}><label className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-sm hover:bg-hover"><input type="checkbox" className="check" checked={chosen.includes(m.user_id)} onChange={(e) => set("people", e.target.checked ? [...chosen, m.user_id] : chosen.filter((x) => x !== m.user_id))} /><span className="min-w-0 flex-1 truncate">{m.name}</span><span className="truncate text-xs text-faint">{m.email}</span></label></li>)}
                 {eligible.length === 0 && <li className="px-3 py-2 text-xs text-muted">Nobody else is on this project yet.</li>}
               </ul>
             </div>

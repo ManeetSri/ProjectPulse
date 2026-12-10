@@ -135,11 +135,11 @@ export function TransferButton() {
       <Button onClick={() => setOpen(true)}><KeyRound size={14} />Transfer ownership</Button>
       {open && (
         <Modal title="Transfer ownership" onClose={() => setOpen(false)}>
-          <p className="mb-3 text-[13px] text-muted">The new owner gets full control, including removing other owners and deleting the workspace.</p>
+          <p className="mb-3 text-sm text-muted">The new owner gets full control, including removing other owners and deleting the workspace.</p>
           <select aria-label="New owner" className="control" value={target} onChange={(e) => setTarget(e.target.value)}>
             {choices(candidates, "Choose a team member…").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
-          <label className="mt-3 flex items-center gap-2 text-[13px]"><input type="checkbox" className="check" checked={keep} onChange={(e) => setKeep(e.target.checked)} />I stay an owner too</label>
+          <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" className="check" checked={keep} onChange={(e) => setKeep(e.target.checked)} />I stay an owner too</label>
           <div className="mt-5 flex justify-end gap-2">
             <Button onClick={() => setOpen(false)}>Cancel</Button>
             <Button variant="danger" disabled={!target || busy} onClick={async () => {
@@ -215,7 +215,7 @@ function ChangeRoleDialog({ member, initial, onClose }: { member: Member; initia
   );
   return (
     <Modal title="Change role" onClose={onClose}>
-      <div className="mb-3 flex items-center gap-2.5"><Avatar name={member.name} size={32} /><div className="min-w-0"><p className="truncate text-[13px] font-medium">{member.name}</p><p className="truncate text-xs text-muted">{member.email}</p></div></div>
+      <div className="mb-3 flex items-center gap-2.5"><Avatar name={member.name} size={32} /><div className="min-w-0"><p className="truncate text-sm font-medium">{member.name}</p><p className="truncate text-xs text-muted">{member.email}</p></div></div>
       <dl className="mb-3">
         <Row label="Current role"><Status options={ROLES} value={member.role} /></Row>
         <Row label="New role"><select aria-label="New role" className="control" value={role} onChange={(e) => setRole(e.target.value)}>{rules(member).options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></Row>
@@ -306,7 +306,7 @@ export function Members({ removed = [], workload, initialMember, only }: { remov
   };
   const name = (m: Member) => (
     <div className="flex items-center gap-2.5"><Avatar name={m.name} size={28} />
-      <div className="min-w-0"><button type="button" className={`${rowLink} block max-w-64 truncate text-left`} onClick={() => setOpen(m.user_id)}>{m.name}{m.user_id === ws.userId && <span className="ml-1 text-[11px] font-normal text-faint">(you)</span>}</button><p className="max-w-64 truncate text-[11px] text-faint">{m.email}</p></div>
+      <div className="min-w-0"><button type="button" className={`${rowLink} block max-w-64 truncate text-left`} onClick={() => setOpen(m.user_id)}>{m.name}{m.user_id === ws.userId && <span className="ml-1 text-xs font-normal text-faint">(you)</span>}</button><p className="max-w-64 truncate text-xs text-faint">{m.email}</p></div>
     </div>
   );
   const columns: Column<Member>[] = [
@@ -326,7 +326,7 @@ export function Members({ removed = [], workload, initialMember, only }: { remov
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: menu },
   ];
   const removedColumns: Column<RemovedMember>[] = [
-    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-48", cell: (m) => <div><Person name={m.name} /><p className="text-[11px] text-faint">{m.email}</p></div> },
+    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-48", cell: (m) => <div><Person name={m.name} /><p className="text-xs text-faint">{m.email}</p></div> },
     { key: "role", header: "Role held", from: "md", cell: (m) => <Status options={ROLES} value={m.role} /> },
     { key: "when", header: "Removed", sort: (m) => m.deactivated_at, cell: (m) => <span className="whitespace-nowrap">{fmtDate(m.deactivated_at, ws.profile.timezone)}</span> },
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => manageMembers && ROLE_RANK[m.role] <= myRank && <Button small disabled={busy} onClick={() => void run((db) => must(db.rpc("reactivate_member", { p_workspace: ws.workspace.id, p_user: m.user_id })), "Member restored")}>Restore</Button> },
@@ -343,7 +343,7 @@ export function Members({ removed = [], workload, initialMember, only }: { remov
       )}
       {status === "active" ? (
         <DataTable label="Members" rows={shown} columns={columns} rowKey={(m) => m.user_id} empty={<Empty icon={Users} title="No member matches" />}
-          card={(m) => <div className="flex items-start justify-between gap-2"><div className="min-w-0 space-y-1.5">{name(m)}<RoleControl member={m} /><p className="text-[11px] text-faint">{access(m)}</p></div>{menu(m)}</div>} />
+          card={(m) => <div className="flex items-start justify-between gap-2"><div className="min-w-0 space-y-1.5">{name(m)}<RoleControl member={m} /><p className="text-xs text-faint">{access(m)}</p></div>{menu(m)}</div>} />
       ) : (
         <>
           <DataTable label="Removed members" rows={gone} columns={removedColumns} rowKey={(m) => m.user_id} empty={<Empty icon={Users} title="Nobody has been removed" />} />

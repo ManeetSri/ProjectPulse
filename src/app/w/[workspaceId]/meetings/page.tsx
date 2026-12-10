@@ -1,5 +1,5 @@
 import { NewMeetingButton } from "@/components/dialogs/meeting-dialog";
-import { MeetingRequestList } from "@/components/features/meeting-requests";
+import { MeetingRequestList } from "@/components/features/meeting-requests-tab";
 import { ActionItems, Calendar, MeetingTable } from "@/components/features/meetings";
 import { PageHeader, Tabs } from "@/components/ui";
 import { unwrap, withWorkspace } from "@/lib/data";

@@ -2,27 +2,30 @@
 import { useStored } from "@/lib/client-store";
 import { TimeAgo } from "../time-ago";
 import clsx from "clsx";
-import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2, UserPlus, X } from "lucide-react";
+import { FolderKanban, Link2, MoreHorizontal, Pencil, Trash2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PROJECT_STATUSES, ROLES, TASK_STATUSES } from "@/lib/constants";
+import { PROJECT_STATUSES, ROLES, TASK_STATUSES, optionOf } from "@/lib/constants";
+import { projectTargets } from "@/lib/boards";
 import { fmtDate, percent, todayIn } from "@/lib/format";
+import { projectHealth } from "@/lib/home";
 import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
-import type { Project, Sprint, Task } from "@/lib/types";
+import type { Project } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
-import { NewTaskButton } from "../dialogs/task-dialog";
+import { Kanban } from "../kanban";
+import { useLive } from "../live";
+import { ViewMenu } from "../view-menu";
 import { NewProjectButton, ProjectDialog } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, type MenuItem } from "../menu";
-import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
+import { SearchInput, Select, Toolbar } from "../toolbar";
 import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Person, Progress, rowLink, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { DialogButton, useLookups } from "../workspace-context";
 import { useTrash } from "../use-trash";
 import { AddPeople, ProjectRoleControl, useAssignments } from "./assignments";
-import { TaskTable, useTaskFilters, type SprintName } from "./tasks";
 
 export function EditProjectButton({ project }: { project: Project }) {
   const { ws } = useLookups();
@@ -31,7 +34,7 @@ export function EditProjectButton({ project }: { project: Project }) {
 }
 
 /** Contextual actions for one project, limited to what the viewer may do. */
-export function ProjectMenu({ projectId, page }: { projectId: string; page?: boolean }) {
+export function ProjectMenu({ projectId, page, extra }: { projectId: string; page?: boolean; /** The screen's own entries. */ extra?: MenuItem[] }) {
   const { ws, projectOf } = useLookups();
   const { run } = useRun();
   const { confirm, toast } = useFeedback();
@@ -45,7 +48,8 @@ export function ProjectMenu({ projectId, page }: { projectId: string; page?: boo
   const manages = canManageProject(ws, project.id);
   const items: MenuItem[] = [];
   if (!page) items.push({ label: "Open project", href: here });
-  if (!client) items.push({ label: "Task board", href: `${here}?tab=board` }, { label: "Sprints", href: `${here}?tab=sprints` });
+  if (!client) items.push({ label: "Task board", href: `${here}?tab=tasks` }, { label: "Sprints", href: `${here}?tab=sprints` });
+  if (extra?.length) items.push(...extra, { type: "separator" });
   items.push({ label: "Copy link", icon: Link2, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}${here}`).then(() => toast("Link copied"), () => toast("Copy failed", "error")) });
   if (manages) {
     const archived = project.status === "archived";
@@ -77,24 +81,32 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
   const [status, setStatus] = useState("");
   const [manager, setManager] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("name");
-  const [savedView, choose] = useStored("pp-project-view");
-  const view = savedView === "grid" ? "grid" : "list";
+  const [savedView, choose] = useStored("pp-project-board-view");
+  const view = savedView === "table" ? "table" : "board";
+  const { run } = useRun();
+  const { confirm } = useFeedback();
+  const items = useLive("projects", rows);
   const managers = [...new Map(rows.flatMap((r) => r.managerIds.map((id, i) => [id, r.managers[i]] as const)))];
   const q = term.trim().toLowerCase();
-  const shown = rows
-    .filter((r) => (!q || `${r.name} ${r.key} ${r.client} ${r.description}`.toLowerCase().includes(q)) && (!status || r.status === status) && (!manager || r.managerIds.includes(manager)))
+  const shown = items
+    .filter((r) => (!q || `${r.name} ${r.key} ${r.client} ${r.description}`.toLowerCase().includes(q)) && (view === "board" || !status || r.status === status) && (!manager || r.managerIds.includes(manager)))
     .sort((a, b) => sort === "updated" ? b.updated.localeCompare(a.updated) : sort === "due" ? (a.due ?? "9999").localeCompare(b.due ?? "9999") : sort === "progress" ? (percent(b.done, b.total) ?? -1) - (percent(a.done, a.total) ?? -1) : a.name.localeCompare(b.name));
   const href = (r: ProjectRow) => `${base}/projects/${r.id}`;
   const late = (r: ProjectRow) => !!r.due && r.due < today && !["completed", "archived"].includes(r.status);
   const due = (r: ProjectRow) => (r.due ? <span className={clsx("whitespace-nowrap", late(r) && "font-medium text-danger")}>{fmtDate(r.due)}{late(r) && <span className="sr-only"> overdue</span>}</span> : <span className="text-faint">—</span>);
+  // Why a project needs a look. Clients see its state and progress, not the team's own judgement.
+  const concern = (r: ProjectRow) => {
+    const health = projectHealth({ status: r.status, due: r.due, total: r.total, done: r.done, overdue: r.overdue ?? 0, critical: r.critical }, today);
+    return !client && (health.tone === "warning" || health.tone === "danger") && <p className={clsx("mt-1 max-w-44 text-xs", health.tone === "danger" ? "text-danger" : "text-warning")}>{health.label}</p>;
+  };
   const empty = <Empty icon={FolderKanban} title={emptyView ? "No projects here" : "No projects match"} hint={emptyView ? (client ? "Projects shared with you will appear here." : "Create a project, or ask a workspace admin to add you to one.") : "Try clearing the search or filters."} action={emptyView ? <NewProjectButton /> : undefined} />;
 
   const columns: Column<ProjectRow>[] = [
     { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-48", cell: (r) => (
-      <div className="max-w-md"><p><Link className={rowLink} href={href(r)}>{r.name}</Link><span className="ml-2 font-mono text-[11px] text-faint">{r.key}</span></p><p className="line-clamp-1 text-xs text-faint">{r.description || r.client || "No description"}</p></div>
+      <div className="max-w-md"><p><Link className={rowLink} href={href(r)}>{r.name}</Link><span className="ml-2 font-mono text-xs text-faint">{r.key}</span></p><p className="line-clamp-1 text-xs text-faint">{r.description || r.client || "No description"}</p></div>
     ) },
-    { key: "status", header: "Status", sort: (r) => r.status, cell: (r) => <Status options={PROJECT_STATUSES} value={r.status} /> },
-    { key: "progress", header: "Progress", from: "md", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-32"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-[11px] text-faint">{r.done} of {r.total} tasks</p></div> },
+    { key: "status", header: "Status", sort: (r) => r.status, cell: (r) => <><Status options={PROJECT_STATUSES} value={r.status} />{concern(r)}</> },
+    { key: "progress", header: "Progress", from: "md", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-32"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-xs text-faint">{r.done} of {r.total} tasks</p></div> },
     { key: "managers", header: "Manager", from: "xl", sort: (r) => r.managers[0] ?? "~", cell: (r) => <span className="block max-w-40 whitespace-nowrap"><Person name={r.managers[0]} empty="—" /></span> },
     { key: "team", header: "Members", from: "lg", sort: (r) => r.team.length, cell: (r) => <AvatarGroup names={r.team} /> },
     { key: "start", header: "Start", from: "2xl", sort: (r) => r.start ?? "9999", cell: (r) => <span className="whitespace-nowrap">{fmtDate(r.start)}</span> },
@@ -103,74 +115,51 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (r) => <ProjectMenu projectId={r.id} /> },
   ];
 
+  // Archiving takes a project out of everyday views, so it is asked about as it is from the menu.
+  const move = async (r: ProjectRow, to: string) => {
+    if (to === "archived" && !(await confirm({ title: `Archive ${r.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
+    void run((db) => mustAffect(db.from("projects").update({ status: to }).eq("id", r.id).select("id")), `${r.name} is now ${optionOf(PROJECT_STATUSES, to).label.toLowerCase()}`,
+      { optimistic: { table: "projects", id: r.id, patch: { status: to } } });
+  };
+  const columnsOnBoard = PROJECT_STATUSES.filter((s) => s.value !== "archived" || items.some((r) => r.status === "archived") || items.some((r) => projectTargets(ws, r).includes("archived")));
+
   return (
     <>
-      <Toolbar end={<Segmented label="Layout" value={view} onChange={choose} options={[{ value: "list", label: "List", icon: Table2 }, { value: "grid", label: "Grid", icon: LayoutGrid }]} />}>
+      <Toolbar end={<ViewMenu value={view} options={[["board", "Board"], ["table", "Table"]]} onChange={choose} />}>
         <SearchInput value={term} onChange={setTerm} placeholder="Search projects" />
-        <Select label="Status" value={status} onChange={setStatus} options={PROJECT_STATUSES} />
+        {view === "table" && <Select label="Status" value={status} onChange={setStatus} options={PROJECT_STATUSES} />}
         {managers.length > 0 && <Select label="Manager" value={manager} onChange={setManager} options={managers.map(([value, label]) => ({ value, label }))} />}
-        {view === "grid" && <Select label="Sort" value={sort} all={null} onChange={(v) => setSort(v as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label: `Sort: ${label}` }))} />}
+        {view === "board" && <Select label="Sort" value={sort} all={null} onChange={(v) => setSort(v as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label: `Sort: ${label}` }))} />}
       </Toolbar>
-      {view === "list" ? (
+      {view === "table" ? (
         <DataTable label="Projects" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} empty={empty}
           card={(r) => (
             <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1"><Link className={rowLink} href={href(r)}>{r.name}</Link><p className="text-[11px] text-faint">{r.key}{r.client && ` · ${r.client}`}</p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs"><Status options={PROJECT_STATUSES} value={r.status} />{r.due && due(r)}</div>
+              <div className="min-w-0 flex-1"><Link className={rowLink} href={href(r)}>{r.name}</Link><p className="text-xs text-faint">{r.key}{r.client && ` · ${r.client}`}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs"><Status options={PROJECT_STATUSES} value={r.status} />{r.due && due(r)}</div>{concern(r)}
                 <Progress className="mt-2" value={percent(r.done, r.total)} label={`${r.name} completion`} /></div>
               <ProjectMenu projectId={r.id} />
             </div>
           )} />
-      ) : shown.length === 0 ? <div className="card">{empty}</div> : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {shown.map((r) => (
-            <li key={r.id} className="card relative flex flex-col transition-colors focus-within:border-accent hover:border-line-strong">
-              <div className="flex items-start gap-2 p-4 pb-2">
-                <div className="min-w-0 flex-1"><Link href={href(r)} className="block truncate text-sm font-semibold after:absolute after:inset-0">{r.name}</Link><p className="truncate text-[11px] text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p></div>
-                <span className="relative z-10"><ProjectMenu projectId={r.id} /></span>
-              </div>
-              <p className="line-clamp-2 min-h-8 flex-1 px-4 text-xs text-muted">{r.description || "No description."}</p>
-              <div className="space-y-2 p-4 pt-3">
-                <Progress value={percent(r.done, r.total)} label={`${r.name} completion`} />
-                <div className="flex flex-wrap gap-x-3 text-[11px] text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</div>
-              </div>
-              <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-[11px] text-faint">
-                <span className="flex items-center gap-2"><Status options={PROJECT_STATUSES} value={r.status} /></span>
-                <span className="flex items-center gap-2"><span>{fmtDate(r.start)} → {due(r)}</span><span className="relative z-10"><AvatarGroup names={r.team} max={3} size={20} /></span></span>
-              </div>
-            </li>
-          ))}
-        </ul>
+      ) : emptyView ? <div className="card">{empty}</div> : (
+        <Kanban id="project-board" label="Projects by status" items={shown} keyOf={(r) => r.id} columnOf={(r) => r.status} nameOf={(r) => r.name}
+          columns={columnsOnBoard.map((s) => ({ id: s.value, label: s.label, tone: s.tone }))}
+          targets={(r) => projectTargets(ws, r)} onMove={(r, to) => void move(r, to)} menu={(r, moves) => <ProjectMenu projectId={r.id} extra={moves} />}
+          card={(r) => (
+            <>
+              <Link draggable={false} href={href(r)} className="block text-sm leading-snug font-semibold break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{r.name}</Link>
+              <p className="mt-0.5 truncate text-xs text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p>
+              {r.description && <p className="mt-1.5 line-clamp-2 text-xs text-muted">{r.description}</p>}
+              <Progress className="mt-2" value={percent(r.done, r.total)} label={`${r.name} completion`} />
+              <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</p>
+              {concern(r)}
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs">{due(r)}<AvatarGroup names={r.team} max={3} size={20} /></div>
+            </>
+          )}
+          hint={shown.some((r) => projectTargets(ws, r).length) ? "Move a project to change its status." : undefined} />
       )}
     </>
   );
-}
-
-/** Backlog with one-click planning into an open sprint. */
-export function Backlog({ project, tasks, sprints }: { project: Project; tasks: Task[]; sprints: Sprint[] }) {
-  const { ws } = useLookups();
-  const { run, busy } = useRun();
-  const { filtered, bar } = useTaskFilters(tasks, { hide: ["project", "status"] });
-  const open = sprints.filter((s) => s.status !== "completed");
-  const manages = canManageProject(ws, project.id);
-  return (
-    <>
-      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="New task" />)}
-      <TaskTable tasks={filtered} showProject={false} emptyHint="Everything is planned."
-        rowAction={manages && open.length ? (t) => (
-          <select aria-label={`Add ${t.key} to sprint`} className="control !w-32" disabled={busy} value=""
-            onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: e.target.value }).eq("id", t.id).select("id")), `${t.key} added to sprint`)}>
-            <option value="">Plan into…</option>
-            {open.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        ) : undefined} />
-    </>
-  );
-}
-
-export function ProjectTasks({ tasks, sprints }: { tasks: Task[]; sprints: SprintName[] }) {
-  const { filtered, bar } = useTaskFilters(tasks, { sprints, hide: ["project"] });
-  return <>{bar()}<TaskTable tasks={filtered} sprints={sprints} showProject={false} emptyHint={tasks.length ? "Nothing matches these filters." : "This project has no tasks yet."} /></>;
 }
 
 export function ProjectMembers({ project }: { project: Project }) {
@@ -182,7 +171,7 @@ export function ProjectMembers({ project }: { project: Project }) {
   const shown = inProject.filter((m) => `${m.name} ${m.email}`.toLowerCase().includes(term.trim().toLowerCase()));
 
   const columns: Column<(typeof inProject)[number]>[] = [
-    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-40", cell: (m) => <div className="max-w-xs"><Person name={m.name} /><p className="truncate text-[11px] text-faint">{m.email}</p></div> },
+    { key: "name", header: "Member", sort: (m) => m.name.toLowerCase(), className: "w-full min-w-40", cell: (m) => <div className="max-w-xs"><Person name={m.name} /><p className="truncate text-xs text-faint">{m.email}</p></div> },
     { key: "workspace", header: "Workspace role", from: "md", sort: (m) => m.role, cell: (m) => <Status options={ROLES} value={m.role} /> },
     { key: "project", header: "Project role", cell: (m) => <ProjectRoleControl project={project} member={m} /> },
     { key: "joined", header: "Joined workspace", from: "xl", sort: (m) => m.created_at, cell: (m) => <span className="whitespace-nowrap text-muted">{fmtDate(m.created_at, ws.profile.timezone)}</span> },
@@ -216,7 +205,7 @@ export function ProjectConfig({ project }: { project: Project }) {
   return (
     <div className="max-w-3xl space-y-4">
       <Card title="Details" description="Name, client, dates, status and team." actions={<EditProjectButton project={project} />}>
-        <p className="text-[13px] text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
+        <p className="text-sm text-muted">Key <span className="font-mono text-ink">{project.key}</span> prefixes task and bug IDs and cannot be changed.</p>
       </Card>
       <Card title="Task workflow for this project" actions={<Button small disabled={busy || locked} onClick={async () => { if (await save({}, "Using workspace defaults")) { setLabels({}); setHidden(ws.workspace.settings.workflow?.hiddenTaskStatuses ?? []); } }}>Use workspace defaults</Button>}>
         <p className="mb-3 text-xs text-muted">Rename stages or hide ones this project does not use. Not planned yet and Done are always available.</p>
@@ -237,7 +226,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         </div>
       </Card>
       <Card title="Sprint policy">
-        <label className="flex items-start gap-2 text-[13px]">
+        <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="check mt-0.5" checked={project.allow_parallel_sprints} disabled={busy || locked}
             onChange={(e) => void run((db) => mustAffect(db.from("projects").update({ allow_parallel_sprints: e.target.checked }).eq("id", project.id).select("id")), "Sprint policy saved")} />
           <span>Allow more than one active sprint at the same time<span className="block text-xs text-muted">Off by default to prevent overlapping sprints.</span></span>
@@ -247,7 +236,7 @@ export function ProjectConfig({ project }: { project: Project }) {
         <Card title="Danger zone" className="!border-danger-line" flush>
           {!locked && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <div><p className="text-[13px] font-medium">{project.status === "archived" ? "Restore" : "Archive"} {project.name}</p><p className="text-xs text-muted">Archived projects stay readable and can be restored.</p></div>
+              <div><p className="text-sm font-medium">{project.status === "archived" ? "Restore" : "Archive"} {project.name}</p><p className="text-xs text-muted">Archived projects stay readable and can be restored.</p></div>
               <Button disabled={busy} onClick={async () => {
                 const archived = project.status === "archived";
                 if (!archived && !(await confirm({ title: `Archive ${project.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
@@ -257,7 +246,7 @@ export function ProjectConfig({ project }: { project: Project }) {
           )}
           {canp(ws, project.id, "project.delete") && (
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div><p className="text-[13px] font-medium">Delete {project.name}</p><p className="text-xs text-muted">Moves the project and everything in it to trash.</p></div>
+              <div><p className="text-sm font-medium">Delete {project.name}</p><p className="text-xs text-muted">Moves the project and everything in it to trash.</p></div>
               <Button variant="danger" disabled={busy} onClick={async () => {
                 if (await trash("project", project.id, project.name, "The project and everything in it disappears from views and reports until restored.")) router.push(`/w/${ws.workspace.id}/projects`);
               }}><Trash2 size={14} />Delete project</Button>

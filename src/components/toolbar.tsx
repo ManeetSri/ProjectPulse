@@ -34,8 +34,8 @@ export type FilterDef =
 export function Filters({ defs, values, onChange }: { defs: FilterDef[]; values: Record<string, string>; onChange: (key: string, value: string) => void }) {
   const active = defs.filter((d) => values[d.key]).length;
   return (
-    <Popover label={active ? `Filters, ${active} active` : "Filters"} width={300} align="start" triggerClass={clsx(buttonClass(), active && "!border-accent")}
-      trigger={<><ListFilter size={14} aria-hidden />Filter{active > 0 && <span className="rounded bg-accent px-1.5 text-[11px] leading-4 text-accent-fg">{active}</span>}</>}>
+    <Popover label={active ? `Filter, ${active} active` : "Filter"} width={300} align="start" triggerClass={clsx(buttonClass(), active && "!border-accent")}
+      trigger={<><ListFilter size={14} aria-hidden />Filter{active > 0 && <span className="rounded bg-accent px-1.5 text-xs leading-4 text-accent-fg">{active}</span>}</>}>
       {() => (
         <div className="space-y-2.5 p-3">
           {defs.map((d, i) => (
@@ -61,7 +61,7 @@ export function ActiveFilters({ defs, values, onChange }: { defs: FilterDef[]; v
   return (
     <div className="mb-3 flex flex-wrap items-center gap-1.5">
       {used.map((d) => (
-        <button key={d.key} type="button" onClick={() => onChange(d.key, "")} className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 py-0.5 pr-1.5 pl-2.5 text-xs hover:bg-hover" aria-label={`Remove ${d.label} filter`}>
+        <button key={d.key} type="button" onClick={() => onChange(d.key, "")} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface-2 py-1 pr-2 pl-2.5 text-xs hover:bg-hover pointer-coarse:min-h-11" aria-label={`Remove ${d.label} filter`}>
           <span className="text-muted">{d.label}:</span> {d.type === "date" ? values[d.key] : d.options.find((o) => o.value === values[d.key])?.label ?? values[d.key]}<X size={12} aria-hidden />
         </button>
       ))}
@@ -74,9 +74,9 @@ export function Segmented<T extends string>({ label, value, onChange, options }:
     <div role="group" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-md border border-line-strong bg-surface p-0.5">
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={value === o.value} title={o.label} onClick={() => onChange(o.value)}
-          className={clsx("btn inline-flex h-[26px] items-center gap-1.5 rounded px-2.5 text-xs whitespace-nowrap", value === o.value ? "bg-selected font-medium text-ink" : "text-muted hover:text-ink")}>
+          className={clsx("btn inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs whitespace-nowrap pointer-coarse:min-w-11 pointer-coarse:justify-center", value === o.value ? "bg-selected font-medium text-ink" : "text-muted hover:text-ink")}>
           {o.icon && <o.icon size={14} aria-hidden />}<span className={o.icon ? "sr-only sm:not-sr-only" : undefined}>{o.label}</span>
-          {o.count !== undefined && <span className="tabular-nums text-faint">{o.count}</span>}
+          {o.count !== undefined && <span className="tabular-nums text-muted">{o.count}</span>}
         </button>
       ))}
     </div>

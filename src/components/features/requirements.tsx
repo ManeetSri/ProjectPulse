@@ -1,6 +1,7 @@
 "use client";
-import { ClipboardList, Pencil, Plus } from "lucide-react";
+import { ClipboardList, Pencil, Plus, SquareArrowOutUpRight } from "lucide-react";
 import { useState } from "react";
+import { requirementTargets } from "@/lib/boards";
 import { optionOf, REQUIREMENT_KINDS, REQUIREMENT_STATUSES, TASK_PRIORITIES } from "@/lib/constants";
 import { fmtDate } from "@/lib/format";
 import { canp, isClient, isWritable } from "@/lib/permissions";
@@ -8,9 +9,11 @@ import { requirementSchema } from "@/lib/schemas";
 import type { Requirement } from "@/lib/types";
 import { AssistButton } from "../ai/assist";
 import { Modal, useFeedback } from "../feedback";
+import { Kanban } from "../kanban";
+import { useLive } from "../live";
 import { Form } from "../form";
 import { SearchInput, Select, Toolbar } from "../toolbar";
-import { Badge, Button, Card, Empty, Level, Status } from "../ui";
+import { Badge, Button, Empty, Level, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useLookups } from "../workspace-context";
 
@@ -41,7 +44,7 @@ function RequirementDialog({ projectId, requirement, onClose }: { projectId: str
 }
 
 const text = (title: string, body: string) => body && (
-  <section><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-[13px] break-words whitespace-pre-wrap">{body}</p></section>
+  <section><h3 className="mb-1 text-xs font-semibold text-muted">{title}</h3><p className="text-sm break-words whitespace-pre-wrap">{body}</p></section>
 );
 
 function Detail({ requirement: r, onClose }: { requirement: Requirement; onClose: () => void }) {
@@ -64,7 +67,7 @@ function Detail({ requirement: r, onClose }: { requirement: Requirement; onClose
           {r.approved_at && <span className="text-xs text-muted">Approved {fmtDate(r.approved_at, ws.profile.timezone)}{nameOf(r.approved_by) && ` by ${nameOf(r.approved_by)}`}</span>}
         </div>
         {text("Description", r.description)}{text("User story", r.user_story)}{text("Acceptance criteria", r.acceptance_criteria)}
-        {!r.description && !r.user_story && !r.acceptance_criteria && <p className="text-[13px] text-muted">No detail has been written yet.</p>}
+        {!r.description && !r.user_story && !r.acceptance_criteria && <p className="text-sm text-muted">No detail has been written yet.</p>}
         {(manage || approve) && (
           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
             {manage && !locked && <Button small onClick={() => setEditing(true)}><Pencil size={13} />Edit</Button>}
@@ -92,43 +95,50 @@ function Detail({ requirement: r, onClose }: { requirement: Requirement; onClose
   );
 }
 
-export function Requirements({ projectId, rows }: { projectId: string; rows: Requirement[] }) {
+/** The order work travels in; turned-down ones sit at the end. */
+const STAGES = ["draft", "proposed", "approved", "done", "rejected"] as const;
+const MOVED: Record<string, string> = { draft: "Reopened as draft", proposed: "Proposed for approval", approved: "Requirement approved", rejected: "Requirement rejected", done: "Marked done" };
+
+export function Requirements({ projectId, rows: source }: { projectId: string; rows: Requirement[] }) {
   const { ws } = useLookups();
+  const { run } = useRun();
+  const rows = useLive("requirements", source);
   const [term, setTerm] = useState("");
-  const [status, setStatus] = useState("");
+  const [kind, setKind] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const manage = isWritable(ws) && canp(ws, projectId, "requirement.manage");
-  const shown = rows.filter((r) => (!status || r.status === status) && `${r.title} ${r.user_story}`.toLowerCase().includes(term.trim().toLowerCase()));
+  const approve = isWritable(ws) && canp(ws, projectId, "requirement.approve");
+  const shown = rows.filter((r) => (!kind || r.kind === kind) && `${r.title} ${r.user_story}`.toLowerCase().includes(term.trim().toLowerCase()));
   const current = rows.find((r) => r.id === open);
+  const move = (r: Requirement, status: string) => void run((db) => mustAffect(db.from("requirements").update({ status }).eq("id", r.id).select("id")), MOVED[status], { optimistic: { table: "requirements", id: r.id, patch: { status } } });
   return (
     <>
       <Toolbar>
         <SearchInput value={term} onChange={setTerm} placeholder="Search requirements" />
-        <Select label="Status" value={status} onChange={setStatus} options={REQUIREMENT_STATUSES} />
+        <Select label="Kind" value={kind} onChange={setKind} options={REQUIREMENT_KINDS} />
         <span className="ml-auto flex flex-wrap gap-2">
           {rows.length > 1 && <AssistButton feature="requirements_review" label="Check with AI" projectId={projectId} small={false} />}
           <AssistButton feature="requirements_draft" label="Draft with AI" projectId={projectId} small={false} />
           {manage && <Button variant="primary" onClick={() => setAdding(true)}><Plus size={15} />New requirement</Button>}
         </span>
       </Toolbar>
-      <Card title={`Requirements (${shown.length})`} flush>
-        {shown.length === 0 ? <Empty icon={ClipboardList} title={rows.length ? "Nothing matches" : isClient(ws) ? "No requirements have been shared yet" : "No requirements yet"}
-          hint={!rows.length && manage ? "Write down what the project has to do, with acceptance criteria." : undefined} /> : (
-          <ul className="divide-y divide-line">
-            {shown.map((r) => (
-              <li key={r.id}>
-                <button type="button" onClick={() => setOpen(r.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-left hover:bg-hover">
-                  <span className="w-16 shrink-0 font-mono text-[11px] text-faint">REQ-{r.number}</span>
-                  <span className="min-w-0 flex-1 basis-48"><span className="block truncate text-[13px] font-medium">{r.title}</span><span className="block truncate text-[11px] text-faint">{optionOf(REQUIREMENT_KINDS, r.kind).label}{r.client_visible && !isClient(ws) && " · shared with client"}</span></span>
-                  <Level options={TASK_PRIORITIES} value={r.priority} />
-                  <Status options={REQUIREMENT_STATUSES} value={r.status} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      {rows.length === 0 ? <div className="card"><Empty icon={ClipboardList} title={isClient(ws) ? "No requirements have been shared yet" : "No requirements yet"} hint={manage ? "Write down what the project has to do, with acceptance criteria." : undefined} /></div> : (
+        <Kanban id="requirement-board" label="Requirements by status" items={shown} keyOf={(r) => r.id} columnOf={(r) => r.status} nameOf={(r) => `REQ-${r.number}`}
+          columns={STAGES.map((value) => ({ id: value, label: optionOf(REQUIREMENT_STATUSES, value).label, tone: optionOf(REQUIREMENT_STATUSES, value).tone }))}
+          targets={(r) => requirementTargets(r.status, { manage, approve })} onMove={move}
+          actions={(r) => [{ label: "Open requirement", icon: SquareArrowOutUpRight, onSelect: () => setOpen(r.id) }]}
+          sort={(a, b) => a.number - b.number}
+          card={(r) => (
+            <>
+              <p className="font-mono text-xs text-faint">REQ-{r.number}</p>
+              <button type="button" onClick={() => setOpen(r.id)} className="mt-1 block text-left text-sm leading-snug font-medium break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{r.title}</button>
+              <p className="mt-1.5 text-xs text-muted">{optionOf(REQUIREMENT_KINDS, r.kind).label}{r.client_visible && !isClient(ws) && " · shared with client"}</p>
+              <div className="mt-2 text-xs"><Level options={TASK_PRIORITIES} value={r.priority} /></div>
+            </>
+          )}
+          hint={manage || approve ? "Move a requirement to the next step you are allowed to take." : undefined} />
+      )}
       {current && <Detail requirement={current} onClose={() => setOpen(null)} />}
       {adding && <RequirementDialog projectId={projectId} onClose={() => setAdding(false)} />}
     </>

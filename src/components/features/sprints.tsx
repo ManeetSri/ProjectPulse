@@ -1,9 +1,10 @@
 "use client";
 import { useStored } from "@/lib/client-store";
-import { ArrowLeft, ArrowRight, FolderPlus, MoreHorizontal, Pencil, Play, Plus, SquareKanban, Table2, Timer, Trash2 } from "lucide-react";
+import { FolderPlus, MoreHorizontal, Pencil, Play, Plus, Timer, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { sprintTargets } from "@/lib/boards";
 import { SPRINT_STATUSES } from "@/lib/constants";
 import { addDays, fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageSprints as canManageProject } from "@/lib/permissions";
@@ -13,13 +14,16 @@ import type { Project, Sprint, Task } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
 import { Modal } from "../feedback";
 import { Form } from "../form";
+import { Kanban } from "../kanban";
+import { useLive } from "../live";
 import { Menu, type MenuItem } from "../menu";
-import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
+import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Badge, Button, Card, Empty, iconButtonClass, Notice, Progress, rowLink, Status } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
-import { choices, DialogButton, teamOf, useLookups } from "../workspace-context";
-import { Board, TaskTable, useTaskFilters, type SprintName } from "./tasks";
+import { DialogButton, useLookups } from "../workspace-context";
+import { Board, TaskTable, type SprintName, useTaskFilters } from "./tasks";
+import { ViewMenu } from "../view-menu";
 
 /** A sprint as people see it: one entry, with the parts (one per project) the viewer can read. */
 type Shown = Combined<Sprint>;
@@ -77,11 +81,11 @@ function AddProjectsDialog({ sprint, onClose }: { sprint: Shown; onClose: () => 
   const [picked, setPicked] = useState<string[]>([]);
   return (
     <Modal title={`Add projects to ${sprint.name}`} onClose={onClose}>
-      <p className="mb-3 text-[13px] text-muted">The sprint then covers them too, with the same name and dates. A project cannot be taken out again.</p>
+      <p className="mb-3 text-sm text-muted">The sprint then covers them too, with the same name and dates. A project cannot be taken out again.</p>
       <ul className="max-h-52 divide-y divide-line overflow-y-auto rounded-md border border-line" aria-label="Projects to add">
         {addable.map((p) => (
           <li key={p.id}>
-            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-[13px] hover:bg-hover">
+            <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-hover">
               <input type="checkbox" className="check" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} />
               <span className="min-w-0 truncate">{p.name}</span>
             </label>
@@ -98,18 +102,20 @@ function AddProjectsDialog({ sprint, onClose }: { sprint: Shown; onClose: () => 
   );
 }
 
-/** Start, pause, complete, edit and delete, as the viewer's role allows. */
-function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: string, mayManage?: boolean) {
-  const { ws } = useLookups();
+/** Starts or pauses a sprint, in every project it covers. */
+function useSprintStatus() {
   const { run, busy } = useRun();
-  const { trash } = useTrash();
-  const router = useRouter();
-  const addable = useAddable(sprint);
-  const [open, setOpen] = useState<"complete" | "edit" | "add" | null>(null);
+  const set = (sprint: Shown, status: Sprint["status"], message: string) => run((db) => sprint.group_id
+    ? must(db.rpc("set_shared_sprint_status", { p_sprint: sprint.id, p_status: status }))
+    : mustAffect(db.from("sprints").update({ status }).eq("id", sprint.id).select("id")), message,
+    { optimistic: sprint.parts.map((p) => ({ table: "sprints", id: p.id, patch: { status } })) });
+  return { set, busy };
+}
+
+function CompleteSprintDialog({ sprint, siblings, onClose }: { sprint: Shown; siblings: Sprint[]; onClose: () => void }) {
+  const { run, busy } = useRun();
   const [carry, setCarry] = useState("");
   const shared = !!sprint.group_id;
-  // A part the viewer cannot read may remain. The database refuses then, and the sprint page asks first.
-  const manages = mayManage ?? sprint.parts.every((p) => canManageProject(ws, p.project_id));
   const own = new Set(sprint.parts.map((p) => p.id));
   // Unfinished work stays in its project: a one-project sprint can only carry into that project's sprint.
   const targets = groupSprints(siblings)
@@ -118,11 +124,37 @@ function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: strin
       const part = shared ? s.parts[0] : s.parts.find((p) => p.project_id === sprint.project_id);
       return part ? [{ id: part.id, name: s.name }] : [];
     });
-  const setStatus = (status: string, message: string) => run((db) => shared
-    ? must(db.rpc("set_shared_sprint_status", { p_sprint: sprint.id, p_status: status }))
-    : mustAffect(db.from("sprints").update({ status }).eq("id", sprint.id).select("id")), message);
+  return (
+    <Modal title={`Complete ${sprint.name}`} onClose={onClose}>
+      <p className="text-sm text-muted">A snapshot of committed and completed work is saved{shared ? " for each project" : ""}. Unfinished tasks move to:</p>
+      <select aria-label="Carry unfinished tasks to" className="control mt-3" value={carry} onChange={(e) => setCarry(e.target.value)}>
+        <option value="">Not planned yet</option>
+        {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>
+      {shared && carry && <p className="mt-2 text-xs text-muted">A project that is not in that sprint keeps its unfinished tasks under Not planned yet.</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={busy} onClick={async () => {
+          const args = { p_sprint: sprint.id, p_carry_to: carry || null };
+          if (await run((db) => must(db.rpc(shared ? "complete_shared_sprint" : "complete_sprint", args)), "Sprint completed")) onClose();
+        }}>Complete sprint</Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Start, pause, complete, edit and delete, as the viewer's role allows. */
+function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: string, mayManage?: boolean) {
+  const { ws } = useLookups();
+  const { set, busy } = useSprintStatus();
+  const { trash } = useTrash();
+  const router = useRouter();
+  const addable = useAddable(sprint);
+  const [open, setOpen] = useState<"complete" | "edit" | "add" | null>(null);
+  // A part the viewer cannot read may remain. The database refuses then, and the sprint page asks first.
+  const manages = mayManage ?? sprint.parts.every((p) => canManageProject(ws, p.project_id));
   const remove = async () => {
-    const ok = await trash("sprint", sprint.id, sprint.name, shared
+    const ok = await trash("sprint", sprint.id, sprint.name, sprint.group_id
       ? "It is removed from every project it covers, and their tasks go back to Not planned yet. Restoring it puts back those that are still there."
       : "Its tasks go back to Not planned yet. Restoring the sprint puts back those that are still there.");
     if (ok && afterDelete) router.push(afterDelete);
@@ -132,29 +164,13 @@ function useSprintActions(sprint: Shown, siblings: Sprint[], afterDelete?: strin
     <>
       {open === "edit" && <SprintDialog projectId={sprint.project_id} sprint={sprint} onClose={close} />}
       {open === "add" && <AddProjectsDialog sprint={sprint} onClose={close} />}
-      {open === "complete" && (
-        <Modal title={`Complete ${sprint.name}`} onClose={close}>
-          <p className="text-[13px] text-muted">A snapshot of committed and completed work is saved{shared ? " for each project" : ""}. Unfinished tasks move to:</p>
-          <select aria-label="Carry unfinished tasks to" className="control mt-3" value={carry} onChange={(e) => setCarry(e.target.value)}>
-            <option value="">Not planned yet</option>
-            {targets.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-          {shared && carry && <p className="mt-2 text-xs text-muted">A project that is not in that sprint keeps its unfinished tasks under Not planned yet.</p>}
-          <div className="mt-5 flex justify-end gap-2">
-            <Button onClick={close}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={async () => {
-              const args = { p_sprint: sprint.id, p_carry_to: carry || null };
-              if (await run((db) => must(db.rpc(shared ? "complete_shared_sprint" : "complete_sprint", args)), "Sprint completed")) close();
-            }}>Complete sprint</Button>
-          </div>
-        </Modal>
-      )}
+      {open === "complete" && <CompleteSprintDialog sprint={sprint} siblings={siblings} onClose={close} />}
     </>
   );
   return {
     manages, busy, dialogs, remove,
     canAdd: manages && ws.sharedSprints && sprint.status !== "completed" && addable.length > 0,
-    start: () => void setStatus("active", "Sprint started"), pause: () => void setStatus("planned", "Sprint returned to planning"),
+    start: () => void set(sprint, "active", "Sprint started"), pause: () => void set(sprint, "planned", "Sprint returned to planning"),
     complete: () => setOpen("complete"), edit: () => setOpen("edit"), add: () => setOpen("add"),
   };
 }
@@ -190,8 +206,11 @@ function SprintMenu({ sprint, siblings }: { sprint: Shown; siblings: Sprint[] })
   return <><Menu label={`Actions for ${sprint.name}`} items={items} triggerClass={iconButtonClass} trigger={<MoreHorizontal size={16} aria-hidden />} />{a.dialogs}</>;
 }
 
+/** All a count needs, so lists of sprints are not sent whole tasks. */
+export type CountedTask = Pick<Task, "sprint_id" | "status">;
+
 /** Committed and completed counts: the saved snapshot once a sprint is closed, live otherwise. */
-const counts = (s: Shown, tasks: Task[]) => {
+const counts = (s: Shown, tasks: CountedTask[]) => {
   const ids = new Set(s.parts.map((p) => p.id));
   const own = tasks.filter((t) => ids.has(t.sprint_id ?? ""));
   const total = s.report?.committed_tasks ?? own.length;
@@ -199,7 +218,7 @@ const counts = (s: Shown, tasks: Task[]) => {
   return { total, done, remaining: total - done };
 };
 
-export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: Task[]; showProject?: boolean; empty?: React.ReactNode }) {
+export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean; empty?: React.ReactNode }) {
   const { ws, projectOf } = useLookups();
   const href = (s: Sprint) => `/w/${ws.workspace.id}/sprints/${s.id}`;
   const order = { active: 0, planned: 1, completed: 2 };
@@ -223,9 +242,60 @@ export function SprintTable({ sprints, tasks, showProject, empty }: { sprints: S
   return (
     <DataTable label="Sprints" rows={rows} columns={columns} rowKey={(s) => s.id} href={href} empty={empty ?? <Empty icon={Timer} title="No sprints yet" hint="Create a sprint, then add tasks to it." />}
       card={(s) => { const c = counts(s, tasks); return (
-        <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{name(s)}<p className="text-[11px] text-faint">{showProject && `${projects(s)} · `}{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
-          <div className="mt-1.5 flex items-center gap-2"><Status options={SPRINT_STATUSES} value={s.status} /><span className="text-[11px] text-muted">{c.done}/{c.total}</span></div><Progress className="mt-1.5" value={percent(c.done, c.total)} label={`${s.name} completion`} /></div><SprintMenu sprint={s} siblings={sprints} /></div>
+        <div className="flex items-start gap-2"><div className="min-w-0 flex-1">{name(s)}<p className="text-xs text-faint">{showProject && `${projects(s)} · `}{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
+          <div className="mt-1.5 flex items-center gap-2"><Status options={SPRINT_STATUSES} value={s.status} /><span className="text-xs text-muted">{c.done}/{c.total}</span></div><Progress className="mt-1.5" value={percent(c.done, c.total)} label={`${s.name} completion`} /></div><SprintMenu sprint={s} siblings={sprints} /></div>
       ); }} />
+  );
+}
+
+/** Sprints move from planned to running to completed. */
+function SprintBoard({ sprints: source, tasks, showProject }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean }) {
+  const { ws, projectOf } = useLookups();
+  const sprints = useLive("sprints", source);
+  const { set } = useSprintStatus();
+  const [completing, setCompleting] = useState<Shown | null>(null);
+  const manages = (s: Shown) => s.parts.every((p) => canManageProject(ws, p.project_id));
+  const move = (s: Shown, to: string) => {
+    if (to === "completed") setCompleting(s);
+    else void set(s, to as Sprint["status"], to === "active" ? "Sprint started" : "Sprint returned to planning");
+  };
+  return (
+    <>
+      <Kanban id="sprint-board" label="Sprints by stage" items={groupSprints(sprints)} keyOf={(s) => s.id} columnOf={(s) => s.status} nameOf={(s) => s.name}
+        columns={SPRINT_STATUSES.map((o) => ({ id: o.value, label: o.label, tone: o.tone }))}
+        targets={(s) => sprintTargets(manages(s), s.status)} onMove={move}
+        sort={(a, b) => (a.status === "completed" ? b.end_date.localeCompare(a.end_date) : a.start_date.localeCompare(b.start_date))}
+        menu={(s) => <SprintMenu sprint={s} siblings={sprints} />}
+        card={(s) => {
+          const c = counts(s, tasks);
+          const names = s.parts.map((p) => projectOf(p.project_id)?.name).filter(Boolean).join(", ");
+          return (
+            <>
+              <Link draggable={false} href={`/w/${ws.workspace.id}/sprints/${s.id}`} className="block text-sm leading-snug font-medium break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{s.name}</Link>
+              {(showProject || s.group_id) && <p className="mt-1 truncate text-xs text-muted" title={names}>{names}</p>}
+              <p className="mt-1 text-xs text-faint">{fmtDate(s.start_date)} – {fmtDate(s.end_date)}</p>
+              {s.goal && <p className="mt-1 line-clamp-2 text-xs text-muted">{s.goal}</p>}
+              <Progress className="mt-2" value={percent(c.done, c.total)} label={`${s.name} completion`} />
+              <p className="mt-1 text-xs text-muted">{c.done} of {c.total} tasks done</p>
+              {s.group_id && <p className="mt-1.5"><Badge tone="info">Several projects</Badge></p>}
+            </>
+          );
+        }}
+        hint="Move a sprint to start, pause or complete it." />
+      {completing && <CompleteSprintDialog sprint={completing} siblings={sprints} onClose={() => setCompleting(null)} />}
+    </>
+  );
+}
+
+function SprintViews({ sprints, tasks, showProject, empty }: { sprints: Sprint[]; tasks: CountedTask[]; showProject?: boolean; empty?: React.ReactNode }) {
+  const [saved, choose] = useStored("pp-sprint-list-view");
+  const view = saved === "table" ? "table" : "board";
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-end"><ViewMenu value={view} options={[["board", "Board"], ["table", "Table"]]} onChange={choose} /></div>
+      {view === "table" ? <SprintTable sprints={sprints} tasks={tasks} showProject={showProject} empty={empty} />
+        : <>{sprints.length === 0 && <div className="card">{empty ?? <Empty compact icon={Timer} title="No sprints yet" hint="Create a sprint, then add tasks to it." />}</div>}<SprintBoard sprints={sprints} tasks={tasks} showProject={showProject} /></>}
+    </div>
   );
 }
 
@@ -236,17 +306,17 @@ export function NewSprintButton({ projectId }: { projectId?: string }) {
   return <DialogButton variant="primary" label={<><Plus size={14} />New sprint</>} dialog={(close) => <SprintDialog projectId={projectId} onClose={close} />} />;
 }
 
-export function SprintList({ project, sprints, tasks }: { project: Project; sprints: Sprint[]; tasks: Task[] }) {
+export function SprintList({ project, sprints, tasks }: { project: Project; sprints: Sprint[]; tasks: CountedTask[] }) {
   return (
     <div className="space-y-3">
       <Toolbar end={<NewSprintButton projectId={project.id} />}><h2 className="text-sm font-semibold">Sprints ({sprints.length})</h2></Toolbar>
-      <SprintTable sprints={sprints} tasks={tasks} />
+      <SprintViews sprints={sprints} tasks={tasks} />
     </div>
   );
 }
 
 /** Every sprint across projects, with search and filters. */
-export function SprintDirectory({ sprints, tasks, initialProject }: { sprints: Sprint[]; tasks: Task[]; initialProject?: string }) {
+export function SprintDirectory({ sprints, tasks, initialProject }: { sprints: Sprint[]; tasks: CountedTask[]; initialProject?: string }) {
   const { ws } = useLookups();
   const [term, setTerm] = useState("");
   const [project, setProject] = useState(initialProject ?? "");
@@ -262,7 +332,7 @@ export function SprintDirectory({ sprints, tasks, initialProject }: { sprints: S
         <Select label="Project" value={project} onChange={setProject} options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />
         <Select label="Status" value={status} onChange={setStatus} options={SPRINT_STATUSES} />
       </Toolbar>
-      <SprintTable sprints={shown} tasks={tasks} showProject empty={sprints.length ? <Empty icon={Timer} title="No sprint matches" /> : undefined} />
+      <SprintViews sprints={shown} tasks={tasks} showProject empty={sprints.length ? <Empty icon={Timer} title="No sprint matches" /> : undefined} />
     </>
   );
 }
@@ -277,7 +347,7 @@ export function SprintWork({ sprint, tasks, backlog, sprints }: { sprint: Shown;
   const partOf = (projectId: string) => sprint.parts.find((p) => p.project_id === projectId)?.id ?? null;
   const addable = backlog.filter((t) => plans(t.project_id));
   const [savedView, chooseView] = useStored("pp-sprint-view");
-  const view = savedView === "list" ? "list" : "board";
+  const view = savedView === "table" ? "table" : "board";
   const { filtered, bar } = useTaskFilters(tasks, { sprints, hide: [...(shared ? [] : ["project" as const]), "sprint", ...(view === "board" ? ["status" as const] : [])] });
   const move = (id: string, sprintId: string | null, message: string) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: sprintId }).eq("id", id).select("id")), message);
   return (
@@ -293,63 +363,17 @@ export function SprintWork({ sprint, tasks, backlog, sprints }: { sprint: Shown;
               <option value="">Add a task…</option>{addable.map((t) => <option key={t.id} value={t.id}>{t.key} {t.title}</option>)}
             </select>
           )}
-          <Segmented label="Layout" value={view} onChange={(v) => chooseView(v)} options={[{ value: "board", label: "Board", icon: SquareKanban }, { value: "list", label: "List", icon: Table2 }]} />
+          <ViewMenu value={view} options={[["board", "Board"], ["table", "Table"]]} onChange={chooseView} />
         </div>
       </div>
       {tasks.length === 0 ? <Card><Empty title="No tasks in this sprint" hint="Add tasks here, or from the Sprints page." /></Card> : (
         <>
           {bar()}
-          {view === "board" ? <Board tasks={filtered} projectId={shared ? undefined : sprint.project_id} startIn={sprint.project_id} sprintId={sprint.id} includeBacklog={false} />
+          {view === "board" ? <Board tasks={filtered} projectId={shared ? undefined : sprint.project_id} startIn={sprint.project_id} sprintId={sprint.id} includeBacklog={false}
+              extra={(t) => (plans(t.project_id) && t.status !== "done" ? [{ label: "Remove from sprint", onSelect: () => move(t.id, null, "Removed from the sprint") }] : [])} />
             : <TaskTable tasks={filtered} showProject={shared} rowAction={(t) => plans(t.project_id) && t.status !== "done" && <Button small variant="ghost" disabled={busy} onClick={() => move(t.id, null, "Removed from the sprint")}>Remove</Button>} />}
         </>
       )}
     </section>
-  );
-}
-
-/** Two-pane planner: backlog on the left, the chosen sprint on the right. */
-export function SprintPlanner({ project, sprints, tasks }: { project: Project; sprints: Sprint[]; tasks: Task[] }) {
-  const { ws, nameOf } = useLookups();
-  const { run, busy } = useRun();
-  const open = sprints.filter((s) => s.status !== "completed").sort((a, b) => a.start_date.localeCompare(b.start_date));
-  const [chosen, setChosen] = useState("");
-  const sprint = open.find((s) => s.id === chosen) ?? open.find((s) => s.status === "planned") ?? open[0];
-  if (!sprint) return null;
-  const manages = canManageProject(ws, project.id);
-  const team = teamOf(ws, project.id);
-  const backlog = tasks.filter((t) => !t.sprint_id && t.status !== "done");
-  const planned = tasks.filter((t) => t.sprint_id === sprint.id);
-  const hours = planned.reduce((n, t) => n + Number(t.estimate_hours ?? 0), 0);
-  const points = planned.reduce((n, t) => n + (t.story_points ?? 0), 0);
-  const patch = (t: Task, changes: Partial<Task>, message: string) => run((db) => mustAffect(db.from("tasks").update(changes).eq("id", t.id).select("id")), message);
-
-  const line = (t: Task, inSprint: boolean) => (
-    <li key={t.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-      <Link href={`/w/${ws.workspace.id}/tasks/${t.id}`} scroll={false} className="min-w-40 flex-1 text-[13px] hover:text-accent-text"><span className="mr-2 font-mono text-[11px] text-faint">{t.key}</span>{t.title}</Link>
-      <span className="text-[11px] text-faint">{t.estimate_hours === null ? "no estimate" : `${t.estimate_hours} h`}{t.story_points != null && ` · ${t.story_points} pt`}</span>
-      {manages ? (
-        <>
-          <select aria-label={`Assignee of ${t.key}`} className="control !w-36" disabled={busy} value={t.assignee_id ?? ""} onChange={(e) => void patch(t, { assignee_id: e.target.value || null }, "Assignee updated")}>
-            {choices(team, "Unassigned").map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-          </select>
-          <Button small disabled={busy || (inSprint && t.status === "done")} onClick={() => void patch(t, { sprint_id: inSprint ? null : sprint.id }, inSprint ? "Removed from the sprint" : "Added to sprint")}>{inSprint ? <><ArrowLeft size={12} />Remove</> : <>Add<ArrowRight size={12} /></>}</Button>
-        </>
-      ) : <span className="text-xs text-muted">{nameOf(t.assignee_id) ?? "Unassigned"}</span>}
-    </li>
-  );
-
-  return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <Card title={`Not planned yet (${backlog.length})`} flush>
-        {backlog.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{backlog.map((t) => line(t, false))}</ul> : <Empty title="Everything is planned" />}
-      </Card>
-      <Card flush title={`Planning · ${planned.length} tasks · ${hours} h${ws.upToDate ? ` · ${points} pt` : ""}`} actions={
-        <select aria-label="Sprint being planned" className="control !w-48" value={sprint.id} onChange={(e) => setChosen(e.target.value)}>
-          {open.map((s) => <option key={s.id} value={s.id}>{s.name}{s.group_id ? " (several projects)" : ""}</option>)}
-        </select>
-      }>
-        {planned.length ? <ul className="max-h-[32rem] divide-y divide-line overflow-y-auto">{planned.map((t) => line(t, true))}</ul> : <Empty title="Nothing planned yet" hint="Add tasks from Not planned yet." />}
-      </Card>
-    </div>
   );
 }

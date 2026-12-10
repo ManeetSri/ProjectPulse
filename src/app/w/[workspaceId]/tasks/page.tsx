@@ -20,7 +20,7 @@ export default async function Tasks({ params, searchParams }: { params: Promise<
   return (
     <>
       <PageHeader title="Tasks" description={`${tasks.length} ${tasks.length === 1 ? "task" : "tasks"} across the projects you can access.`} actions={<><ImportTasksButton /><NewTaskButton /></>} />
-      {ctx.projects.length === 0 ? <NoProject /> : <TaskExplorer key={scope} tasks={tasks} sprints={sprints} scope={scope} layout={layout === "board" ? "board" : undefined} project={ctx.projects.some((p) => p.id === project) ? project : undefined} />}
+      {ctx.projects.length === 0 ? <NoProject /> : <TaskExplorer key={scope} tasks={tasks} sprints={sprints} scope={scope} asked={layout === "board" ? "status" : layout === "table" ? "table" : undefined} project={ctx.projects.some((p) => p.id === project) ? project : undefined} />}
     </>
   );
 }

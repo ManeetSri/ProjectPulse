@@ -3,15 +3,15 @@ import clsx from "clsx";
 import { CalendarRange, FolderKanban, RefreshCw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { PROJECT_STATUSES } from "@/lib/constants";
 import { saveDashboard, type DashboardLayout } from "@/lib/dashboard-prefs";
 import { rangeError, type Range, type SavedRange } from "@/lib/date-range";
-import { dateKey, fmtDate, percent, todayIn } from "@/lib/format";
+import { fmtDate, percent, todayIn } from "@/lib/format";
 import { supabase } from "@/lib/supabase/client";
 import { canManageProject, isClient } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
-import type { Task } from "@/lib/types";
+import type { HomeScope, HomeTasks } from "@/lib/task-scope";
 import { DataTable, type Column } from "../data-table";
 import { NewProjectButton } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
@@ -20,7 +20,7 @@ import { SearchInput, Segmented, Select } from "../toolbar";
 import { AvatarGroup, Badge, Button, buttonClass, Empty, IconButton, Progress, rowLink, Status, textLink } from "../ui";
 import { friendlyError } from "../use-run";
 import { useLookups } from "../workspace-context";
-import { inScope, TaskTable } from "./tasks";
+import { TaskCards } from "./tasks";
 
 export function DashboardControls({ range, project, layout }: { range: Pick<Range, "since" | "until" | "period">; project: string; layout: DashboardLayout }) {
   const { ws } = useLookups();
@@ -82,9 +82,9 @@ export function ProjectOverview({ rows }: { rows: ProjectRow[] }) {
   const client = isClient(ws);
   const shown = rows.filter((r) => (!status || r.status === status) && `${r.name} ${r.key}`.toLowerCase().includes(term.trim().toLowerCase()));
   const columns: Column<ProjectRow>[] = [
-    { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-40", cell: (r) => <><Link className={rowLink} href={`${base}/projects/${r.id}`}>{r.name}</Link><p className="font-mono text-[11px] text-faint">{r.key}</p></> },
+    { key: "name", header: "Project", sort: (r) => r.name.toLowerCase(), className: "w-full min-w-40", cell: (r) => <><Link className={rowLink} href={`${base}/projects/${r.id}`}>{r.name}</Link><p className="font-mono text-xs text-faint">{r.key}</p></> },
     { key: "status", header: "Status", from: "md", sort: (r) => r.status, cell: (r) => <Status options={PROJECT_STATUSES} value={r.status} /> },
-    { key: "progress", header: "Progress", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-36"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-[11px] whitespace-nowrap text-faint">{r.done} done · {r.total - r.done} remaining</p></div> },
+    { key: "progress", header: "Progress", sort: (r) => percent(r.done, r.total) ?? -1, cell: (r) => <div className="w-36"><Progress value={percent(r.done, r.total)} label={`${r.name} completion`} /><p className="text-xs whitespace-nowrap text-faint">{r.done} done · {r.total - r.done} remaining</p></div> },
     ...(client ? [] : [{ key: "overdue", header: "Overdue", from: "lg" as const, sort: (r: ProjectRow) => r.overdue ?? 0, cell: (r: ProjectRow) => (r.overdue ? <Badge tone="danger">{r.overdue}</Badge> : <span className="text-faint">0</span>) }]),
     { key: "bugs", header: "Open bugs", from: "xl", sort: (r) => r.openBugs, cell: (r) => <span className="tabular-nums">{r.openBugs}</span> },
     { key: "team", header: "Team", from: "2xl", cell: (r) => <div title={r.managers.length ? `Managed by ${r.managers.join(", ")}` : undefined}><AvatarGroup names={r.team} /></div> },
@@ -114,25 +114,20 @@ export function ProjectOverview({ rows }: { rows: ProjectRow[] }) {
   );
 }
 
-const TABS = [["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"]] as const;
+const TABS: [HomeScope, string][] = [["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"]];
 
-export function TaskOverview({ tasks, since, until, title = "Tasks" }: { tasks: Task[]; since: string; until: string; title?: string }) {
+/** The page counts the tasks and sends only the few each tab draws. */
+export function TaskOverview({ tasks, title = "Tasks" }: { tasks: HomeTasks; title?: string }) {
   const { ws } = useLookups();
-  const zone = ws.profile.timezone;
-  const today = todayIn(zone);
-  const [scope, setScope] = useState<(typeof TABS)[number][0]>("mine");
-  const lists = useMemo(() => {
-    const within = (at: string | null) => !!at && dateKey(at, zone) >= since && dateKey(at, zone) <= until;
-    return Object.fromEntries(TABS.map(([key]) => [key, tasks.filter((t) => inScope(t, key, ws.userId, today) && (key !== "done" || within(t.completed_at)))]));
-  }, [tasks, since, until, today, ws.userId, zone]);
+  const [scope, setScope] = useState<HomeScope>("mine");
   return (
     <section aria-labelledby="dash-tasks">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 id="dash-tasks" className="text-sm font-semibold">{title}</h2>
-        <Link href={`/w/${ws.workspace.id}/tasks?scope=${scope}`} className={textLink}>Open full list</Link>
-        <div className="ml-auto max-w-full"><Segmented label="Task filter" value={scope} onChange={setScope} options={TABS.map(([value, label]) => ({ value, label, count: lists[value].length }))} /></div>
+        <Link href={`/w/${ws.workspace.id}/tasks?scope=${scope}`} className={textLink}>Open the board</Link>
+        <div className="ml-auto max-w-full"><Segmented label="Task filter" value={scope} onChange={setScope} options={TABS.map(([value, label]) => ({ value, label, count: tasks[value].total }))} /></div>
       </div>
-      <TaskTable key={scope} compact tasks={lists[scope]} pageSize={6} empty={<Empty compact title={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? "Nothing was completed in this period" : "No tasks here"} />} />
+      <TaskCards key={scope} tasks={tasks[scope].first} total={tasks[scope].total} more={`/w/${ws.workspace.id}/tasks?scope=${scope}`} empty={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? "Nothing was completed in this period" : "No tasks here"} />
     </section>
   );
 }

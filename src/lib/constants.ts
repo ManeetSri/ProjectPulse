@@ -24,7 +24,6 @@ export const PROJECT_ROLES = list([["project_manager", "Project Manager", "info"
 /** Older assignments may still carry these; they can be read and cleared, not chosen. */
 export const projectRoleLabel = (value: string | null | undefined) =>
   !value ? "Workspace role" : PROJECT_ROLES.find((r) => r.value === value)?.label ?? (value === "viewer" ? "Read only" : value);
-export const PROJECT_VISIBILITY = list([["restricted", "Restricted", "neutral"], ["workspace", "Workspace-wide", "info"]]);
 export const FILE_VISIBILITY = list([
   ["workspace", "Workspace internal", "neutral"], ["project", "Project members", "neutral"], ["client", "Client visible", "info"], ["private", "Private", "warning"],
 ]);
@@ -194,6 +193,6 @@ export const optionOf = (options: Option[], value: string): Option =>
 
 /** List scopes shared by pages and their client views (server pages cannot read values from client modules). */
 export const TASK_SCOPES = [
-  ["all", "All"], ["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"], ["backlog", "Not planned yet"], ["sprint", "In a running sprint"],
+  ["all", "All"], ["mine", "Assigned to me"], ["created", "Created by me"], ["soon", "Due soon"], ["overdue", "Overdue"], ["done", "Completed"], ["backlog", "Not planned yet"], ["sprint", "Current sprint"],
 ] as const;
 export const BUG_SCOPES = [["open", "Open"], ["verify", "Ready for QA"], ["mine", "Assigned to me"], ["reported", "Reported by me"], ["resolved", "Resolved"], ["all", "All"]] as const;

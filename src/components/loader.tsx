@@ -66,7 +66,7 @@ export function ProjectPulseLoader({ variant = "inline", animation = "default", 
         )}
         {animated && <Animation file={file} onState={setState} />}
       </div>
-      {message ? <p className="text-[13px] text-muted">{message}</p> : <span className="sr-only">{label}</span>}
+      {message ? <p className="text-sm text-muted">{message}</p> : <span className="sr-only">{label}</span>}
     </div>
   );
 }

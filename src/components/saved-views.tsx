@@ -61,7 +61,7 @@ export function SavedViews({ page, current, apply }: { page: "tasks" | "bugs"; c
           {views?.map((v) => (
             <div key={v.id} className="flex items-center gap-0.5 pr-1.5">
               <button type="button" role="menuitemradio" aria-checked={v.id === active} className={`${menuItemClass} min-w-0 flex-1`} onClick={() => { apply(v.config); setActive(v.id); close(); }}>
-                <span className={`truncate ${v.id === active ? "font-semibold" : ""}`}>{v.name}</span>{v.is_default && <span className="text-[11px] text-faint">default</span>}
+                <span className={`truncate ${v.id === active ? "font-semibold" : ""}`}>{v.name}</span>{v.is_default && <span className="text-xs text-faint">default</span>}
               </button>
               <IconButton label={v.is_default ? `Stop using ${v.name} by default` : `Use ${v.name} by default`} aria-pressed={v.is_default} onClick={() => void change(table().update({ is_default: !v.is_default }).eq("id", v.id), v.is_default ? "No default view" : "Default view set")}><Star size={13} className={v.is_default ? "fill-current text-warning" : undefined} /></IconButton>
               <IconButton label={`Replace ${v.name} with the current filters`} onClick={() => void change(table().update({ config: current }).eq("id", v.id), "View updated")}><Save size={13} /></IconButton>
