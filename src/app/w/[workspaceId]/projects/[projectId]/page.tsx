@@ -9,8 +9,10 @@ import { AddPeople } from "@/components/features/assignments";
 import { ActivityList } from "@/components/features/discussion";
 import { Documents } from "@/components/features/documents";
 import { Files } from "@/components/features/files";
-import { Backlog, EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu, ProjectTasks } from "@/components/features/projects";
-import { ClientMilestones, ClientTaskList } from "@/components/features/glance";
+import { PlanningBoard } from "@/components/features/planning";
+import { EditProjectButton, ProjectConfig, ProjectMembers, ProjectMenu } from "@/components/features/projects";
+import { BugTracker, type RelatedTask } from "@/components/features/bugs";
+import { ClientMilestones, SharedBoard } from "@/components/features/glance";
 import { Milestones } from "@/components/features/milestones";
 import { NewRequestButton } from "@/components/dialogs/request-dialog";
 import { Requirements } from "@/components/features/requirements";
@@ -26,8 +28,9 @@ import { BUG_DONE, PROJECT_STATUSES, workflow } from "@/lib/constants";
 import { fetchAll, getWorkspace, unwrap } from "@/lib/data";
 import { fmtBytes, fmtDate, percent, todayIn } from "@/lib/format";
 import { canManageTeam, isClient } from "@/lib/permissions";
+import { byStage } from "@/lib/home";
 import { projectRows } from "@/lib/project-rows";
-import { projectGroupsFor } from "@/lib/project-tabs";
+import { projectGroupsFor, viewFor } from "@/lib/project-tabs";
 import { createClient } from "@/lib/supabase/server";
 import type { Activity, Attachment, Bug, ClientMilestone, ClientTask, Meeting, Milestone, ProgressRow, ProjectDocument, Requirement, Sprint, Task, TestCase } from "@/lib/types";
 
@@ -48,7 +51,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const here = `${base}/projects/${projectId}`;
   const groups = projectGroupsFor(ctx, projectId);
   const views = groups.flatMap((g) => g.views);
-  const tab = views.some((v) => v.key === requested) ? requested : "overview";
+  const tab = views.some((v) => v.key === viewFor(requested)) ? viewFor(requested) : "overview";
   const db = await createClient();
   const today = todayIn(ctx.profile.timezone);
   const names = Object.fromEntries(ctx.members.map((m) => [m.user_id, m.name]));
@@ -82,16 +85,16 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     </>
   );
 
+  const flow = workflow(ctx.workspace.settings.workflow, project.settings);
   let body;
-  if (["tasks", "backlog", "board", "sprints"].includes(tab)) {
+  if (["tasks", "backlog", "sprints"].includes(tab)) {
     const [tasks, sprintsRes] = await Promise.all([
       fetchAll<Task>(() => db.from("tasks").select("*").eq("project_id", projectId).order("position")),
       db.from("sprints").select("*").eq("project_id", projectId).order("start_date", { ascending: false }),
     ]);
     const sprints = unwrap<Sprint[]>(sprintsRes);
-    body = tab === "backlog" ? <Backlog project={project} sprints={sprints} tasks={tasks.filter((t) => !t.sprint_id && t.status !== "done")} />
-      : tab === "board" ? <FilteredBoard tasks={tasks} sprints={sprints} projectId={projectId} />
-      : tab === "tasks" ? <ProjectTasks tasks={tasks} sprints={sprints} />
+    body = tab === "backlog" ? <PlanningBoard project={project} sprints={sprints} tasks={tasks} />
+      : tab === "tasks" ? <FilteredBoard tasks={tasks} sprints={sprints} projectId={projectId} />
       : <SprintList project={project} sprints={sprints} tasks={tasks} />;
     if (tab === "sprints" || tab === "backlog") body = (
       <>
@@ -108,7 +111,12 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     );
   } else if (tab === "work") {
     const shared = unwrap<ClientTask[]>(await db.rpc("client_tasks", { p_project: projectId }));
-    body = <Card title={`Shared work items (${shared.length})`} description="Open an item to comment, and to accept finished work or ask for changes." flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>;
+    body = shared.length ? (
+      <>
+        <p className="mb-2 text-xs text-muted">Open an item to comment, and to accept finished work or ask for changes.</p>
+        <SharedBoard rows={shared} projectId={projectId} />
+      </>
+    ) : <Card><Empty compact title="Nothing has been shared yet" /></Card>;
   } else if (tab === "requirements" || tab === "tests" || tab === "documents") {
     // Row level security limits a client to what has been shared with them.
     const [requirements, tests, documents] = await Promise.all([
@@ -127,8 +135,15 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     ]);
     body = <Milestones project={project} milestones={list.error ? null : (list.data as Milestone[])} tasks={tasks} initial={milestone} />;
   } else if (tab === "bugs") {
-    const bugs = await fetchAll<Bug>(() => db.from("bugs").select("*").eq("project_id", projectId).order("created_at", { ascending: false }));
-    body = <Card title={`Reports (${bugs.length})`} flush actions={<Link href={`${base}/bugs?project=${projectId}`} className={textLink}>Open in bug tracker</Link>}><BugLines bugs={bugs} base={base} names={client ? undefined : names} forClient={client} /></Card>;
+    // Each bug brings its related task; row level security leaves that out for a client.
+    const found = await fetchAll<Bug & { tasks?: RelatedTask | null }>(() => db.from("bugs").select("*, tasks(id, key, title)").eq("project_id", projectId).order("created_at", { ascending: false }));
+    const bugs: Bug[] = found.map((row) => { const bug = { ...row }; delete bug.tasks; return bug; });
+    body = (
+      <>
+        <p className="mb-2 text-right text-sm"><Link href={`${base}/bugs?project=${projectId}`} className={textLink}>Open in bug tracker</Link></p>
+        <BugTracker bugs={bugs} view="board" scope="all" initialProject={projectId} related={found.flatMap((row) => (row.tasks ? [row.tasks] : []))} embedded />
+      </>
+    );
   } else if (tab === "meetings") {
     const meetings = unwrap<Meeting[]>(await db.from("meetings").select("*").eq("project_id", projectId).order("starts_at", { ascending: false }));
     body = <Card title={`Meetings (${meetings.length})`} flush actions={<NewMeetingButton projectId={projectId} small />}><MeetingLines meetings={meetings} base={base} zone={ctx.profile.timezone} empty="No meetings for this project" /></Card>;
@@ -186,7 +201,6 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
     const done = percent(progress?.done_tasks ?? 0, progress?.total_tasks ?? 0);
     const overdue = tasks.filter((t) => t.status !== "done" && t.due_date && t.due_date < today).length;
     const late = !!project.deadline && project.deadline < today && project.status !== "completed";
-    const flow = workflow(ctx.workspace.settings.workflow, project.settings);
     body = (
       <div className="space-y-4">
         <Metrics items={[
@@ -205,10 +219,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
               <AssistButton feature="progress" label="Explain with AI" projectId={projectId} />
               {!client && <AssistButton feature="report" label="Status report" projectId={projectId} initial={{ kind: "status" }} />}
             </>}><Progress value={done} label="Project completion" />
-              {!client && <div className="mt-4"><BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${here}?tab=board` }))} /></div>}
+              {!client && <div className="mt-4"><BarList empty="No tasks yet" items={flow.taskStatuses.map((s) => ({ label: s.label, tone: s.tone, count: tasks.filter((t) => t.status === s.value).length, href: `${here}?tab=tasks` }))} /></div>}
             </Card>
             {client && <ClientMilestones rows={(milestonesRes?.data ?? []) as ClientMilestone[]} />}
-            {client && <Card title="Shared work items" flush>{shared.length ? <ClientTaskList rows={shared} /> : <Empty compact title="Nothing has been shared yet" />}</Card>}
+            {client && <Card title="Shared work" actions={<Link href={`${here}?tab=work`} className={textLink}>Open the board</Link>}><BarList empty="Nothing has been shared yet" items={byStage(shared, flow.taskStatuses, `${here}?tab=work`)} /></Card>}
             <Card title="Latest open bugs" flush actions={<Link href={`${here}?tab=bugs`} className={textLink}>View all</Link>}><BugLines bugs={openBugs.slice(0, 5)} base={base} empty="No open bugs" names={client ? undefined : names} forClient={client} /></Card>
             {!client && <Card title="Recent activity" flush actions={<Link href={`${here}?tab=activity`} className={textLink}>Timeline</Link>}><ActivityList items={activity} /></Card>}
           </div>

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Viewer } from "../src/lib/permissions";
-import { projectGroups, projectGroupsFor } from "../src/lib/project-tabs";
+import { projectGroups, projectGroupsFor, viewFor } from "../src/lib/project-tabs";
 
 const all = { requirements: true, documents: true, tests: true, manages: true };
 const keys = (g: ReturnType<typeof projectGroups>) => g.flatMap((x) => x.views.map((v) => v.key)).sort();
 
 test("every address that worked before the grouping still has a page", () => {
   assert.deepEqual(keys(projectGroups({ ...all, client: false })),
-    ["activity", "backlog", "board", "bugs", "documents", "files", "meetings", "members", "milestones", "overview", "requirements", "settings", "sprints", "tasks", "tests"]);
+    ["activity", "backlog", "bugs", "documents", "files", "meetings", "members", "milestones", "overview", "requirements", "settings", "sprints", "tasks", "tests"]);
+  assert.equal(viewFor("board"), "tasks");
   assert.deepEqual(keys(projectGroups({ ...all, client: true })), ["bugs", "documents", "files", "meetings", "overview", "requirements", "work"]);
 });
 

@@ -1,8 +1,10 @@
 "use client";
-import { Bug, Inbox, MessageSquare } from "lucide-react";
+import { Bug, Inbox, MessageSquare, SquareArrowOutUpRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { requestTargets } from "@/lib/boards";
+import { useStored } from "@/lib/client-store";
 import { optionOf, REQUEST_CATEGORIES, REQUEST_NOTE_REQUIRED, REQUEST_PRIORITIES, REQUEST_STATUSES, REQUEST_TRANSITIONS, REQUEST_TYPES, requestCategory } from "@/lib/constants";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { can, canManageSprints, canp, canReportBug, isClient, isWritable } from "@/lib/permissions";
@@ -15,6 +17,9 @@ import { BugDialog } from "../dialogs/bug-dialog";
 import { Modal } from "../feedback";
 import { Form, useFormSeed } from "../form";
 import { Files } from "./files";
+import { ViewMenu } from "../view-menu";
+import { Kanban } from "../kanban";
+import { useLive } from "../live";
 import { TimeAgo } from "../time-ago";
 import { SearchInput, Select, Toolbar } from "../toolbar";
 import { Avatar, Badge, Button, Card, Empty, Notice, Row, rowLink, Status, textLink } from "../ui";
@@ -81,13 +86,20 @@ export function RequestList({ rows }: { rows: ClientRequest[] }) {
   const { ws, projectOf } = useLookups();
   const who = useWho();
   const reviews = can(ws, "client_request.review");
+  const router = useRouter();
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState("");
   const [project, setProject] = useState("");
   const [category, setCategory] = useState("");
+  const [priority, setPriority] = useState("");
+  const [saved, choose] = useStored("pp-request-view");
+  const view = saved === "table" ? "table" : "board";
+  const [moving, setMoving] = useState<{ request: ClientRequest; to: string } | null>(null);
+  const items = useLive("client_requests", rows);
   const q = term.trim().toLowerCase();
-  const shown = rows.filter((r) => (!status || r.status === status) && (!project || r.project_id === project) && (!category || requestCategory(r.type) === category)
-    && `${r.title} ${r.description}`.toLowerCase().includes(q));
+  const shown = items.filter((r) => (view === "board" || !status || r.status === status) && (!project || r.project_id === project) && (!category || requestCategory(r.type) === category)
+    && (!priority || (r.priority ?? "normal") === priority) && `${r.title} ${r.description}`.toLowerCase().includes(q));
+  const rank = (r: ClientRequest) => REQUEST_PRIORITIES.findIndex((o) => o.value === (r.priority ?? "normal"));
   const href = (r: ClientRequest) => `/w/${ws.workspace.id}/requests/${r.id}`;
   const name = (r: ClientRequest) => <div className="min-w-0"><Link className={rowLink} href={href(r)}>{r.title}</Link><p className="text-xs text-faint">{optionOf(REQUEST_TYPES, r.type).label}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`}</p></div>;
   const columns: Column<ClientRequest>[] = [
@@ -101,15 +113,40 @@ export function RequestList({ rows }: { rows: ClientRequest[] }) {
   ];
   return (
     <>
-      <Toolbar>
+      <Toolbar end={<ViewMenu value={view} options={[["board", "Board"], ["table", "Table"]]} onChange={choose} />}>
         <SearchInput value={term} onChange={setTerm} placeholder="Search requests" />
-        <Select label="Status" value={status} onChange={setStatus} options={REQUEST_STATUSES} />
+        {view === "table" && <Select label="Status" value={status} onChange={setStatus} options={REQUEST_STATUSES} />}
         <Select label="Category" value={category} onChange={setCategory} options={REQUEST_CATEGORIES} />
+        <Select label="Priority" value={priority} onChange={setPriority} options={REQUEST_PRIORITIES} />
         {ws.projects.length > 1 && <Select label="Project" value={project} onChange={setProject} options={ws.projects.map((p) => ({ value: p.id, label: p.name }))} />}
       </Toolbar>
+      {view === "board" && rows.length === 0 && <div className="card mb-3"><Empty compact icon={Inbox} title="No requests yet" hint={reviews ? "Requests from clients appear here." : "Ask for a change, more people or a meeting. You can follow the answer here."} action={<NewRequestButton />} /></div>}
+      {view === "board" ? (
+        <Kanban id="request-board" label="Requests by status" items={shown} keyOf={(r) => r.id} columnOf={(r) => r.status} nameOf={(r) => r.title}
+          columns={REQUEST_STATUSES.map((s) => ({ id: s.value, label: s.label, tone: s.tone }))}
+          targets={(r) => requestTargets(ws, r)} onMove={(request, to) => setMoving({ request, to })}
+          actions={(r) => [{ label: "Open request", icon: SquareArrowOutUpRight, onSelect: () => router.push(href(r)) }]}
+          sort={(a, b) => rank(b) - rank(a) || b.created_at.localeCompare(a.created_at)}
+          card={(r) => {
+            const unfinished = canp(ws, r.project_id, "client_request.review") && r.status === "approved" && (["add_developer", "add_qa"].includes(r.type) ? "Approved. The person still has to be added." : r.type === "sprint" && !r.sprint_id ? "Approved. The sprint is not created yet." : "");
+            return (
+              <>
+                <p className="truncate text-xs text-faint">{r.number ? <span className="font-mono">CR-{r.number}</span> : null}{projectOf(r.project_id) && ` · ${projectOf(r.project_id)!.name}`}</p>
+                <Link draggable={false} href={href(r)} className="mt-1 block text-sm leading-snug font-medium break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{r.title}</Link>
+                <p className="mt-1.5 text-xs text-muted">{optionOf(REQUEST_TYPES, r.type).label}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs"><Status options={REQUEST_PRIORITIES} value={r.priority ?? "normal"} /><span className="ml-auto text-faint">{fmtDate(r.created_at, ws.profile.timezone)}</span></div>
+                {reviews && <p className="mt-1 truncate text-xs text-faint">From {who(r.requested_by, "Former member")}</p>}
+                {unfinished && <p className="mt-1.5 text-xs text-warning">{unfinished}</p>}
+              </>
+            );
+          }}
+          hint={reviews ? "Move a card to answer the request. You can add a message to the client." : "The team moves a request along as they answer it."} />
+      ) : (
       <DataTable label="Client requests" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} initialSort={{ key: "created", desc: true }}
         card={(r) => <div className="space-y-1.5">{name(r)}<div className="flex flex-wrap items-center gap-2 text-xs text-faint"><Status options={REQUEST_STATUSES} value={r.status} />{fmtDate(r.created_at, ws.profile.timezone)}</div></div>}
         empty={<Empty icon={Inbox} title={rows.length ? "No request matches" : "No requests yet"} hint={rows.length ? undefined : reviews ? "Requests from clients appear here." : "Ask for a change, more people or a meeting. You can follow the answer here."} action={rows.length ? undefined : <NewRequestButton />} />} />
+      )}
+      {moving && <Answer request={moving.request} to={moving.to} onClose={() => setMoving(null)} />}
     </>
   );
 }
@@ -128,7 +165,7 @@ function Answer({ request, to, onClose }: { request: ClientRequest; to: string; 
       <div className="mt-4 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
         <Button variant={to === "rejected" ? "danger" : "primary"} disabled={busy || (required && !note.trim())}
-          onClick={async () => { if (await run((db) => must(db.rpc("review_client_request", { p_request: request.id, p_status: to, p_note: note })), "Request updated")) onClose(); }}>{ACTION_LABEL[to]}</Button>
+          onClick={async () => { if (await run((db) => must(db.rpc("review_client_request", { p_request: request.id, p_status: to, p_note: note })), "Request updated", { optimistic: { table: "client_requests", id: request.id, patch: { status: to } } })) onClose(); }}>{ACTION_LABEL[to]}</Button>
       </div>
     </Modal>
   );

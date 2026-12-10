@@ -15,10 +15,11 @@ export const metadata = { title: "Bugs" };
 
 export default async function Bugs({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ view?: string; scope?: string; project?: string }> }) {
   const { workspaceId } = await params;
-  const { view: wanted = "list", scope: requested = "open", project } = await searchParams;
+  const { view: wanted = "board", scope: requested, project } = await searchParams;
   // "kanban" is accepted so older links keep working.
-  const view = wanted === "board" || wanted === "kanban" ? "board" : wanted === "stats" ? "stats" : "list";
-  const scope = BUG_SCOPES.some(([k]) => k === requested) ? requested : "open";
+  const view = wanted === "list" || wanted === "table" ? "list" : wanted === "stats" ? "stats" : "board";
+  // A board shows every stage unless asked to narrow; a table starts with what is open.
+  const scope = BUG_SCOPES.find(([k]) => k === requested)?.[0] ?? (view === "board" ? "all" : "open");
   const db = await createClient();
   // Each bug brings its related task with it; row level security leaves that out for a client.
   const [ctx, rows] = await withWorkspace(workspaceId, () => fetchAll<Bug & { tasks?: RelatedTask | null }>(() => db.from("bugs").select("*, tasks(id, key, title)").eq("workspace_id", workspaceId).order("created_at", { ascending: false })));
@@ -38,7 +39,7 @@ export default async function Bugs({ params, searchParams }: { params: Promise<{
         { label: "Awaiting verification", value: bugs.filter((b) => b.status === "ready_for_qa").length, icon: CircleDot },
         { label: "Resolution rate", value: rate.rate === null ? "—" : `${rate.rate}%`, hint: rate.valid ? `${rate.resolved} of ${rate.valid} valid reports` : "No reports yet", icon: CheckCircle2 },
       ]} />
-      <Tabs label="Bug views" active={view} items={[["list", "List"], ["board", "Board"], ["stats", "Statistics"]].map(([key, label]) => ({ key, label, href: `${base}?view=${key}${keep}` }))} />
+      <Tabs label="Bug views" active={view === "stats" ? "stats" : "board"} items={[["board", "Board"], ["stats", "Statistics"]].map(([key, label]) => ({ key, label, href: `${base}?view=${key}${keep}` }))} />
       {ctx.projects.length === 0 ? <NoProject /> : view === "stats" ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Chart title="Open bugs by how bad they are" kind="bars" xKey="name" xLabel="How bad" series={[{ key: "count", label: "Open bugs" }]} data={countBy(open, flow.severities, (b) => b.severity)} />

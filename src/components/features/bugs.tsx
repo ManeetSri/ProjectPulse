@@ -1,12 +1,12 @@
 "use client";
 import { TimeAgo } from "../time-ago";
-import { DndContext, DragOverlay, PointerSensor, TouchSensor, useDraggable, useDroppable, useSensor, useSensors } from "@dnd-kit/core";
 import clsx from "clsx";
-import { Bug as BugIcon, Check, CircleHelp, Link2, MoreHorizontal, Pencil, SearchX, ShieldCheck, SquareArrowOutUpRight, Trash2, ListPlus } from "lucide-react";
+import { Bug as BugIcon, Check, CircleHelp, Link2, MoreHorizontal, Pencil, SearchX, ShieldCheck, SquareArrowOutUpRight, Trash2, ListPlus, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
+import { bugTargets } from "@/lib/boards";
 import { BUG_COMMENT_REQUIRED, BUG_DONE, BUG_KINDS, BUG_PRIORITIES, BUG_SCOPES, BUG_TRANSITIONS, ENVIRONMENTS, optionOf, type Option } from "@/lib/constants";
 import { dateKey, fmtDate, fmtDateTime } from "@/lib/format";
 import { canCreateTask, canEdit, canp, canTransitionBug, canTriage, editableBugFields, isClient, isWritable } from "@/lib/permissions";
@@ -20,8 +20,9 @@ import { Modal, useFeedback } from "../feedback";
 import { Form } from "../form";
 import { Menu, type MenuItem } from "../menu";
 import { ActiveFilters, Filters, SearchInput, Toolbar, type FilterDef } from "../toolbar";
-import { BoardJump } from "../board-jump";
+import { Kanban } from "../kanban";
 import { TaskDialog } from "../dialogs/task-dialog";
+import { ViewMenu } from "../view-menu";
 import { Avatar, Badge, Button, buttonClass, Card, Empty, iconButtonClass, Level, Notice, Person, Row, rowLink, Status, Tabs } from "../ui";
 import { must, mustAffect, useRun } from "../use-run";
 import { useTrash } from "../use-trash";
@@ -123,59 +124,41 @@ function inBugScope(b: Bug, scope: string, userId: string) {
 type Values = Record<"project" | "status" | "severity" | "priority" | "assignee" | "reporter" | "environment" | "from" | "to", string>;
 const NONE: Values = { project: "", status: "", severity: "", priority: "", assignee: "", reporter: "", environment: "", from: "", to: "" };
 
-function BugCard({ bug, movable }: { bug: Bug; movable?: boolean }) {
+function BugCard({ bug, task }: { bug: Bug; task?: RelatedTask }) {
   const { ws, nameOf, flow, projectOf } = useLookups();
-  const assignee = nameOf(bug.assignee_id);
+  const client = isClient(ws);
+  const assignee = nameOf(bug.assignee_id), reporter = nameOf(bug.reporter_id);
   return (
     <>
-      <div className="flex items-center justify-between gap-2"><span className="truncate font-mono text-xs text-faint">{bug.key}<span className="font-sans"> · {projectOf(bug.project_id)?.name}</span></span>
-        {movable !== undefined && <span className="-my-1 -mr-1 md:opacity-0 md:transition-opacity md:group-focus-within:opacity-100 md:group-hover:opacity-100" onPointerDown={(e) => e.stopPropagation()}><BugMenu bug={bug} /></span>}
+      <p className="truncate font-mono text-xs text-faint">{bug.key}<span className="font-sans"> · {projectOf(bug.project_id)?.name}</span></p>
+      <Link href={`/w/${ws.workspace.id}/bugs/${bug.id}`} draggable={false} className="mt-1 block text-sm leading-snug font-medium break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{bug.title}</Link>
+      {task && <p className="mt-1.5 flex items-center gap-1 text-xs text-muted"><ListChecks size={12} className="shrink-0 text-faint" aria-hidden /><span className="truncate"><span className="font-mono">{task.key}</span> {task.title}</span></p>}
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        <Level options={flow(bug.project_id).severities} value={bug.severity} />
+        {!client && <span className="text-muted">{optionOf(BUG_PRIORITIES, bug.priority).label} priority</span>}
+        <span className="text-faint"><TimeAgo value={bug.created_at} /></span>
+        <span className="ml-auto">{!client && (assignee ? <Avatar name={assignee} size={20} /> : <span className="text-faint">Unassigned</span>)}</span>
       </div>
-      <Link href={`/w/${ws.workspace.id}/bugs/${bug.id}`} draggable={false} className="mt-1 block text-sm leading-snug font-medium break-words hover:text-accent-text">{bug.title}</Link>
-      <div className="mt-2 flex items-center gap-2 text-xs"><Level options={flow(bug.project_id).severities} value={bug.severity} /><span className="text-faint"><TimeAgo value={bug.created_at} /></span><span className="ml-auto">{assignee ? <Avatar name={assignee} size={20} /> : <span className="text-faint">Unassigned</span>}</span></div>
+      {!client && reporter && <p className="mt-1 truncate text-xs text-faint">Reported by {reporter}</p>}
     </>
-  );
-}
-
-const cardClass = "group rounded-md border border-line bg-surface p-2.5 transition-colors";
-
-function DragBug({ bug }: { bug: Bug }) {
-  const { ws } = useLookups();
-  const movable = (BUG_TRANSITIONS[bug.status] ?? []).some((to) => canTransitionBug(ws, bug, to));
-  const { setNodeRef, listeners, isDragging } = useDraggable({ id: bug.id, disabled: !movable });
-  return <li ref={setNodeRef} {...listeners} className={clsx(cardClass, "hover:border-line-strong", movable && "md:cursor-grab", isDragging && "opacity-40")}><BugCard bug={bug} movable={movable} /></li>;
-}
-
-function BugColumn({ status, bugs, allowed }: { status: Option; bugs: Bug[]; allowed: boolean | null }) {
-  const { setNodeRef, isOver } = useDroppable({ id: status.value });
-  return (
-    <section ref={setNodeRef} data-column={status.value} aria-label={`${status.label}, ${bugs.length}`}
-      className={clsx("flex w-[16rem] shrink-0 snap-start flex-col rounded-lg border bg-surface-2 transition-opacity", allowed === false && "opacity-45", isOver && allowed ? "border-accent bg-accent-soft" : "border-line")}>
-      <h3 className="flex h-9 items-center gap-2 px-2.5 text-xs font-medium"><Badge tone={status.tone} dot>{status.label}</Badge><span className="text-faint tabular-nums">{bugs.length}</span></h3>
-      <ul className="flex min-h-28 flex-1 flex-col gap-1.5 px-1.5 pb-1.5">{bugs.map((b) => <DragBug key={b.id} bug={b} />)}{bugs.length === 0 && <li className="rounded-md border border-dashed border-line px-2 py-4 text-center text-xs text-faint">Nothing here</li>}</ul>
-    </section>
   );
 }
 
 export type RelatedTask = { id: string; key: string; title: string };
 
-export function BugTracker({ bugs: source, view, scope, initialProject, related = [] }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string; related?: RelatedTask[] }) {
+export function BugTracker({ bugs: source, view, scope, initialProject, related = [], embedded }: { bugs: Bug[]; view: "list" | "board"; scope: string; initialProject?: string; related?: RelatedTask[]; /** Inside a project's own page: that project only, without the tracker's scopes and views. */ embedded?: boolean }) {
   const { ws, nameOf, projectOf, flow } = useLookups();
-  const boardRow = useRef<HTMLDivElement>(null);
   const bugs = useLive("bugs", source, () => true);
-  const { toast } = useFeedback();
   const client = isClient(ws);
   const zone = ws.profile.timezone;
   const [term, setTerm] = useState("");
   const [values, setValues] = useState<Values>({ ...NONE, project: initialProject ?? "" });
-  const [dragging, setDragging] = useState<Bug | null>(null);
   const [pending, setPending] = useState<{ bug: Bug; to: string } | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }));
   const f = flow(values.project);
   const base = `/w/${ws.workspace.id}`;
   const team = choices(ws.members.filter((m) => m.role !== "client"));
   const defs: FilterDef[] = [
-    { key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) },
+    ...(embedded ? [] : [{ key: "project", label: "Project", options: ws.projects.map((p) => ({ value: p.id, label: p.name })) }]),
     ...(view === "list" ? [{ key: "status", label: "Status", options: f.bugStatuses }] : []),
     { key: "severity", label: "How bad", options: f.severities },
     { key: "priority", label: "Priority", options: BUG_PRIORITIES },
@@ -185,7 +168,7 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
     { key: "to", label: "Reported until", type: "date" as const },
   ];
   const change = (key: string, value: string) => setValues((v) => ({ ...v, [key]: value }));
-  const scoped = useMemo(() => (view === "board" ? bugs : bugs.filter((b) => inBugScope(b, scope, ws.userId))), [bugs, view, scope, ws.userId]);
+  const scoped = useMemo(() => bugs.filter((b) => inBugScope(b, scope, ws.userId)), [bugs, scope, ws.userId]);
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
     return scoped.filter((b) =>
@@ -201,9 +184,15 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
       (!values.to || dateKey(b.created_at, zone) <= values.to));
   }, [scoped, term, values, zone]);
 
+  const router = useRouter();
+  const inProject = initialProject ? `&project=${initialProject}` : "";
+  const scopes = (
+    <Tabs label="Bug scope" active={scope} items={BUG_SCOPES.filter(([k]) => !client || !["mine", "verify"].includes(k)).map(([key, label]) => ({ key, label, href: `${base}/bugs?view=${view}&scope=${key}${inProject}`, count: bugs.filter((b) => inBugScope(b, key, ws.userId)).length }))} />
+  );
+  const views = <ViewMenu value={view} options={[["board", "Board"], ["list", "Table"]]} onChange={(v) => router.push(`${base}/bugs?view=${v}${inProject}`)} />;
   const bar = (
     <>
-      <Toolbar><SearchInput value={term} onChange={setTerm} placeholder="Search bugs" /><Filters defs={defs} values={values} onChange={change} />
+      <Toolbar end={embedded ? undefined : views}><SearchInput value={term} onChange={setTerm} placeholder="Search bugs" /><Filters defs={defs} values={values} onChange={change} />
         <SavedViews page="bugs" current={{ q: term, values }} apply={(config) => { setTerm(config.q ?? ""); setValues({ ...NONE, project: initialProject ?? "", ...config.values }); }} /></Toolbar>
       <ActiveFilters defs={defs} values={values} onChange={change} />
     </>
@@ -234,7 +223,7 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
     ];
     return (
       <>
-        <Tabs label="Bug scope" active={scope} items={BUG_SCOPES.filter(([k]) => !client || !["mine", "verify"].includes(k)).map(([key, label]) => ({ key, label, href: `${base}/bugs?scope=${key}${initialProject ? `&project=${initialProject}` : ""}`, count: bugs.filter((b) => inBugScope(b, key, ws.userId)).length }))} />
+        {scopes}
         {bar}
         <DataTable label="Bugs" rows={filtered} columns={columns} rowKey={(b) => b.id} href={(b) => `${base}/bugs/${b.id}`} initialSort={{ key: "created", desc: true }}
           empty={scoped.length === 0 ? <Empty icon={BugIcon} title={bugs.length ? "Nothing in this view" : "Nothing has been reported yet"} action={bugs.length ? undefined : <NewBugButton />} /> : <Empty icon={SearchX} title="No bugs match" hint="Try clearing some filters." />}
@@ -249,30 +238,22 @@ export function BugTracker({ bugs: source, view, scope, initialProject, related 
     );
   }
 
-  const columns = f.bugStatuses.filter((s) => !["rejected", "duplicate"].includes(s.value) || filtered.some((b) => b.status === s.value));
+  // Rejected and duplicate reports appear only when there are some to show.
+  const stages = f.bugStatuses.filter((s) => !["rejected", "duplicate"].includes(s.value) || filtered.some((b) => b.status === s.value));
+  const rank = (b: Bug) => f.severities.findIndex((s) => s.value === b.severity);
   return (
     <>
+      {!embedded && scopes}
       {bar}
-      <DndContext id="bug-board" sensors={sensors} onDragCancel={() => setDragging(null)}
-        onDragStart={({ active }) => setDragging(bugs.find((b) => b.id === active.id) ?? null)}
-        onDragEnd={({ active, over }) => {
-          setDragging(null);
-          const bug = bugs.find((b) => b.id === active.id);
-          const to = over ? String(over.id) : "";
-          if (!bug || !to || to === bug.status) return;
-          if (!BUG_TRANSITIONS[bug.status]?.includes(to)) return toast(`A bug cannot move from ${optionOf(f.bugStatuses, bug.status).label} to ${optionOf(f.bugStatuses, to).label}`, "error");
-          if (!canTransitionBug(ws, bug, to)) return toast("Your role cannot make that move", "error");
-          setPending({ bug, to });
-        }}>
-        <h2 className="sr-only">Bug board</h2>
-        <BoardJump board={boardRow} columns={columns.map((s) => ({ value: s.value, label: s.label, count: filtered.filter((b) => b.status === s.value).length }))} />
-        <div ref={boardRow} className={clsx("relative flex gap-2.5 overflow-x-auto scroll-smooth pb-2", !dragging && "max-md:snap-x max-md:snap-mandatory")}>
-          {columns.map((s) => <BugColumn key={s.value} status={s} bugs={filtered.filter((b) => b.status === s.value)}
-            allowed={dragging ? s.value === dragging.status || (BUG_TRANSITIONS[dragging.status]?.includes(s.value) && canTransitionBug(ws, dragging, s.value)) : null} />)}
-        </div>
-        <p className="text-xs text-faint">Columns that cannot accept the dragged bug are dimmed. Every move follows the workflow rules.</p>
-        <DragOverlay>{dragging && <div className={clsx(cardClass, "border-accent shadow-pop")}><BugCard bug={dragging} /></div>}</DragOverlay>
-      </DndContext>
+      {scoped.length === 0 && <div className="card mb-3"><Empty compact icon={BugIcon} title={bugs.length ? "Nothing in this view" : "Nothing has been reported yet"} action={bugs.length ? undefined : <NewBugButton />} /></div>}
+      <Kanban id="bug-board" label="Bug board" items={filtered} keyOf={(b) => b.id} columnOf={(b) => b.status} nameOf={(b) => b.key}
+        columns={stages.map((s) => ({ id: s.value, label: s.label, tone: s.tone, stress: s.value === "reopened" ? "danger" as const : undefined }))}
+        targets={(b) => bugTargets(ws, b)} onMove={(b, to) => setPending({ bug: b, to })}
+        refusal={(b, to) => (BUG_TRANSITIONS[b.status]?.includes(to) ? "Your role cannot make that move" : `A bug cannot move from ${optionOf(f.bugStatuses, b.status).label} to ${optionOf(f.bugStatuses, to).label}`)}
+        // The ones that block work first, then the newest.
+        sort={(a, b) => rank(a) - rank(b) || b.created_at.localeCompare(a.created_at)}
+        card={(b) => <BugCard bug={b} task={client ? undefined : related.find((t) => t.id === b.related_task_id)} />} menu={(b) => <BugMenu bug={b} />}
+        hint="Moves follow the bug workflow, and some ask for a note first." />
       {pending && <TransitionDialog bug={pending.bug} to={pending.to} onClose={() => setPending(null)} />}
     </>
   );

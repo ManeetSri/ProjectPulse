@@ -2,28 +2,30 @@
 import { useStored } from "@/lib/client-store";
 import { TimeAgo } from "../time-ago";
 import clsx from "clsx";
-import { FolderKanban, LayoutGrid, Link2, MoreHorizontal, Pencil, Table2, Trash2, UserPlus, X } from "lucide-react";
+import { FolderKanban, Link2, MoreHorizontal, Pencil, Trash2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { PROJECT_STATUSES, ROLES, TASK_STATUSES } from "@/lib/constants";
+import { PROJECT_STATUSES, ROLES, TASK_STATUSES, optionOf } from "@/lib/constants";
+import { projectTargets } from "@/lib/boards";
 import { fmtDate, percent, todayIn } from "@/lib/format";
 import { projectHealth } from "@/lib/home";
 import { can, canManageProject, canManageTeam, canp, isClient, isWritable, mayStaff } from "@/lib/permissions";
 import type { ProjectRow } from "@/lib/project-rows";
-import type { Project, Sprint, Task } from "@/lib/types";
+import type { Project } from "@/lib/types";
 import { DataTable, type Column } from "../data-table";
-import { NewTaskButton } from "../dialogs/task-dialog";
+import { Kanban } from "../kanban";
+import { useLive } from "../live";
+import { ViewMenu } from "../view-menu";
 import { NewProjectButton, ProjectDialog } from "../dialogs/project-dialog";
 import { useFeedback } from "../feedback";
 import { Menu, type MenuItem } from "../menu";
-import { SearchInput, Segmented, Select, Toolbar } from "../toolbar";
+import { SearchInput, Select, Toolbar } from "../toolbar";
 import { AvatarGroup, Button, buttonClass, Card, Empty, IconButton, Person, Progress, rowLink, Status } from "../ui";
 import { mustAffect, useRun } from "../use-run";
 import { DialogButton, useLookups } from "../workspace-context";
 import { useTrash } from "../use-trash";
 import { AddPeople, ProjectRoleControl, useAssignments } from "./assignments";
-import { TaskTable, useTaskFilters, type SprintName } from "./tasks";
 
 export function EditProjectButton({ project }: { project: Project }) {
   const { ws } = useLookups();
@@ -32,7 +34,7 @@ export function EditProjectButton({ project }: { project: Project }) {
 }
 
 /** Contextual actions for one project, limited to what the viewer may do. */
-export function ProjectMenu({ projectId, page }: { projectId: string; page?: boolean }) {
+export function ProjectMenu({ projectId, page, extra }: { projectId: string; page?: boolean; /** The screen's own entries. */ extra?: MenuItem[] }) {
   const { ws, projectOf } = useLookups();
   const { run } = useRun();
   const { confirm, toast } = useFeedback();
@@ -46,7 +48,8 @@ export function ProjectMenu({ projectId, page }: { projectId: string; page?: boo
   const manages = canManageProject(ws, project.id);
   const items: MenuItem[] = [];
   if (!page) items.push({ label: "Open project", href: here });
-  if (!client) items.push({ label: "Task board", href: `${here}?tab=board` }, { label: "Sprints", href: `${here}?tab=sprints` });
+  if (!client) items.push({ label: "Task board", href: `${here}?tab=tasks` }, { label: "Sprints", href: `${here}?tab=sprints` });
+  if (extra?.length) items.push(...extra, { type: "separator" });
   items.push({ label: "Copy link", icon: Link2, onSelect: () => void navigator.clipboard.writeText(`${window.location.origin}${here}`).then(() => toast("Link copied"), () => toast("Copy failed", "error")) });
   if (manages) {
     const archived = project.status === "archived";
@@ -78,12 +81,15 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
   const [status, setStatus] = useState("");
   const [manager, setManager] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("name");
-  const [savedView, choose] = useStored("pp-project-view");
-  const view = savedView === "grid" ? "grid" : "list";
+  const [savedView, choose] = useStored("pp-project-board-view");
+  const view = savedView === "table" ? "table" : "board";
+  const { run } = useRun();
+  const { confirm } = useFeedback();
+  const items = useLive("projects", rows);
   const managers = [...new Map(rows.flatMap((r) => r.managerIds.map((id, i) => [id, r.managers[i]] as const)))];
   const q = term.trim().toLowerCase();
-  const shown = rows
-    .filter((r) => (!q || `${r.name} ${r.key} ${r.client} ${r.description}`.toLowerCase().includes(q)) && (!status || r.status === status) && (!manager || r.managerIds.includes(manager)))
+  const shown = items
+    .filter((r) => (!q || `${r.name} ${r.key} ${r.client} ${r.description}`.toLowerCase().includes(q)) && (view === "board" || !status || r.status === status) && (!manager || r.managerIds.includes(manager)))
     .sort((a, b) => sort === "updated" ? b.updated.localeCompare(a.updated) : sort === "due" ? (a.due ?? "9999").localeCompare(b.due ?? "9999") : sort === "progress" ? (percent(b.done, b.total) ?? -1) - (percent(a.done, a.total) ?? -1) : a.name.localeCompare(b.name));
   const href = (r: ProjectRow) => `${base}/projects/${r.id}`;
   const late = (r: ProjectRow) => !!r.due && r.due < today && !["completed", "archived"].includes(r.status);
@@ -109,15 +115,23 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
     { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (r) => <ProjectMenu projectId={r.id} /> },
   ];
 
+  // Archiving takes a project out of everyday views, so it is asked about as it is from the menu.
+  const move = async (r: ProjectRow, to: string) => {
+    if (to === "archived" && !(await confirm({ title: `Archive ${r.name}?`, body: "It stays readable and can be restored by setting its status back.", confirmLabel: "Archive" }))) return;
+    void run((db) => mustAffect(db.from("projects").update({ status: to }).eq("id", r.id).select("id")), `${r.name} is now ${optionOf(PROJECT_STATUSES, to).label.toLowerCase()}`,
+      { optimistic: { table: "projects", id: r.id, patch: { status: to } } });
+  };
+  const columnsOnBoard = PROJECT_STATUSES.filter((s) => s.value !== "archived" || items.some((r) => r.status === "archived") || items.some((r) => projectTargets(ws, r).includes("archived")));
+
   return (
     <>
-      <Toolbar end={<Segmented label="Layout" value={view} onChange={choose} options={[{ value: "list", label: "List", icon: Table2 }, { value: "grid", label: "Grid", icon: LayoutGrid }]} />}>
+      <Toolbar end={<ViewMenu value={view} options={[["board", "Board"], ["table", "Table"]]} onChange={choose} />}>
         <SearchInput value={term} onChange={setTerm} placeholder="Search projects" />
-        <Select label="Status" value={status} onChange={setStatus} options={PROJECT_STATUSES} />
+        {view === "table" && <Select label="Status" value={status} onChange={setStatus} options={PROJECT_STATUSES} />}
         {managers.length > 0 && <Select label="Manager" value={manager} onChange={setManager} options={managers.map(([value, label]) => ({ value, label }))} />}
-        {view === "grid" && <Select label="Sort" value={sort} all={null} onChange={(v) => setSort(v as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label: `Sort: ${label}` }))} />}
+        {view === "board" && <Select label="Sort" value={sort} all={null} onChange={(v) => setSort(v as typeof sort)} options={SORTS.map(([value, label]) => ({ value, label: `Sort: ${label}` }))} />}
       </Toolbar>
-      {view === "list" ? (
+      {view === "table" ? (
         <DataTable label="Projects" rows={shown} columns={columns} rowKey={(r) => r.id} href={href} empty={empty}
           card={(r) => (
             <div className="flex items-start gap-2">
@@ -127,56 +141,25 @@ export function ProjectDirectory({ rows, emptyView }: { rows: ProjectRow[]; empt
               <ProjectMenu projectId={r.id} />
             </div>
           )} />
-      ) : shown.length === 0 ? <div className="card">{empty}</div> : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
-          {shown.map((r) => (
-            <li key={r.id} className="card relative flex flex-col transition-colors focus-within:border-accent hover:border-line-strong">
-              <div className="flex items-start gap-2 p-4 pb-2">
-                <div className="min-w-0 flex-1"><Link href={href(r)} className="block truncate text-sm font-semibold after:absolute after:inset-0">{r.name}</Link><p className="truncate text-xs text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p></div>
-                <span className="relative z-10"><ProjectMenu projectId={r.id} /></span>
-              </div>
-              <p className="line-clamp-2 min-h-8 flex-1 px-4 text-xs text-muted">{r.description || "No description."}</p>
-              <div className="space-y-2 p-4 pt-3">
-                <Progress value={percent(r.done, r.total)} label={`${r.name} completion`} />
-                <div className="flex flex-wrap gap-x-3 text-xs text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</div>
-              </div>
-              <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-2 text-xs text-faint">
-                <span className="flex items-center gap-2"><Status options={PROJECT_STATUSES} value={r.status} /></span>
-                <span className="flex items-center gap-2"><span>{fmtDate(r.start)} → {due(r)}</span><span className="relative z-10"><AvatarGroup names={r.team} max={3} size={20} /></span></span>
-              </div>
-            </li>
-          ))}
-        </ul>
+      ) : emptyView ? <div className="card">{empty}</div> : (
+        <Kanban id="project-board" label="Projects by status" items={shown} keyOf={(r) => r.id} columnOf={(r) => r.status} nameOf={(r) => r.name}
+          columns={columnsOnBoard.map((s) => ({ id: s.value, label: s.label, tone: s.tone }))}
+          targets={(r) => projectTargets(ws, r)} onMove={(r, to) => void move(r, to)} menu={(r, moves) => <ProjectMenu projectId={r.id} extra={moves} />}
+          card={(r) => (
+            <>
+              <Link draggable={false} href={href(r)} className="block text-sm leading-snug font-semibold break-words hover:text-accent-text pointer-coarse:relative pointer-coarse:-mt-2 pointer-coarse:-mb-3 pointer-coarse:py-3">{r.name}</Link>
+              <p className="mt-0.5 truncate text-xs text-faint"><span className="font-mono">{r.key}</span>{r.client && ` · ${r.client}`}</p>
+              {r.description && <p className="mt-1.5 line-clamp-2 text-xs text-muted">{r.description}</p>}
+              <Progress className="mt-2" value={percent(r.done, r.total)} label={`${r.name} completion`} />
+              <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted"><span>{r.done} of {r.total} tasks</span><span>{r.openBugs} open bugs</span>{!!r.overdue && <span className="font-medium text-danger">{r.overdue} overdue</span>}</p>
+              {concern(r)}
+              <div className="mt-2 flex items-center justify-between gap-2 text-xs">{due(r)}<AvatarGroup names={r.team} max={3} size={20} /></div>
+            </>
+          )}
+          hint={shown.some((r) => projectTargets(ws, r).length) ? "Move a project to change its status." : undefined} />
       )}
     </>
   );
-}
-
-/** Backlog with one-click planning into an open sprint. */
-export function Backlog({ project, tasks, sprints }: { project: Project; tasks: Task[]; sprints: Sprint[] }) {
-  const { ws } = useLookups();
-  const { run, busy } = useRun();
-  const { filtered, bar } = useTaskFilters(tasks, { hide: ["project", "status"] });
-  const open = sprints.filter((s) => s.status !== "completed");
-  const manages = canManageProject(ws, project.id);
-  return (
-    <>
-      {bar(<NewTaskButton defaults={{ project_id: project.id }} label="New task" />)}
-      <TaskTable tasks={filtered} showProject={false} emptyHint="Everything is planned."
-        rowAction={manages && open.length ? (t) => (
-          <select aria-label={`Add ${t.key} to sprint`} className="control !w-32" disabled={busy} value=""
-            onChange={(e) => void run((db) => mustAffect(db.from("tasks").update({ sprint_id: e.target.value }).eq("id", t.id).select("id")), `${t.key} added to sprint`)}>
-            <option value="">Plan into…</option>
-            {open.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </select>
-        ) : undefined} />
-    </>
-  );
-}
-
-export function ProjectTasks({ tasks, sprints }: { tasks: Task[]; sprints: SprintName[] }) {
-  const { filtered, bar } = useTaskFilters(tasks, { sprints, hide: ["project"] });
-  return <>{bar()}<TaskTable tasks={filtered} sprints={sprints} showProject={false} emptyHint={tasks.length ? "Nothing matches these filters." : "This project has no tasks yet."} /></>;
 }
 
 export function ProjectMembers({ project }: { project: Project }) {

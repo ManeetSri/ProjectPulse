@@ -45,3 +45,7 @@ export function recentlyFinished<T extends { status: string; completed_at: strin
   return rows.filter((t) => t.status === "done" && !!t.completed_at && t.completed_at.slice(0, 10) >= since)
     .sort((a, b) => b.completed_at!.localeCompare(a.completed_at!));
 }
+
+/** How shared work divides over its stages, for a summary that leads to the board. */
+export const byStage = <T extends { status: string }>(rows: T[], stages: { value: string; label: string; tone?: Tone }[], href: string) =>
+  stages.map((s) => ({ label: s.label, tone: s.tone, count: rows.filter((r) => r.status === s.value).length, href })).filter((s) => s.count > 0);

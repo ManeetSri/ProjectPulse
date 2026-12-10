@@ -1,6 +1,7 @@
 import { Explain } from "@/components/explain";
 import { AccessDenied } from "@/components/access-denied";
-import { NewSprintButton, SprintDirectory, SprintPlanner } from "@/components/features/sprints";
+import { PlanningBoard } from "@/components/features/planning";
+import { NewSprintButton, SprintDirectory } from "@/components/features/sprints";
 import { Card, Empty, PageHeader, Tabs, textLink } from "@/components/ui";
 import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import { canVisit } from "@/lib/permissions";
@@ -35,7 +36,7 @@ export default async function Sprints({ params, searchParams }: { params: Promis
         <>
           <Tabs label="Project" active={project.id} items={open.map((p) => ({ key: p.id, label: p.name, href: `/w/${workspaceId}/sprints?view=plan&project=${p.id}` }))} />
           {own.some((s) => s.status !== "completed")
-            ? <SprintPlanner key={project.id} project={project} sprints={own} tasks={tasks.filter((t) => t.project_id === project.id)} />
+            ? <PlanningBoard key={project.id} project={project} sprints={own} tasks={tasks.filter((t) => t.project_id === project.id)} />
             : <Card><Empty title={`No open sprint in ${project.name}`} hint="Create a sprint, then add tasks to it." action={<NewSprintButton projectId={project.id} />} /></Card>}
         </>
       ) : <SprintDirectory key={wanted ?? ""} sprints={sprints} tasks={tasks} initialProject={open.some((p) => p.id === wanted) ? wanted : undefined} />}

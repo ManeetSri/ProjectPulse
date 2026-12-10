@@ -20,7 +20,7 @@ import { SearchInput, Segmented, Select } from "../toolbar";
 import { AvatarGroup, Badge, Button, buttonClass, Empty, IconButton, Progress, rowLink, Status, textLink } from "../ui";
 import { friendlyError } from "../use-run";
 import { useLookups } from "../workspace-context";
-import { inScope, TaskTable } from "./tasks";
+import { inScope, TaskCards } from "./tasks";
 
 export function DashboardControls({ range, project, layout }: { range: Pick<Range, "since" | "until" | "period">; project: string; layout: DashboardLayout }) {
   const { ws } = useLookups();
@@ -129,10 +129,10 @@ export function TaskOverview({ tasks, since, until, title = "Tasks" }: { tasks: 
     <section aria-labelledby="dash-tasks">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h2 id="dash-tasks" className="text-sm font-semibold">{title}</h2>
-        <Link href={`/w/${ws.workspace.id}/tasks?scope=${scope}`} className={textLink}>Open full list</Link>
+        <Link href={`/w/${ws.workspace.id}/tasks?scope=${scope}`} className={textLink}>Open the board</Link>
         <div className="ml-auto max-w-full"><Segmented label="Task filter" value={scope} onChange={setScope} options={TABS.map(([value, label]) => ({ value, label, count: lists[value].length }))} /></div>
       </div>
-      <TaskTable key={scope} compact tasks={lists[scope]} pageSize={6} empty={<Empty compact title={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? "Nothing was completed in this period" : "No tasks here"} />} />
+      <TaskCards key={scope} tasks={lists[scope]} more={`/w/${ws.workspace.id}/tasks?scope=${scope}`} empty={scope === "mine" ? "Nothing is assigned to you right now" : scope === "done" ? "Nothing was completed in this period" : "No tasks here"} />
     </section>
   );
 }

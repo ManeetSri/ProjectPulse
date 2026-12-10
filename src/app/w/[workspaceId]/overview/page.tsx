@@ -5,9 +5,9 @@ import { Chart } from "@/components/charts";
 import { DashboardControls, ProjectOverview, TaskOverview } from "@/components/features/dashboard";
 import { DashboardGrid, type Widget } from "@/components/features/dashboard-layout";
 import { ClientActions, FollowUps, GettingStarted, MoreDetail, QuickActions, type Step } from "@/components/features/home";
-import { ClientMilestones, ClientTaskList, RequestLines } from "@/components/features/glance";
+import { ClientMilestones, RequestLines } from "@/components/features/glance";
 import { ActivityList } from "@/components/features/discussion";
-import { TaskTable } from "@/components/features/tasks";
+import { Board, TaskCards } from "@/components/features/tasks";
 import { AttentionList, BugLines, CountLines, MeetingLines, NextStep, ProjectProgress, SimpleLines, SprintLines, type SprintSummary } from "@/components/lists";
 import { BarList, buttonClass, Card, Empty, Metrics, Notice, Progress, textLink, type Metric } from "@/components/ui";
 import { awaitingApproval, clientAttention, teamAttention } from "@/lib/attention";
@@ -16,7 +16,7 @@ import { fetchAll, unwrap, withWorkspace } from "@/lib/data";
 import type { DashboardLayout } from "@/lib/dashboard-prefs";
 import { dashboardRange } from "@/lib/date-range";
 import { addDays, dateKey, fmtDate, percent, safeZone, todayIn, zonedToUtc } from "@/lib/format";
-import { bugResolution, openInvitations, projectHealth, recentlyFinished, testSummary } from "@/lib/home";
+import { bugResolution, byStage, openInvitations, projectHealth, recentlyFinished, testSummary } from "@/lib/home";
 import { isUuid } from "@/lib/ids";
 import { workload } from "@/lib/metrics";
 import { can, canReviewMeetingRequest, canVisit, isClient } from "@/lib/permissions";
@@ -180,7 +180,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
           {shared.length === 0 ? <Empty compact title="Nothing has been shared yet" /> : shared.map((s) => (
             <div key={s.project.id} className="border-b border-line last:border-0">
               <p className="px-4 pt-3 pb-1.5 text-xs font-semibold"><Link href={`${base}/projects/${s.project.id}`} className="hover:text-accent-text">{s.project.name}</Link></p>
-              <ClientTaskList rows={s.tasks.slice(0, 6)} />
+              <div className="px-4 pb-3"><BarList items={byStage(s.tasks, flow.taskStatuses, `${base}/projects/${s.project.id}?tab=work`)} /></div>
             </div>
           ))}
         </Card>
@@ -253,6 +253,8 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const followUpTitles = Object.fromEntries(followUpRows.map((a) => [a.meeting_id, a.meetings?.title ?? "Meeting"]));
   const followUps: ActionItem[] = followUpRows.map((row) => { const item = { ...row }; delete item.meetings; return item; });
   const myTasks = allTasks.filter((t) => t.assignee_id === ctx.userId && t.status !== "done");
+  // The board also keeps what was finished lately, so a card moved to Done stays where it was put.
+  const myBoard = allTasks.filter((t) => t.assignee_id === ctx.userId && (t.status !== "done" || (!!t.completed_at && t.completed_at.slice(0, 10) >= addDays(today, -14))));
   const everyOpenBug = allBugs.filter((b) => !BUG_DONE.includes(b.status));
   const bugsForMe = everyOpenBug.filter((b) => b.assignee_id === ctx.userId);
   const reportedByMe = everyOpenBug.filter((b) => b.reporter_id === ctx.userId && b.assignee_id !== ctx.userId);
@@ -364,7 +366,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     w("sprint", "Current sprint", 1, sprintCard),
     w("reopened", "Reopened bugs", 2, <Card title={`Reopened (${reopened.length})`} flush>{bugList(reopened, "No reopened bugs")}</Card>),
     w("meetings", "Upcoming meetings", 1, meetingCard),
-    w("testing", "Tasks in QA testing", 2, <section><h2 className="mb-2 text-sm font-semibold">Tasks in QA testing</h2><TaskTable compact tasks={testing} pageSize={6} empty={<Empty compact title="No tasks in QA testing" />} /></section>),
+    w("testing", "Tasks in QA testing", 2, <section><h2 className="mb-2 text-sm font-semibold">Tasks in QA testing</h2><TaskCards tasks={testing} more={`${base}/tasks?layout=board`} empty="No tasks in QA testing" /></section>),
     w("deadlines", "Upcoming deadlines", 1, deadlineCard),
     w("tasks", "My tasks", 2, <TaskOverview tasks={tasks} since={since} until={until} title="My tasks" />),
     w("activity", "Activity", 1, activityCard),
@@ -375,7 +377,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
     w("sprint", "Current sprint", 1, sprintCard),
     w("bugs", "Bugs assigned to me", 2, <Card title={`Bugs assigned to me (${myBugs.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(myBugs, "No open bugs assigned to you")}</Card>),
     w("deadlines", "Upcoming deadlines", 1, deadlineCard),
-    w("recent", "My recently updated tasks", 2, <section><h2 className="mb-2 text-sm font-semibold">Recently updated tasks of mine</h2><TaskTable compact keepOrder tasks={tasks.filter((t) => t.assignee_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 5)} pageSize={5} empty={<Empty compact title="Nothing yet" />} /></section>),
+    w("recent", "My recently updated tasks", 2, <section><h2 className="mb-2 text-sm font-semibold">Recently updated tasks of mine</h2><TaskCards tasks={tasks.filter((t) => t.assignee_id === ctx.userId).sort((a, b) => b.updated_at.localeCompare(a.updated_at))} limit={4} keepOrder more={`${base}/tasks?scope=mine`} empty="Nothing yet" /></section>),
     w("meetings", "Upcoming meetings", 1, meetingCard),
     w("projects", "Projects", 2, <ProjectOverview rows={rows} />),
     w("distribution", "Tasks by status", 1, distribution),
@@ -432,7 +434,7 @@ export default async function Overview({ params, searchParams }: { params: Promi
   const yourTasks = (
     <section className="min-w-0" aria-labelledby="home-tasks">
       <div className="mb-2 flex items-baseline justify-between gap-2"><h2 id="home-tasks" className="text-sm font-semibold">Your tasks</h2><More href={`${base}/tasks?scope=mine`} /></div>
-      <TaskTable compact tasks={myTasks} pageSize={8} empty={<Empty compact title="No open tasks assigned to you" />} />
+      {myBoard.length ? <Board id="home-board" tasks={myBoard} adds={false} /> : <div className="card"><Empty compact title="No open tasks assigned to you" /></div>}
     </section>
   );
   const bugsForMeCard = <Card title={`Bugs for you (${bugsForMe.length})`} flush actions={<More href={`${base}/bugs?scope=mine`} />}>{bugList(bugsForMe, "No open bugs assigned to you")}</Card>;

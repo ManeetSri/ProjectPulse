@@ -12,7 +12,6 @@ import { can, canp, canRescheduleMeeting, canScheduleMeeting, isClient, isTeam, 
 import { actionSchema, noteSchema, nullable } from "@/lib/schemas";
 import { weekOf } from "@/lib/metrics";
 import type { ActionItem, Attachment, Meeting, MeetingNote, Participant } from "@/lib/types";
-import { DataTable, type Column } from "../data-table";
 import { MeetingDialog, NewMeetingButton } from "../dialogs/meeting-dialog";
 import { CancelMeetingDialog, CopyLinkButton, ZoomSyncNotice, useCopyLink, type SyncDetail } from "./meeting-zoom";
 import { Modal, useFeedback } from "../feedback";
@@ -102,6 +101,7 @@ export function MeetingTable({ meetings: source, attendance: invited, newestFirs
     { key: "from", label: "From", type: "date" },
     { key: "to", label: "Until", type: "date" },
   ];
+  const [shown, setShown] = useState(40);
   const q = term.trim().toLowerCase();
   const rows = meetings.filter((m) => (!q || m.title.toLowerCase().includes(q)) && (!values.project || m.project_id === values.project) && (!values.type || m.meeting_type === values.type) &&
     (!values.status || m.status === values.status) && (!values.participant || people.get(m.id)?.includes(values.participant)) &&
@@ -111,29 +111,41 @@ export function MeetingTable({ meetings: source, attendance: invited, newestFirs
   const join = (m: Meeting) => (joinUrl(m) ? <a href={joinUrl(m)} target="_blank" rel="noopener noreferrer" className={buttonClass("secondary", true)}>Join<ExternalLink size={11} aria-hidden /></a> : null);
   const state = (m: Meeting) => { const s = meetingState(m); return <Badge dot tone={s.tone}>{s.label}</Badge>; };
   const repeats = (m: Meeting) => (m.series_id ? <span title={describeRule(m.series_rule)}><Repeat size={12} className="inline" aria-hidden /> {m.series_rule ? describeRule(m.series_rule) : "Repeats"}</span> : null);
-  const columns: Column<Meeting>[] = [
-    { key: "title", header: "Meeting", sort: (m) => m.title.toLowerCase(), className: "w-full min-w-44", cell: (m) => <div className="max-w-sm"><Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link><p className="truncate text-xs text-faint">{optionOf(MEETING_TYPES, m.meeting_type).label}{m.series_id && <> · {repeats(m)}</>}</p></div> },
-    { key: "project", header: "Project", from: "xl", sort: projectName, cell: (m) => <span className="whitespace-nowrap text-muted">{projectName(m)}</span> },
-    { key: "date", header: "Date", sort: (m) => m.starts_at, cell: (m) => <span className="whitespace-nowrap">{fmtDate(dateKey(m.starts_at, zone))}</span> },
-    { key: "time", header: "Time", from: "md", cell: (m) => <span className="whitespace-nowrap tabular-nums">{fmtTime(m.starts_at, zone)}–{fmtTime(m.ends_at, zone)}<span className="block text-xs text-faint">{durationLabel(minutesOf(m))} · {zone}</span></span> },
-    { key: "organizer", header: "Organizer", from: "2xl", sort: (m) => nameOf(m.organizer_id) ?? "~", cell: (m) => <span className="block max-w-40 whitespace-nowrap"><Person name={nameOf(m.organizer_id)} empty="—" /></span> },
-    { key: "people", header: "Attendees", from: "lg", sort: (m) => attendees(m).length, cell: (m) => <span className="flex items-center gap-1.5"><AvatarGroup names={attendees(m)} /><span className="text-xs text-faint">{attendees(m).length}</span></span> },
-    { key: "status", header: "Status", from: "md", sort: (m) => meetingState(m).label, cell: state },
-    { key: "link", header: "Link", from: "lg", cell: (m) => join(m) ?? <span className="text-faint">—</span> },
-    { key: "actions", header: <span className="sr-only">Actions</span>, className: "text-right", cell: (m) => <MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /> },
-  ];
+  // A schedule reads in time order, a day at a time.
+  const ordered = [...rows].sort((a, b) => (newestFirst ? b.starts_at.localeCompare(a.starts_at) : a.starts_at.localeCompare(b.starts_at)));
+  const days: [string, Meeting[]][] = [];
+  for (const m of ordered.slice(0, shown)) {
+    const day = dateKey(m.starts_at, zone);
+    if (days.at(-1)?.[0] === day) days.at(-1)![1].push(m);
+    else days.push([day, [m]]);
+  }
+  const today = todayIn(zone);
   return (
     <>
       <Toolbar><SearchInput value={term} onChange={setTerm} placeholder="Search meetings" /><Filters defs={defs} values={values} onChange={change} /></Toolbar>
       <ActiveFilters defs={defs} values={values} onChange={change} />
-      <DataTable label="Meetings" rows={rows} columns={columns} rowKey={(m) => m.id} href={(m) => `${base}/meetings/${m.id}`} initialSort={{ key: "date", desc: newestFirst }}
-        empty={meetings.length === 0 ? <Empty icon={Video} title="No meetings here" action={<NewMeetingButton />} /> : <Empty icon={SearchX} title="No meetings match" />}
-        card={(m) => (
-          <div className="flex items-start gap-2"><div className="min-w-0 flex-1"><Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link><p className="text-xs text-faint">{fmtDateTime(m.starts_at, zone)} ({zone}) · {durationLabel(minutesOf(m))}</p>
-            <p className="text-xs text-faint">{projectName(m)} · {nameOf(m.organizer_id) ?? "No organiser"} · {attendees(m).length} attending{m.series_id && <> · {repeats(m)}</>}</p>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2">{state(m)}<AvatarGroup names={attendees(m)} />{join(m)}</div></div>
-            <MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /></div>
-        )} />
+      {rows.length === 0 ? <div className="card">{meetings.length === 0 ? <Empty icon={Video} title="No meetings here" action={<NewMeetingButton />} /> : <Empty icon={SearchX} title="No meetings match" />}</div> : (
+        <div className="space-y-4">
+          {days.map(([day, list]) => (
+            <section key={day} aria-labelledby={`day-${day}`}>
+              <h2 id={`day-${day}`} className="mb-1.5 text-xs font-semibold text-muted">{day === today && "Today · "}{longDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h2>
+              <ol className="card divide-y divide-line">
+                {list.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3">
+                    <p className="w-24 shrink-0 text-sm whitespace-nowrap tabular-nums">{fmtTime(m.starts_at, zone)}–{fmtTime(m.ends_at, zone)}<span className="block text-xs text-faint">{durationLabel(minutesOf(m))}</span></p>
+                    <div className="min-w-0 flex-1 basis-48">
+                      <Link className={rowLink} href={`${base}/meetings/${m.id}`}>{m.title}</Link>
+                      <p className="text-xs text-faint">{optionOf(MEETING_TYPES, m.meeting_type).label} · {projectName(m)} · {nameOf(m.organizer_id) ?? "No organiser"} · {attendees(m).length} attending{m.series_id && <> · {repeats(m)}</>}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">{state(m)}<AvatarGroup names={attendees(m)} />{join(m)}<MeetingMenu meeting={m} participantIds={people.get(m.id) ?? []} /></div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+          {rows.length > shown && <div className="text-center"><Button onClick={() => setShown((n) => n + 40)}>Show {Math.min(40, rows.length - shown)} more</Button></div>}
+        </div>
+      )}
     </>
   );
 }
